@@ -319,7 +319,7 @@ CLIが端末へ表示するhelp、診断、進捗、要約およびerrorは英�
 pull requestを作成するときは、 link:.github/pull_request_template.md[Pull Request template]を使用します。
 変更の目的、主な変更点、実行した検証を簡潔に記載し、未実施の検証がある場合は理由を記載してください。
 
-CIの必須checkは``verify``の一つだけです。このcheckは検査を実行せず、常に成功します。
+PRと``main``へのpushでは、CIの必須チェック``verify``が``nix develop -c makers verify``を実行します。
 
 手元では、<<build-and-test>>の手順で変更した製品を構築してテストします。Zed拡張を変更した場合は、
 xref:docs/developer-guide/zed-development.adoc#zed-development-build[Zed拡張の開発]の手順で
