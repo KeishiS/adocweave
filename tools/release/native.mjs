@@ -64,12 +64,16 @@ function checkLsp() {
 }
 
 try {
-  const entries = run("unzip", ["-Z1", zip]).trim().split(/\r?\n/);
+  // The Windows runner ships bsdtar, which can read ZIP files without Git Bash.
+  const windowsTar = process.platform === "win32" && join(process.env.SystemRoot, "System32", "tar.exe");
+  const listing = windowsTar ? run(windowsTar, ["-tf", zip]) : run("unzip", ["-Z1", zip]);
+  const entries = listing.trim().split(/\r?\n/);
   assert.deepEqual(entries.sort(), artifact.assets.map(({ path }) => path).sort());
   for (const expected of ["README.adoc", "LICENSE-APACHE", "LICENSE-MIT", "THIRD_PARTY_NOTICES.adoc"]) {
     assert.ok(entries.includes(expected));
   }
-  run("unzip", ["-q", zip]);
+  if (windowsTar) run(windowsTar, ["-xf", zip]);
+  else run("unzip", ["-q", zip]);
   const notices = readFileSync(join(scratch, "THIRD_PARTY_NOTICES.adoc"), "utf8");
   for (const marker of ["reveal.js", "CSL locales", "serde "]) assert.ok(notices.includes(marker));
   checkExecutable();
