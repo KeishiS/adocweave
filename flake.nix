@@ -20,9 +20,14 @@
     in
     {
       devShells.${system}.default = pkgs.mkShell {
+        PLAYWRIGHT_CORE = "${pkgs.playwright-driver}";
+        BROWSER_FONTS = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+        CHROMIUM = "${pkgs.chromium}/bin/chromium";
         packages = [
           (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
           pkgs.cargo-make
+          pkgs.cargo-deny
+          pkgs.wasm-bindgen-cli
           pkgs.nodejs_24
           pkgs.git
 

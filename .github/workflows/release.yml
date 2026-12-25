@@ -16,6 +16,7 @@
 name: Release
 permissions:
   "contents": "read"
+  actions: read
 
 # Only manual runs start this workflow. They accept either dry-run or a stable
 # vX.Y.Z tag; only a stable tag publishes a GitHub Release.
@@ -31,6 +32,7 @@ on:
 jobs:
   # Run 'dist plan' (or host) to determine what tasks we need to do
   plan:
+    needs: custom-native-release-checks
     runs-on: "ubuntu-24.04"
     outputs:
       val: ${{ steps.plan.outputs.manifest }}
@@ -72,7 +74,7 @@ jobs:
               echo "stable releases must run from main" >&2
               exit 1
             fi
-            dist host --steps=create "--tag=$RELEASE_TAG_INPUT" --output-format=json > plan-dist-manifest.json
+            dist plan "--tag=$RELEASE_TAG_INPUT" --output-format=json > plan-dist-manifest.json
           else
             dist plan --output-format=json > plan-dist-manifest.json
           fi
@@ -132,9 +134,10 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
-      - name: "Install Nix for global artifacts"
-        uses: "DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11"
-        if: "runner.os == 'Linux'"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: "Set minimum macOS version"
         if: "runner.os == 'macOS'"
         shell: "bash"
@@ -143,7 +146,7 @@ jobs:
         shell: "bash"
         env:
           NATIVE_TARGET: ${{ matrix.targets[0] }}
-        run: "node tools/generate-third-party-notices.mjs --native \"$NATIVE_TARGET\" THIRD_PARTY_NOTICES.adoc"
+        run: "node tools/release/notices.mjs adocweave THIRD_PARTY_NOTICES.adoc \"$NATIVE_TARGET\""
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
@@ -249,6 +252,7 @@ jobs:
     uses: ./.github/workflows/native-artifact-smoke.yml
     with:
       plan: ${{ needs.plan.outputs.val }}
+      publishing: ${{ inputs.tag != 'dry-run' }}
   # Publishes the verified native artifacts.
   host:
     needs:
@@ -330,118 +334,3 @@ jobs:
           echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
 
           gh release create "$RELEASE_TAG" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/notes.txt" artifacts/*
-
-  publish-cachix:
-    needs:
-      - plan
-      - host
-    if: ${{ always() && needs.host.result == 'success' }}
-    environment: cachix-publish
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            nixSystem: x86_64-linux
-          - runner: ubuntu-24.04-arm
-            nixSystem: aarch64-linux
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    concurrency:
-      group: cachix-publish-${{ needs.plan.outputs.tag }}-${{ matrix.nixSystem }}
-      cancel-in-progress: false
-    permissions:
-      "contents": "read"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-      - name: Published release verification
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-          RELEASE_COMMIT: ${{ github.sha }}
-        run: |
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
-          test "$(jq -r .tag_name <<<"$release")" = "$RELEASE_TAG"
-          test "$(jq -r .draft <<<"$release")" = false
-          test "$(jq -r .prerelease <<<"$release")" = false
-          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
-          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
-
-          workspace_version="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml)"
-          [[ "$workspace_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$RELEASE_TAG" = "v$workspace_version"
-      - name: Cachix authentication verification
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          if [[ -z "$CACHIX_AUTH_TOKEN" ]]; then
-            echo "::error::CACHIX_AUTH_TOKEN is unavailable in the cachix-publish environment."
-            exit 1
-          fi
-      - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
-      - uses: cachix/cachix-action@5f2d7c5294214f71b873db4b969586b980625e71 # v17
-        with:
-          name: keishis
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          skipPush: true
-      - name: Release package closure build and push
-        env:
-          NIX_SYSTEM: ${{ matrix.nixSystem }}
-        run: |
-          check="$(nix build ".#checks.${NIX_SYSTEM}.default" --no-link --print-out-paths)"
-          package="$(readlink -f "$check/package")"
-          test -n "$package"
-          cachix push keishis "$package"
-
-  verify-cachix:
-    needs:
-      - publish-cachix
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            nixSystem: x86_64-linux
-          - runner: ubuntu-24.04-arm
-            nixSystem: aarch64-linux
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      "contents": "read"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verified commit check
-        env:
-          RELEASE_COMMIT: ${{ github.sha }}
-        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
-      - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
-      - name: Cache-only package acquisition and smoke
-        env:
-          CACHIX_PUBLIC_KEY: keishis.cachix.org-1:j3UwGrrgTifYMa9Uo6fyDU8GEJBcorOzrHdkXBXruK4=
-          NIX_SYSTEM: ${{ matrix.nixSystem }}
-        run: |
-          expected_package="$(nix eval --raw ".#packages.${NIX_SYSTEM}.default.outPath")"
-          store_hash="$(basename "$expected_package" | cut -d- -f1)"
-          [[ "$store_hash" =~ ^[0-9abcdfghijklmnpqrsvwxyz]{32}$ ]]
-          narinfo="$RUNNER_TEMP/adocweave.narinfo"
-          curl --fail --silent --show-error --retry 5 \
-            "https://keishis.cachix.org/${store_hash}.narinfo" > "$narinfo"
-          grep -Fx "StorePath: $expected_package" "$narinfo"
-
-          package="$(nix build ".#packages.${NIX_SYSTEM}.default" \
-            --no-link --print-out-paths \
-            --builders '' \
-            --no-fallback \
-            --max-jobs 0 \
-            --extra-trusted-public-keys "$CACHIX_PUBLIC_KEY" \
-            --substituters "https://keishis.cachix.org https://cache.nixos.org")"
-          test "$package" = "$expected_package"
-          node tools/cachix-smoke.mjs "$package/bin/adocweave"

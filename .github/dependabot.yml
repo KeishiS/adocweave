@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /editors/zed
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directories:
+      - /packages/slides-helper
+      - /editors/vscode
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

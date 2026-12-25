@@ -1,6 +1,7 @@
-- name: Install Nix for global artifacts
-  if: runner.os == 'Linux'
-  uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11
+- uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+  with:
+    node-version: 24
+    package-manager-cache: false
 - name: Set minimum macOS version
   if: runner.os == 'macOS'
   shell: bash
@@ -9,4 +10,4 @@
   shell: bash
   env:
     NATIVE_TARGET: ${{ matrix.targets[0] }}
-  run: node tools/generate-third-party-notices.mjs --native "$NATIVE_TARGET" THIRD_PARTY_NOTICES.adoc
+  run: node tools/release/notices.mjs adocweave THIRD_PARTY_NOTICES.adoc "$NATIVE_TARGET"

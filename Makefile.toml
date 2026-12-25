@@ -55,6 +55,14 @@ dependencies = [
   "test-wasm",
   "test-textlint-plugin-asciidoc",
   "test-vscode",
+  "check-docs",
+  "check-rust-dependencies",
+  "check-zed-dependencies",
+  "check-js-dependencies",
+  "test-wasm-runtime",
+  "check-wasm-types",
+  "test-browser",
+  "test-publication",
 ]
 
 [tasks.fmt-workspace]
@@ -255,3 +263,79 @@ private = true
 dependencies = ["install-vscode"]
 command = "npm"
 args = ["test", "--prefix", "editors/vscode"]
+
+[tasks.check-docs]
+private = true
+command = "cargo"
+args = [
+  "run",
+  "--locked",
+  "--bin",
+  "adocweave",
+  "--",
+  "check",
+  "--enable-rule",
+  "macro-boundary",
+  "--fail-on",
+  "warning",
+  "README.adoc",
+  "CONTRIBUTING.adoc",
+  "docs",
+]
+
+[tasks.check-rust-dependencies]
+private = true
+command = "cargo"
+args = ["deny", "--all-features", "--locked", "check", "licenses", "bans", "sources"]
+
+[tasks.check-zed-dependencies]
+private = true
+command = "cargo"
+args = [
+  "deny",
+  "--manifest-path",
+  "editors/zed/Cargo.toml",
+  "--locked",
+  "check",
+  "licenses",
+  "bans",
+  "sources"
+]
+
+[tasks.check-js-dependencies]
+private = true
+command = "node"
+args = ["--test", "tools/dependencies.test.mjs"]
+
+[tasks.build-wasm]
+private = true
+command = "node"
+args = ["tools/build-wasm.mjs"]
+
+[tasks.build-native]
+private = true
+command = "cargo"
+args = ["build", "--locked", "--bin", "adocweave", "--bin", "adocweave-conformance-native"]
+
+[tasks.test-wasm-runtime]
+private = true
+dependencies = ["build-wasm", "build-native"]
+command = "node"
+args = ["--test", "packages/wasm/protocol-wasm.test.mjs", "packages/wasm/cross-runtime.test.mjs"]
+
+[tasks.check-wasm-types]
+private = true
+dependencies = ["install-vscode"]
+command = "node"
+args = ["editors/vscode/node_modules/typescript/bin/tsc", "-p", "packages/wasm/tsconfig.json"]
+
+[tasks.test-browser]
+private = true
+dependencies = ["build-native", "install-slides-helper"]
+command = "node"
+args = ["--test", "tools/preview.test.mjs"]
+
+[tasks.test-publication]
+private = true
+command = "node"
+args = ["--test", "tools/release/*.test.mjs"]

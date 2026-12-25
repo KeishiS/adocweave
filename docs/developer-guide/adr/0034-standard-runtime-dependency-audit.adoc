@@ -1,5 +1,5 @@
 = ADR 0034: 配布runtimeの依存監査を標準toolへ集約
-:status: 一部有効。SBOMの公開方針はADR 0036により改訂
+:status: 一部有効。ADR 0036および0052により改訂
 
 == 状態
 
