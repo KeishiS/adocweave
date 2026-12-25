@@ -1250,6 +1250,7 @@ fn html_contract_has_explicit_allowlists() {
             "h3",
             "h4",
             "h5",
+            "h6",
             "head",
             "hr",
             "html",
@@ -1659,6 +1660,35 @@ fn heading_html_can_omit_document_title() {
     );
 
     assert_eq!(output.html, "<h1 id=\"_section\">Section</h1>\n");
+}
+
+#[test]
+fn embedded_headings_shift_without_changing_the_document_or_links() {
+    let parsed = parse("= Title\n:toc:\n:sectnums:\n\n[#intro]\n== Intro\n\n=== Second\n\n==== Third\n\n===== Fourth\n\n====== Fifth\n\n[discrete]\n== Aside\n\n<<intro,Back>>\n").expect("valid source");
+    let baseline = render(&parsed.ast, &RenderPolicy::default());
+    let embedded = render(
+        &parsed.ast,
+        &RenderPolicy {
+            section_heading_level: super::SectionHeadingLevel::H2,
+            ..RenderPolicy::default()
+        },
+    );
+
+    assert_eq!(baseline.heading_ids, embedded.heading_ids);
+    assert!(embedded.html.contains("<h1 class=\"document-title\""));
+    assert!(embedded.html.contains("<h2 id=\"intro\">"));
+    assert!(embedded.html.contains("<h2 id=\"_aside\">"));
+    assert_eq!(embedded.html.matches("href=\"#intro\"").count(), 2);
+    assert!(
+        baseline
+            .html
+            .contains("<h5 id=\"_fifth\">1.1.1.1.1. Fifth</h5>")
+    );
+    assert!(
+        embedded
+            .html
+            .contains("<h6 id=\"_fifth\">1.1.1.1.1. Fifth</h6>")
+    );
 }
 
 #[test]

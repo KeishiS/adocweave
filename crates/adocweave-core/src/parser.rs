@@ -644,7 +644,7 @@ fn parse_block_sequence(
                             valid: crate::document::is_valid_anchor_id(&id.value),
                         });
                     }
-                    parser.mark_content_seen();
+                    parser.mark_body_content();
                 }
                 LineRecognition::Break
                 | LineRecognition::LiteralParagraph
@@ -826,8 +826,10 @@ fn parse_block_sequence(
                 );
             if opens_header {
                 parser.open_header_after_title(line.full_range());
+                parser.mark_content_seen();
+            } else {
+                parser.mark_body_content();
             }
-            parser.mark_content_seen();
         } else if recognition == LineRecognition::List {
             parser.flush_paragraph(&mut blocks, &mut ast_blocks, config, budget)?;
             let list_context = DelimitedParseContext {

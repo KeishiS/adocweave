@@ -37,6 +37,15 @@ pub enum HtmlDocumentMode {
     Complete,
 }
 
+/// First HTML heading level for authored sections, parts and discrete headings.
+/// The document title and slide containers keep their own heading levels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SectionHeadingLevel {
+    #[default]
+    H1,
+    H2,
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ExternalLinkPresentation {
     #[default]
@@ -193,6 +202,7 @@ impl Default for StylesheetPolicy {
 pub struct RenderPolicy {
     pub document_mode: HtmlDocumentMode,
     pub render_document_title: bool,
+    pub section_heading_level: SectionHeadingLevel,
     /// Enables the optional `kbd`, `btn`, and `menu` presentation macros.
     pub render_ui_macros: bool,
     pub active_urls: ActiveUrlPolicy,
@@ -210,6 +220,7 @@ impl Default for RenderPolicy {
         Self {
             document_mode: HtmlDocumentMode::Fragment,
             render_document_title: true,
+            section_heading_level: SectionHeadingLevel::default(),
             render_ui_macros: false,
             active_urls: ActiveUrlPolicy::default(),
             external_links: ExternalLinkPresentation::default(),

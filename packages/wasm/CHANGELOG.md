@@ -2,8 +2,15 @@
 
 ## [0.56.0] - 2026-11-05
 
+### Added
+
+- Set `products.html.renderDocumentTitle` to `false` and `sectionHeadingLevel` to `"h2"` to embed an article under a page title. Both options are independent and preserve the previous defaults.
+- `document.structure.headings` includes `displayTitle` for each heading. Use its ID to look up a table-of-contents label without matching source ranges.
+- Request `headerAttributes` or `finalAttributes` to obtain resolved name/value pairs at the end of the header or document. Pass the returned pairs to `new Map()` for lookup.
+
 ### Breaking changes
 
+- The public protocol schema version increases from 17 to 18. Use matching JavaScript and WebAssembly artifacts. Include `displayTitle` when constructing a `StructuredHeading`.
 - Titled paragraphs, lists, math, passthrough, and unstyled quote containers group their titles and bodies in `div.titled-block`. Authored IDs and allowed role classes move to that wrapper; update CSS selectors accordingly. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles carry explicit IDs and allowed roles on a `div` without a fixed kind class.
 - Source, listing, and literal captions render inline elements instead of flattening their titles to plain text. Document-structure title strings remain plain text.
@@ -11,6 +18,7 @@
 
 ### Fixed
 
+- When a document starts with a section heading or math block, subsequent attributes belong to the body. Insert a blank line before the first body attribute.
 - HTML output retains titles on supported content blocks, including paragraphs, lists, quotations, literal paragraphs, math, and passthrough.
 - Title links, references, footnotes, citations, and formulas use the ordinary inline renderer, preserving footnote references and backlinks alongside the title.
 - Verse paragraph titles are displayed before their paragraphs. Paragraph-only verse bodies preserve their line breaks; verse blocks containing other block kinds use ordinary block rendering.

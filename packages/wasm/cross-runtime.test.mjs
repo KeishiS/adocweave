@@ -9,14 +9,21 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const require = createRequire(import.meta.url);
 const wasm = require(resolve(root, "target/adocweave-wasm-node/adocweave_wasm.js"));
-const native = resolve(root, "target/debug/adocweave-conformance-native");
+const native = resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, "target"), "debug/adocweave-conformance-native");
 
 test("conformance artifacts come from the repository target directory", () => {
   assert.equal(resolve(root, "packages/wasm"), here);
-  assert.equal(native, resolve(root, "target/debug/adocweave-conformance-native"));
+  assert.equal(native, resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, "target"), "debug/adocweave-conformance-native"));
 });
 
 const cases = [
+  {
+    name: "文書タイトルがない場合の節内属性",
+    request: {
+      source: { text: "== Intro\n\n:late: body\n\nText" },
+      products: { headerAttributes: true, finalAttributes: true },
+    },
+  },
   {
     name: "コメントを除いたverseの改行とタイトル",
     request: {

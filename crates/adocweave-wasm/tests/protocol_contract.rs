@@ -88,6 +88,9 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
         json!({ "source": { "text": "Text", "id": null }, "products": { "html": true } }),
         json!({ "source": { "text": "Text" }, "products": { "html": null } }),
         json!({ "source": { "text": "Text" }, "products": { "html": false } }),
+        json!({ "source": { "text": "Text" }, "products": { "headerAttributes": false } }),
+        json!({ "source": { "text": "Text" }, "products": { "html": { "renderDocumentTitle": null } } }),
+        json!({ "source": { "text": "Text" }, "products": { "html": { "sectionHeadingLevel": "h3" } } }),
         json!({ "source": { "text": "Text" }, "products": { "html": true }, "resources": null }),
         json!({ "source": { "text": "Text", "syntaxMode": "unknown" }, "products": { "html": true } }),
         json!({ "source": { "text": "Text" }, "products": { "html": { "activeUrls": { "unknown": true } } } }),
@@ -301,4 +304,106 @@ fn byte_ranges_use_utf8_encoded_offsets() {
     }))
     .expect("response");
     assert_eq!(response["symbols"][0]["range"]["end"], 9);
+}
+
+#[test]
+fn title_visibility_is_independent_from_document_mode_and_structure() {
+    let source = "= 記録\nSome Author\nv1.0, 2026-01-01\n\n本文です。\n";
+    for mode in ["fragment", "complete"] {
+        let response = analyze(json!({
+            "source": { "text": source },
+            "products": { "html": { "documentMode": mode, "renderDocumentTitle": false }, "document": true }
+        })).expect("embedded page");
+        let html = response["html"].as_str().unwrap();
+        if mode == "fragment" {
+            assert_eq!(html, "<p>本文です。</p>\n");
+        } else {
+            assert!(html.contains("<title>記録</title>"));
+            assert!(html.contains("<body>\n<p>本文です。</p>\n</body>"));
+        }
+        assert_eq!(response["document"]["title"]["text"], "記録");
+        assert_eq!(
+            response["document"]["structure"]["headings"][0]["kind"],
+            "document-title"
+        );
+    }
+}
+
+#[test]
+fn heading_display_titles_share_ids_with_the_toc_without_rendering_html() {
+    let source = "= Log\n:book: Book\n\n[#intro]\n== {book} *review* `1` link:https://example.org[Link]\n\n[discrete]\n== _Aside_\n";
+    let response = analyze(json!({
+        "source": { "text": source }, "products": { "document": true }
+    }))
+    .expect("structure");
+    assert!(response.get("html").is_none());
+    let structure = &response["document"]["structure"];
+    let first = &structure["headings"][1];
+    assert_eq!(first["displayTitle"], "Book review 1 Link");
+    assert_eq!(
+        first["title"],
+        "{book} *review* `1` link:https://example.org[Link]"
+    );
+    assert_eq!(first["id"], "intro");
+    assert_eq!(first["id"], structure["toc"][0]["id"]);
+    assert_eq!(structure["headings"][2]["displayTitle"], "Aside");
+    assert_eq!(structure["headings"][2]["tocIncluded"], false);
+}
+
+#[test]
+fn attribute_snapshots_use_the_expanded_header_and_preserve_queries() {
+    let response = analyze(json!({
+        "source": {
+            "text": "= 記録\n:category: diary\ninclude::meta.adoc[]\n\n== 本文\n\n:category: review\n:line!:\n",
+            "id": "main.adoc",
+            "attributes": { "base": "articles", "hidden": null }
+        },
+        "resources": {
+            "documents": { "meta.adoc": ":base: ignored\n:hidden: ignored\n:path: {base}/2025\n:line: soft \\\n  break\n:invalid: {unknown}\n" }
+        },
+        "products": { "headerAttributes": true, "finalAttributes": true, "attributeQueries": true }
+    })).expect("attribute snapshots");
+    assert_eq!(
+        response["headerAttributes"],
+        json!([
+            ["base", "articles"],
+            ["category", "diary"],
+            ["line", "soft break"],
+            ["path", "articles/2025"]
+        ])
+    );
+    assert_eq!(
+        response["finalAttributes"],
+        json!([
+            ["base", "articles"],
+            ["category", "review"],
+            ["path", "articles/2025"]
+        ])
+    );
+    let bindings = response["attributeQueries"]["bindings"].as_array().unwrap();
+    assert!(
+        bindings
+            .iter()
+            .any(|binding| binding["error"] == "undefined")
+    );
+    assert_eq!(
+        bindings
+            .iter()
+            .filter(|binding| binding["occurrence"]["name"] == "category")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn no_header_still_exposes_external_attributes_on_request() {
+    let response = analyze(json!({
+        "source": { "text": "Body\n\n:late: value\n", "attributes": { "base": "articles" } },
+        "products": { "headerAttributes": true }
+    }))
+    .expect("header only");
+    assert_eq!(
+        response,
+        json!({ "headerAttributes": [["base", "articles"]] })
+    );
 }

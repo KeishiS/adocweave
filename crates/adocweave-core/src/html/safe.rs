@@ -21,6 +21,7 @@ pub(super) const ALLOWED_ELEMENTS: &[&str] = &[
     "h3",
     "h4",
     "h5",
+    "h6",
     "head",
     "hr",
     "html",

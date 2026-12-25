@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
-import { PROTOCOL_SCHEMA_VERSION } from "./worker-protocol.mjs";
+import { PROTOCOL_SCHEMA_VERSION, WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
+import { createDirectAnalyzer } from "./direct.mjs";
+import { articleRequest, renderArticle } from "./example/article.mjs";
 import { analysisPayload } from "./analysis.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -56,6 +60,8 @@ test("generated wasm-bindgen rejects unknown fields and invalid product values",
     { source: { text: "Text", unknown: true }, products: { html: true } },
     { source: { text: "Text" }, products: { html: true }, unknown: true },
     { source: { text: "Text" }, products: { hmtl: true } },
+    { source: { text: "Text" }, products: { html: { sectionHeadingLevel: "h3" } } },
+    { source: { text: "Text" }, products: { html: { renderDocumentTitle: null } } },
     { source: { text: "Text" }, products: { html: false } },
     { source: { text: "Text" }, products: { html: null } },
     { source: { text: "Text", id: null }, products: { html: true } },
@@ -536,4 +542,68 @@ test("generated wasm-bindgen enforces external input limits and range conflicts"
     products: { symbols: true },
     resources: { references: [failed, failed] },
   })).code, "invalid-request");
+});
+
+test("attribute names survive the JavaScript boundary", () => {
+  const { headerAttributes, finalAttributes } = wasm.analyze({
+    source: { text: ":__proto__: keep\n:constructor: original\n\nText\n\n:constructor: changed\n" },
+    products: { headerAttributes: true, finalAttributes: true },
+  });
+  assert.equal(new Map(headerAttributes).get("__proto__"), "keep");
+  assert.equal(new Map(headerAttributes).get("constructor"), "original");
+  assert.equal(new Map(finalAttributes).get("constructor"), "changed");
+});
+
+test("the static article works through both direct and Worker entry points", { timeout: 30_000 }, async (t) => {
+  const web = new URL("../../target/adocweave-wasm/", import.meta.url);
+  const moduleUrl = new URL("adocweave_wasm.js", web);
+  const wasmUrl = new URL("adocweave_wasm_bg.wasm", web);
+  const direct = await createDirectAnalyzer({ moduleUrl, wasmUrl });
+  const result = direct.analyze(articleRequest);
+
+  // Supply a browser-style Worker transport over Node's worker_threads.
+  const worker = new Worker(`
+    const { parentPort, workerData } = require("node:worker_threads");
+    globalThis.self = {
+      postMessage: (message) => parentPort.postMessage(message),
+      close: () => parentPort.close(),
+    };
+    import(workerData).then(() => {
+      parentPort.on("message", (data) => self.onmessage({ data }));
+    });
+  `, { eval: true, workerData: new URL("./worker.mjs", import.meta.url).href });
+  t.after(() => worker.terminate());
+  worker.postMessage({
+    type: "init",
+    protocolVersion: WORKER_PROTOCOL_VERSION,
+    moduleUrl: moduleUrl.href,
+    wasmUrl: "data:application/wasm;base64," + readFileSync(wasmUrl, "base64"),
+  });
+  const [ready] = await once(worker, "message");
+  assert.equal(ready.type, "ready", ready.error?.message);
+  worker.postMessage({ type: "analyze", requestId: 1, payload: articleRequest });
+  const [reply] = await once(worker, "message");
+  assert.equal(reply.type, "result", reply.error?.message);
+  assert.deepEqual(reply.result, result);
+
+  const page = renderArticle(result);
+  assert.equal(page.match(/<h1\b/gu)?.length, 1);
+  assert.match(page, /<p>diary<\/p>/u);
+  assert.doesNotMatch(page, /Some Author|2026-01-01/u);
+  for (const id of ["first", "second"]) {
+    assert.ok(page.includes(`<h2 id="${id}">本の <strong>感想</strong></h2>`));
+    assert.ok(page.includes(`<a href="#${id}">本の 感想</a>`));
+    assert.equal(page.split(`href="#${id}"`).length - 1, 2);
+  }
+  assert.match(page, /class="footnote-ref"/u);
+  assert.match(page, /class="footnote-backref"/u);
+  const ids = [...page.matchAll(/ id="([^"]+)"/gu)].map((match) => match[1]);
+  for (const [, id] of page.matchAll(/ href="#([^"]+)"/gu)) {
+    assert.equal(ids.filter((candidate) => candidate === id).length, 1, id);
+  }
+
+  const defaults = direct.analyze({ source: articleRequest.source, products: { html: true } });
+  assert.match(defaults.html, /<h1 class="document-title"/u);
+  assert.match(defaults.html, /<h1 id="first">/u);
+  assert.match(defaults.html, /Some Author/u);
 });

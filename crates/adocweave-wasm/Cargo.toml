@@ -31,6 +31,9 @@ ts-rs = { version = "12.0.1", default-features = false, features = [
   "serde-compat"
 ], optional = true }
 
+[dev-dependencies]
+tl = "0.7.8"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 serde-wasm-bindgen = "0.6"

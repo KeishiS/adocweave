@@ -136,6 +136,9 @@ header終端から最初のsectionまたはpartまでのblock列をpreambleと�
 ブロックmetadata行と``----``の間に空行を許可しません（空行で区切られたmetadataは対象blockのない
 metadata列です）。インデントした属性と区切りは認識しません。文書属性は文書headerおよびrootのblock間で認識します。
 
+文書タイトルがない場合も、節見出しや数式ブロックでヘッダーは終了します。
+その後の属性行には、本文中の属性を認識するための空行が必要です。
+
 文書属性値の物理行が正確なspaceとbackslashで終わる場合だけ、次の物理行を同じ値として
 取り込みます。通常の継続marker、改行および次行の先頭空白は1個のspaceへ畳みます。
 space、plus、space、backslashで終わるhard breakは、plusを値へ残して改行へ畳みます。

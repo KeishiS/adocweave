@@ -18,6 +18,8 @@ pub(crate) struct ResponseProducts {
     pub(crate) attribute_occurrences:
         Option<Vec<adocweave_core::semantic::DocumentAttributeOccurrence>>,
     pub(crate) attribute_queries: Option<adocweave_core::semantic::AttributeQueryProduct>,
+    pub(crate) header_attributes: Option<Vec<(String, String)>>,
+    pub(crate) final_attributes: Option<Vec<(String, String)>>,
     pub(crate) resource_queries: Option<Vec<adocweave_core::resolution::ResourceQuery>>,
     pub(crate) diagnostics: Option<Vec<adocweave_core::output::diagnostics::Diagnostic>>,
     pub(crate) symbols: Option<Vec<adocweave_core::semantic::DocumentSymbol>>,
@@ -48,6 +50,8 @@ pub(crate) fn project_response(
         attribute_queries: products
             .attribute_queries
             .map(|queries| wasm_attribute_query_product(&queries, source_id, attribute_projection)),
+        header_attributes: products.header_attributes,
+        final_attributes: products.final_attributes,
         resource_queries: products.resource_queries.map(|queries| {
             queries
                 .into_iter()

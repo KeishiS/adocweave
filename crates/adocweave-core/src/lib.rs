@@ -142,9 +142,9 @@ pub mod output {
             ExternalLinkPresentation, HtmlDocumentMode, HtmlOutput, HtmlRegionError,
             HtmlRegionSelection, HtmlRegions, HtmlSlideContent, HtmlSlideRegions, HtmlSlideScope,
             HtmlSlideSelections, MathLanguagePolicy, RenderPolicy, ResourceCapabilities,
-            RolePolicy, SourceLanguagePolicy, StylesheetPolicy, StylesheetSource, UnknownRole,
-            UnknownSourceLanguage, UnresolvedReferencePresentation, is_role_name, render,
-            render_regions, render_slide_regions, render_with_inputs,
+            RolePolicy, SectionHeadingLevel, SourceLanguagePolicy, StylesheetPolicy,
+            StylesheetSource, UnknownRole, UnknownSourceLanguage, UnresolvedReferencePresentation,
+            is_role_name, render, render_regions, render_slide_regions, render_with_inputs,
         };
         pub use crate::rendered_content::{
             ContentValidationError, ResolvedMath, ResolvedRichCitation, RichInline, ValidatedMath,
