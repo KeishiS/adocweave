@@ -10,18 +10,42 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  checks:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: source
+            task: verify
+          - name: integration-vscode
+            task: integration-vscode
+          - name: integration-web
+            task: integration-web
     env:
       NO_COLOR: "1"
       TERM: dumb
+      TASK: ${{ matrix.task }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
-      - run: nix develop -c makers verify
+      - run: nix develop -c makers "$TASK"
+
+  # Preserve the required check name. A skipped dependency must not pass.
+  verify:
+    needs: checks
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all three checks
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: test "$RESULT" = success
 
   audit:
     runs-on: ubuntu-24.04

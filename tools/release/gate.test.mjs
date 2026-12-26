@@ -10,7 +10,7 @@ test("each distribution has a matching manifest and changelog", () => {
 });
 
 const run = { head_sha: "abc", head_branch: "main", event: "push", status: "completed", conclusion: "success" };
-const jobs = ["verify", "audit"].map((name) => ({ name, head_sha: "abc", conclusion: "success" }));
+const jobs = ["verify", "source", "audit", "integration-vscode", "integration-web"].map((name) => ({ name, head_sha: "abc", conclusion: "success" }));
 
 test("only a completed main push of the target commit qualifies", () => {
   checkRun("abc", run, jobs);
@@ -23,9 +23,19 @@ test("only a completed main push of the target commit qualifies", () => {
   }
 });
 
-test("a missing, skipped or unsuccessful dependency audit blocks publication", () => {
-  assert.throws(() => checkRun("abc", run, jobs.slice(0, 1)), /audit/);
-  for (const conclusion of ["skipped", "cancelled", "failure", null]) {
-    assert.throws(() => checkRun("abc", run, [jobs[0], { ...jobs[1], conclusion }]), /audit/);
+test("each required job must succeed on the exact commit", () => {
+  for (const expected of jobs) {
+    const rest = jobs.filter(job => job !== expected);
+    const rejects = (...extra) => assert.throws(
+      () => checkRun("abc", run, [...rest, ...extra]),
+      undefined,
+      expected.name,
+    );
+    rejects();
+    rejects(expected, expected);
+    rejects({ ...expected, head_sha: "def" });
+    for (const conclusion of ["skipped", "cancelled", "failure", null]) {
+      rejects({ ...expected, conclusion });
+    }
   }
 });

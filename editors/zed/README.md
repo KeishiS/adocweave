@@ -23,14 +23,15 @@ The extension requires AdocWeave 0.51.0 or later. It uses the first available ex
 2. `adocweave` in the environment inherited by Zed.
 3. The latest stable AdocWeave release, downloaded automatically.
 
-The extension and executable versions do not need to match. To use a specific executable, add its absolute path to Zed settings:
+The extension and executable versions do not need to match. When overriding the executable, set both its absolute path and the `lsp` argument. Zed can run an explicitly configured binary without the default arguments:
 
 ```json
 {
   "lsp": {
     "adocweave": {
       "binary": {
-        "path": "/absolute/path/to/adocweave"
+        "path": "/absolute/path/to/adocweave",
+        "arguments": ["lsp"]
       }
     }
   }
