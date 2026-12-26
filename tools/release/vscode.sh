@@ -39,9 +39,7 @@ run_host() (
   timeout --signal=INT --kill-after=15s 5m xvfb-run -a npm run "$@"
 )
 
-if [[ "${1:-}" == --integration || -n "${ADOCWEAVE_TEST_VSIX:-}" ]]; then
-  run_host test:vsix-installation -- --activation-only
-else
-  run_host test:vsix-installation
+run_host test:vsix-installation
+if [[ "${1:-}" != --integration && -z "${ADOCWEAVE_TEST_VSIX:-}" ]]; then
   run_host test:acquisition
 fi
