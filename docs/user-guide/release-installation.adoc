@@ -73,6 +73,7 @@ CLIは``--slides-helper``、環境変数``ADOCWEAVE_SLIDES_HELPER``、``PATH``�
 == 配布物の選択
 
 ネイティブ実行ファイルは、``vX.Y.Z``タグのGitHub Releaseから取得します。
+現在のNixのflakeは開発用のシェルだけを提供します。Nixを使う場合も、CLIの導入には同じZIPを使用してください。
 
 [cols="2,2,2,2",options="header"]
 |===

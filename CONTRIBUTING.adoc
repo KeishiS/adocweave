@@ -106,6 +106,34 @@ makers verify
 ** GitHub Actionsのworkflow（actionlint）
 * テスト: Rustのテスト、``packages/``にあるnpmパッケージとVS Code拡張の``npm test``
 
+さらに、次の内容も同じコマンドで確認します。
+
+* この作業ディレクトリから構築したCLIによる、利用案内と開発者向け文書の検査
+* Rustとnpmの依存関係の取得元とライセンス、同梱するファイルと配布通知の照合
+* 実際に構築したWebAssemblyとRustの解析結果の比較、TypeScriptの型検査
+* ChromiumでのHTMLプレビューの更新、スライドの移動、発表者ノートの表示と共有用出力からの除外
+* 公開前の判定と、すでに公開した配布物を識別する処理のテスト
+
+文書の警告だけを調べるには、開発用のシェルで次のコマンドを実行します。
+
+[source,console]
+----
+cargo run --locked --bin adocweave -- check --enable-rule macro-boundary --fail-on warning \
+  README.adoc CONTRIBUTING.adoc docs
+----
+
+ブラウザーの試験をやり直すには、``makers verify``で依存関係を導入した後に
+``node --test tools/preview.test.mjs``を実行します。開発用のシェルがChromium、Playwrightとフォントを指定します。
+WebAssemblyを構築し、比較用の実行ファイルと型宣言を使って再検査するには、次のコマンドを実行します。
+
+[source,console]
+----
+node tools/build-wasm.mjs
+cargo build --locked --bin adocweave-conformance-native
+node --test packages/wasm/protocol-wasm.test.mjs packages/wasm/cross-runtime.test.mjs
+node editors/vscode/node_modules/typescript/bin/tsc -p packages/wasm/tsconfig.json
+----
+
 lintでは、Clippyを含め、警告も失敗として扱います。整形とlintの設定ファイルはrootにあります。
 テストが生成結果と比べる``config/adocweave.schema.json``、npmが生成する``package-lock.json``と、
 テストの入力と期待値を置く``fixtures``ディレクトリの下のファイルは、整形もlintもしません。
@@ -258,6 +286,14 @@ crates.ioから取得するRust依存のバージョン指定には、``*``な�
 スライド用補助パッケージは、``package.json``の直接依存を範囲指定のない完全なバージョンで指定し、
 lockfileに記録するすべての依存にSHA-512のintegrityを持たせます。
 
+Dependabotは毎月、Rust、npmとGitHub Actionsの更新を調べます。
+更新のPRは xref:docs/developer-guide/adr/0015-manual-dependency-updates.adoc[ADR 0015]に従って人が確認します。
+同梱したブラウザー用の資産はnpmのプロジェクト外にあるため、配布前にも取得元と更新の有無を確認します。
+
+既知の脆弱性は外部の情報を使うため、``makers verify``とは別に、PRと``main``へのpushで
+``audit``が検査します。手元では``nix develop -c bash tools/audit.sh``を実行します。
+取得に失敗したときは接続を確認して再実行します。検査が失敗したまま公開に進むことはできません。
+
 依存関係を更新するときは次を確認します。
 
 . 対象のmanifestとlockfileだけを更新し、無関係な依存関係の変更を分離します。
@@ -327,9 +363,48 @@ xref:docs/developer-guide/zed-development.adoc#zed-development-build[Zed拡張�
 
 ブランチ保護では、GitHub Actionsが表示する``verify``だけをrequired status checkに設定します。
 
+[#candidate-checks]
+== 配布候補の確認
+
+候補は、配布先へ送る前に構築と導入を試すファイルです。対象のパッケージに合わせて、リポジトリの
+rootで次のいずれかを実行します。検査用のディレクトリに導入して動作を確認し、
+検査に使ったファイルを``target/distrib/``に残します。
+
+[source,console]
+----
+nix develop -c node tools/release/npm.mjs slides-helper
+nix develop -c node tools/release/npm.mjs wasm
+nix develop -c node tools/release/npm.mjs textlint-plugin-asciidoc
+nix develop -c bash tools/release/vscode.sh
+----
+
+VS Codeの検査には、仮想画面を用意する``xvfb-run``とVS Code本体を起動できる環境が必要です。
+手元で用意できない場合は、GitHub Actionsで対象の公開ワークフローを手動実行します。
+npmとVS Code拡張の手動実行は候補の検査だけを行います。
+CLIでは``Release``を選び、入力の``tag``を``dry-run``のままにします。各OS向けのZIPを構築して
+導入を確認します。どの操作でもタグや公開済みのファイルは変更しません。
+
 [#tag]
 == Tag
 
+リリース用のPRを統合したら、リモートの``main``とタグを取得し、公開するコミットをチェックアウトします。
+GitHub CLIでログインし、対象のタグを作成する前に次の検査を実行します。
+検査にはリモートの``upstream``を使います。``upstream``がなければ``origin``を使います。
+``X.Y.Z``はその配布物のバージョンに置き換えてください。
+
+[source,console]
+----
+nix develop -c node tools/release/gate.mjs native vX.Y.Z --before-tag
+nix develop -c node tools/release/gate.mjs slides-helper slides-helper/vX.Y.Z --before-tag
+----
+
+ほかのパッケージでは``slides-helper``の2か所を``wasm``、``textlint-plugin-asciidoc``、
+``vscode``のいずれかに置き換えます。npmとVS Code拡張は、検査に成功したコミットにそのパッケージのタグを付けて
+pushします。結果の見方は xref:docs/developer-guide/release-distribution.adoc#distribution-verification[段階ごとの検証]
+を参照してください。
+
+CLIの公開で使う``dist``は、``dist-workspace.toml``の``cargo-dist-version``と同じバージョンの
+cargo-distをGitHub Actionsで導入します。Rustは``rust-toolchain.toml``で指定したものを使用します。
 ネイティブ版には``vX.Y.Z``形式のtagを使用します。リリース用Pull Requestを``main``へ統合し、そのcommitに対する
 release gateが成功した後、cargo-distのRelease workflowを``main``から手動実行します。cargo-distが成果物を構築し、
 GitHub Releaseとtagを作成します。ネイティブ版のtagを手元からpushしません。公開済みtagの更新と削除は行いません。
@@ -470,6 +545,26 @@ environment``npm-publish``を登録します。同じ版が公開済みであれ
 リリースします。公開候補の検査だけを通した状態で、npmから導入できる版として案内しません。
 
 補助の依存を更新する場合は、manifestとlockfile、推移依存のバージョン、配布実物のlicenseと通知を確認します。
+
+==== npmへの初回登録
+
+初めて公開するときは、管理者が npm の https://docs.npmjs.com/staged-publishing/[段階的な公開]を使って
+パッケージ名を登録します。この操作で仮のバージョン``0.0.0-stage``が公開されます。
+候補の内容は承認するまで配布されません。管理者は二要素認証を有効にしたアカウントでログインし、
+<<candidate-checks>>で検査したファイルを指定します。
+
+[source,console]
+----
+npm stage publish target/distrib/adocweave-slides-helper-X.Y.Z.tgz --access public
+npm stage list @adocweave/slides-helper
+----
+
+npmの設定画面で https://docs.npmjs.com/trusted-publishers/[Trusted Publisher]にリポジトリ
+``KeishiS/adocweave``、呼び出し元``slides-helper-publish.yml``、環境``npm-publish``を登録し、
+直接の公開を許可します。初回の候補は手元で承認せず、一覧から対象のIDを確認し、
+``npm stage reject STAGE_ID``で取り消します。その後、<<tag>>の検査を通したコミットからタグを作成します。
+公開処理の成功後に、リポジトリ外で導入した補助をCLIが自動検出し、数式と引用を含むスライドを
+生成できることを確認します。この確認を終えるまで、対応するCLIは公開しません。
 
 [#release-checklist]
 == Release checklist

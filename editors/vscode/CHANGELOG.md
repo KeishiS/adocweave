@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- Updated the bundled semver dependency used to compare versions.
+
 - Pinned the Language Server client to the compatible 9.0.1 release with patched glob dependencies, avoiding resource exhaustion from crafted patterns while preserving the supported editor features.
 
 ## [0.55.2] - 2026-10-04

@@ -62,7 +62,7 @@ function normalizedPackage(scratch: string, suffix: string): NormalizedPackage {
   const notice = join(scratch, `THIRD_PARTY_NOTICES-${suffix}.adoc`);
   execFileSync(
     "node",
-    [join(repositoryRoot, "tools", "generate-third-party-notices.mjs"), "--vscode", notice],
+    [join(repositoryRoot, "tools", "release", "notices.mjs"), "vscode", notice],
     { cwd: repositoryRoot, stdio: "inherit" },
   );
   copyFileSync(notice, join(stage, "THIRD_PARTY_NOTICES.adoc"));

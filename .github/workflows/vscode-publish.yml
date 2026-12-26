@@ -1,11 +1,13 @@
 name: VS Code extension publication
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'vscode/v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -24,31 +26,32 @@ jobs:
     outputs:
       version: ${{ steps.contract.outputs.version }}
       vsix: ${{ steps.contract.outputs.vsix }}
-    env:
-      PACKAGE_COMMIT: ${{ github.sha }}
-      PACKAGE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
+      - name: Check the release commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/release/gate.mjs vscode "$GITHUB_REF_NAME"
       - id: contract
         name: Tag, version, and source verification
         run: |
           version="$(jq -er .version editors/vscode/package.json)"
           test "$(jq -er .publisher editors/vscode/package.json)" = adocweave
           test "$(jq -er .name editors/vscode/package.json)" = adocweave
-          test "$PACKAGE_TAG" = "vscode/v$version"
-          tag_commit="$(git rev-parse "refs/tags/$PACKAGE_TAG^{commit}")"
-          test "$tag_commit" = "$PACKAGE_COMMIT"
-          test "$(git rev-parse HEAD)" = "$PACKAGE_COMMIT"
-          git merge-base --is-ancestor "$PACKAGE_COMMIT" refs/remotes/origin/main
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "vsix=adocweave-$version.vsix" >> "$GITHUB_OUTPUT"
       - name: Candidate construction and verification
-        run: nix develop .#ci-integrations -c cargo make test-vscode-release-candidate
+        run: nix develop -c bash tools/release/vscode.sh
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vscode-extension-candidate
@@ -58,6 +61,7 @@ jobs:
 
   marketplace:
     needs: candidate
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: marketplace-publish
@@ -75,6 +79,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
       - name: Microsoft Entra ID login
         uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
@@ -87,7 +95,7 @@ jobs:
           name: vscode-extension-candidate
           path: target/distrib
       - name: Locked extension dependencies
-        run: nix develop .#ci -c npm ci --ignore-scripts --prefix editors/vscode
+        run: npm ci --ignore-scripts --prefix editors/vscode
       - id: existing
         name: Existing Marketplace publication verification
         working-directory: editors/vscode
@@ -119,10 +127,11 @@ jobs:
       - name: Published extension and Language Server verification
         env:
           ADOCWEAVE_TEST_VSIX: ${{ runner.temp }}/marketplace.vsix
-        run: nix develop .#ci-integrations -c cargo make test-vscode-published-extension
+        run: nix develop -c bash tools/release/vscode.sh
 
   open-vsx:
     needs: candidate
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: open-vsx-publish
@@ -134,17 +143,21 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: vscode-extension-candidate
           path: target/distrib
       - name: Locked extension dependencies
-        run: nix develop .#ci -c npm ci --ignore-scripts --prefix editors/vscode
+        run: npm ci --ignore-scripts --prefix editors/vscode
       - id: existing
         name: Existing Open VSX publication verification
         run: |
-          state="$(node tools/open-vsx-publication.mjs \
+          state="$(node tools/release/open-vsx-publication.mjs \
             --candidate "$VSIX" --namespace adocweave --name adocweave --version "$VERSION" \
             --output "$RUNNER_TEMP/open-vsx.vsix")"
           echo "state=$state" >> "$GITHUB_OUTPUT"
@@ -157,7 +170,7 @@ jobs:
       - name: Published Open VSX extension verification
         run: |
           for _ in $(seq 1 20); do
-            state="$(node tools/open-vsx-publication.mjs \
+            state="$(node tools/release/open-vsx-publication.mjs \
               --candidate "$VSIX" --namespace adocweave --name adocweave --version "$VERSION" \
               --output "$RUNNER_TEMP/open-vsx.vsix")"
             if [ "$state" = published ]; then
@@ -170,4 +183,4 @@ jobs:
       - name: Published extension and Language Server verification
         env:
           ADOCWEAVE_TEST_VSIX: ${{ runner.temp }}/open-vsx.vsix
-        run: nix develop .#ci-integrations -c cargo make test-vscode-published-extension
+        run: nix develop -c bash tools/release/vscode.sh

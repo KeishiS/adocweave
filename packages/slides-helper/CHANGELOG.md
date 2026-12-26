@@ -13,6 +13,8 @@
 
 ### Fixed
 
+- Updated parse5 and the glob matching dependencies included in the package.
+
 - Updated transitive file-matching dependencies to prevent glob-pattern resource exhaustion and stop filesystem traversal after cancellation.
 
 [0.2.0]: https://github.com/KeishiS/adocweave/tree/slides-helper/v0.2.0
