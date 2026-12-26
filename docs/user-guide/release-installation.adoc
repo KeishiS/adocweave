@@ -299,9 +299,23 @@ const result = await client.analyze({
 console.log(result.html, result.diagnostics);
 ----
 
-バンドラを使用する場合も、``defaultAssetUrls``には公開先へコピーした``worker/index.mjs``のURLを指定します。
-APIの詳細は
-xref:../developer-guide/core-profile.adoc#wasm-api[WebAssembly API]を参照してください。
+Viteでアプリを構築する場合は、導入したパッケージの``worker``と``wasm``をアプリの``public``の下へ
+ディレクトリごとコピーします。Viteはこの2つを、構築先の``dist``に同じ名前で配置します。
+パッケージを更新したら両方をコピーし直します。
+
+同じオリジンの``/reader/``で公開する例では、``vite build --base /reader/``で構築します。
+次のように公開先のパスを使うと、ブラウザーは``/reader/worker/``からWeb Workerを、
+``/reader/wasm/``からWebAssemblyを読み込みます。
+
+[source,typescript]
+----
+import { AdocWeaveClient, defaultAssetUrls } from "@adocweave/wasm";
+
+const entry = new URL(`${import.meta.env.BASE_URL}worker/index.mjs`, location.origin);
+const client = new AdocWeaveClient(defaultAssetUrls(entry));
+----
+
+APIの詳細は xref:../developer-guide/core-profile.adoc#wasm-api[WebAssembly API]を参照してください。
 
 [cols="2,3",options="header"]
 |===
@@ -321,6 +335,8 @@ xref:../developer-guide/core-profile.adoc#wasm-api[WebAssembly API]を参照し�
 これらのファイルは同じオリジンから配信します。CSPでは少なくとも
 ``script-src 'self' 'wasm-unsafe-eval'``、``worker-src 'self'``および``connect-src 'self'``を許可します。
 HTML結果をDOMへ挿入する場合は、利用側で内容を検証し、表示用sandboxを適用してください。
+プレビューを``iframe``の``srcdoc``に表示する場合、目次のリンクを押すと、既定では親ページのURLを基準に
+移動します。HTML断片の先頭に``<base href="about:srcdoc">``を置くと、同じプレビュー内の節へ移動できます。
 
 [#editor-language-server]
 == エディタからLanguage Serverを使う

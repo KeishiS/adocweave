@@ -9,6 +9,7 @@
     "includes": [
       "**/*.json",
       "editors/vscode/**/*.{ts,mts}",
+      "tools/web-consumer/*.ts",
       "!config/adocweave.schema.json",
       "!**/fixtures"
     ]
