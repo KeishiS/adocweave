@@ -13,7 +13,7 @@ use adocweave_core::resolution::{
     ResolutionOutcome,
 };
 use adocweave_core::semantic::{
-    DocumentSymbol as CoreDocumentSymbol, MathLanguage as CoreMathLanguage,
+    Block, DocumentSymbol as CoreDocumentSymbol, MathLanguage as CoreMathLanguage,
     OrderedListStyle as CoreOrderedListStyle, ReferenceTargetKind as CoreReferenceTargetKind,
     SectionKind as CoreSectionKind, SymbolKind as CoreSymbolKind, TocEntry as CoreTocEntry,
 };
@@ -107,12 +107,16 @@ pub(crate) fn wasm_document_projection(
                 .presentation()
                 .heading_at(heading.range)
                 .expect("every projected heading has presentation facts");
+            let Some(Block::Heading(block)) = analysis.document().block(presentation.block) else {
+                unreachable!("every heading presentation identifies a heading block");
+            };
             StructuredHeading {
                 kind: section_kind(heading.kind),
                 level: u32::from(heading.level),
                 id: heading.id.clone(),
                 id_range: wasm_text_range(heading.id_range),
                 title: heading.title.clone(),
+                display_title: projection::heading_text(block),
                 range: wasm_text_range(heading.range),
                 title_range: wasm_text_range(heading.title_range),
                 number: presentation.number.clone(),

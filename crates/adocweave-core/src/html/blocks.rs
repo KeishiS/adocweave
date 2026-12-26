@@ -916,6 +916,9 @@ pub(super) fn render_heading(
         return;
     }
 
+    let shift = u8::from(
+        context.slides.is_none() && policy.section_heading_level == SectionHeadingLevel::H2,
+    );
     match heading.kind {
         HeadingKind::DocumentTitle if policy.render_document_title => {
             let roles = role_classes(&heading.metadata, context);
@@ -927,7 +930,7 @@ pub(super) fn render_heading(
             BlockWriter::line_break(output);
         }
         HeadingKind::DocumentTitle => {}
-        HeadingKind::Part => render_heading_level(output, heading, id, 1, context),
+        HeadingKind::Part => render_heading_level(output, heading, id, 1 + shift, context),
         HeadingKind::Section { .. }
             if context.slides.is_some()
                 && context
@@ -940,7 +943,7 @@ pub(super) fn render_heading(
             render_heading_level(output, heading, id, 2, context);
         }
         HeadingKind::Section { level } | HeadingKind::Discrete { level } => {
-            render_heading_level(output, heading, id, level, context);
+            render_heading_level(output, heading, id, level + shift, context);
         }
     }
 }
@@ -958,6 +961,7 @@ pub(super) fn render_heading_level(
         3 => "h3",
         4 => "h4",
         5 => "h5",
+        6 => "h6",
         _ => unreachable!("parser only produces supported heading levels"),
     };
     let appendix = context

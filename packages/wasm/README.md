@@ -53,6 +53,35 @@ const result = await analyze({
 
 同梱したWebAssemblyは最初の呼び出しで初期化されます。通常はWebAssemblyファイルの場所を指定する必要はありません。
 
+## 静的サイトへの記事の組み込み
+
+サイトのテンプレートで記事名を`h1`にする場合は、本文のタイトルを省き、最初の節を`h2`にします。同梱の[記事と目次の例](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/example/article.mjs)をNode.js 24の開発環境で実行すると、1つの原稿から記事のHTMLを生成できます。
+
+```console
+node node_modules/@adocweave/wasm/example/article.mjs > article.html
+```
+
+例では、次の設定で本文と目次の情報を一緒に取得します。
+
+```javascript
+import { analyze } from "@adocweave/wasm/direct";
+
+const { html, document, headerAttributes } = await analyze({
+  source: { text: source },
+  products: {
+    html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
+    document: true,
+    headerAttributes: true,
+  },
+});
+const category = new Map(headerAttributes).get("category");
+const labels = new Map(document.structure.headings.map(h => [h.id, h.displayTitle]));
+```
+
+`category`には本文中で変更する前の値が入ります。目次の各項目は`labels.get(entry.id)`で表示名を取得します。同じ名前の節が複数あっても、リンク先はIDで区別できます。サイト側で表示する文字列と属性値はHTML用にエスケープしてください。
+
+タイトルを省くと著者と改訂情報も本文には表示されません。この例ではどちらも省略しています。必要ならテンプレートで別途表示します。タイトルを参照するリンクのために、テンプレートの`h1`には元のタイトルと同じIDを付けます。タイトル内の脚注は参照元が消えるため本文へ移してください。
+
 ## ブラウザへの配備
 
 `worker`と`wasm`の相対位置を保ったまま、同じオリジンから配信してください。`defaultAssetUrls`には、配備した`worker/index.mjs`のURLを渡します。

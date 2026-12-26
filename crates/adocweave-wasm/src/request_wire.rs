@@ -5,8 +5,8 @@ use serde::Deserialize;
 use crate::object_deserialize::serde_object;
 use crate::{
     DocumentMode, GeneratedBibliography, MathLanguage, ResolvedCitation, ResolvedReference,
-    ResolvedResource, SafeMode, Severity, SyntaxMode, UnknownRole, UnknownSourceLanguage,
-    UnresolvedReferencePresentation,
+    ResolvedResource, SafeMode, SectionHeadingLevel, Severity, SyntaxMode, UnknownRole,
+    UnknownSourceLanguage, UnresolvedReferencePresentation,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -193,6 +193,12 @@ serde_object! {
         pub attribute_queries: Option<()>,
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "true"))]
         #[wire_field(serde(default, deserialize_with = "requested", serialize_with = "serialize_requested", skip_serializing_if = "Option::is_none"))]
+        pub header_attributes: Option<()>,
+        #[cfg_attr(feature = "ts-rs", ts(optional, type = "true"))]
+        #[wire_field(serde(default, deserialize_with = "requested", serialize_with = "serialize_requested", skip_serializing_if = "Option::is_none"))]
+        pub final_attributes: Option<()>,
+        #[cfg_attr(feature = "ts-rs", ts(optional, type = "true"))]
+        #[wire_field(serde(default, deserialize_with = "requested", serialize_with = "serialize_requested", skip_serializing_if = "Option::is_none"))]
         pub resource_queries: Option<()>,
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "true | DiagnosticOptions"))]
         #[wire_field(serde(default, deserialize_with = "diagnostic_product", skip_serializing_if = "Option::is_none"))]
@@ -213,6 +219,8 @@ impl ProductRequest {
             && self.html.is_none()
             && self.attribute_occurrences.is_none()
             && self.attribute_queries.is_none()
+            && self.header_attributes.is_none()
+            && self.final_attributes.is_none()
             && self.resource_queries.is_none()
             && self.diagnostics.is_none()
             && self.symbols.is_none()
@@ -276,6 +284,12 @@ serde_object! {
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "DocumentMode"))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub document_mode: Option<DocumentMode>,
+        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
+        pub render_document_title: Option<bool>,
+        #[cfg_attr(feature = "ts-rs", ts(optional, type = "SectionHeadingLevel"))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
+        pub section_heading_level: Option<SectionHeadingLevel>,
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "ActiveUrlOptions"))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub active_urls: Option<ActiveUrlOptions>,

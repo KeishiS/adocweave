@@ -12,6 +12,7 @@ separate changelogs for the
 
 ### Main changes
 
+- Public HTML conformance examples now cover repeated footnote and manual bibliography links, plus figure captions and alternative text.
 - `convert --to revealjs` produces a local reveal.js slide directory. The existing CLI also previews manuscripts and serves generated directories; no separate build command or executable is required.
 - `convert --to revealjs --single-file` writes a self-contained public presentation to standard output. Redirect it to an HTML file to distribute scripts, styles, validated images, and dependency notices together. It excludes presenter notes, supports browser PDF export, and cannot be combined with `--output` or `--audience presenter`.
 - Slides support horizontal and vertical groups, two columns, fragments, images, cross-references, and presenter notes. Public output removes notes before collecting resources or processing their equations and citations. Body content and presenter notes have independent equation, footnote, and citation scopes.
@@ -25,6 +26,8 @@ separate changelogs for the
 
 ### Fixed
 
+- In documents without a title, a section heading or math block now ends the header. Leave a blank line before a following body attribute.
+- Updated Rust dependencies used for URL handling, JSON processing and filesystem operations.
 - The native executable requires a Tokio version containing the I/O safety fix for RUSTSEC-2026-0386.
 - HTML and terminal output retain titles on ordinary paragraphs, lists, unstyled quote containers, and other supported content blocks. Slide body and presenter-note titles use the same content rendering rules.
 - Source, listing, and literal captions render inline formatting, links, references, footnotes, citations, and formulas. Title references and their footnote backlinks now point to rendered elements.
@@ -47,10 +50,12 @@ separate changelogs for the
 - `render_regions`, `render_slide_regions`, `HtmlRegions`, `HtmlRegionSelection`, `HtmlRegionError`, `HtmlSlideScope`, `HtmlSlideSelections`, and `HtmlSlideRegions` expose selected body-region rendering. Slide regions group rendered content and footnotes by source slide, preserving the existing escaping and URL policy while separating body and presenter-note references.
 - `RenderInputDomain` adds `Math` and `RichCitation`; update exhaustive matches.
 - `adocweave_project::ProjectObservationKind` adds `BinaryContentsNoSymlinks` for bounded local resource reads; update exhaustive matches.
+- `RenderPolicy.section_heading_level` controls headings in embedded HTML. Use `SectionHeadingLevel::H2` to shift sections, parts and discrete headings down one level, independently of `render_document_title`. Explicit struct literals must supply the field or use `..RenderPolicy::default()` to retain `H1`.
 - `output::projection::heading_text(&Heading)` exposes resolved plain heading text using the existing inline-text rules. It does not run host math or citation processing.
 
 ### Migration
 
+- Update complete Rust struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading` in `adocweave-wasm`. Use matching WebAssembly, JavaScript and generated types for protocol schema 18.
 - Update CSS selectors for titled paragraphs, lists, math, passthrough, and unstyled quote containers: their titles and bodies are grouped in `div.titled-block`. Authored IDs and allowed role classes belong to that wrapper; structural classes such as `lead` and `callout-list` belong to the inner body element. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles now carry explicit IDs and allowed roles on a `div` without a fixed kind class. Account for that wrapper when styling these containers.
 - Source, listing, and literal `figcaption` content now contains rendered inline elements. Consumers must not assume these captions contain only plain text; document-structure title strings remain plain text.

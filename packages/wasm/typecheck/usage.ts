@@ -36,12 +36,18 @@ async function render(source: string) {
         html: {
           activeUrls: { allowedSchemes: ["http", "https"] },
           documentMode: "fragment",
+          renderDocumentTitle: false,
+          sectionHeadingLevel: "h2",
         },
         diagnostics: true,
         document: true,
+        headerAttributes: true,
+        finalAttributes: true,
       },
     });
     console.log(result.html, result.document?.formulas[0]?.source, result.diagnostics);
+    const attributes = new Map(result.headerAttributes);
+    console.log(attributes.get("category"), result.document?.structure.headings[0]?.displayTitle);
   } catch (error) {
     if (error instanceof AdocWeaveError) console.error(error.code);
   }

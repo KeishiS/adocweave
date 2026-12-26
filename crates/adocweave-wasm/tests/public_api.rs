@@ -5,7 +5,7 @@ use adocweave_wasm::{
     DiagnosticOptions, ExternalLinkOptions, GeneratedBibliography, GeneratedBibliographyEntry,
     HtmlOptions, ProductRequest, ReferenceNotice, ReferenceOutcome, ResolvedCitation,
     ResolvedReference, ResolvedResource, ResourceCapabilities, ResourceInput, ResourceOutcome,
-    RoleOptions, RuleOptions, SourceInput, SourceLanguageOptions, Stylesheet,
+    RoleOptions, RuleOptions, SectionHeadingLevel, SourceInput, SourceLanguageOptions, Stylesheet,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -40,6 +40,8 @@ fn public_request_types_are_constructible_with_struct_literals() {
     };
     let html = HtmlOptions {
         document_mode: None,
+        render_document_title: Some(false),
+        section_heading_level: Some(SectionHeadingLevel::H2),
         active_urls: Some(ActiveUrlOptions {
             allowed_schemes: Some(vec!["https".to_owned()]),
             allow_authored_relative: Some(true),
@@ -81,6 +83,8 @@ fn public_request_types_are_constructible_with_struct_literals() {
         html: Some(html),
         attribute_occurrences: None,
         attribute_queries: None,
+        header_attributes: Some(()),
+        final_attributes: Some(()),
         resource_queries: None,
         diagnostics: Some(diagnostics),
         symbols: None,

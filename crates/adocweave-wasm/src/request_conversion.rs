@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use adocweave_core::output::diagnostics::{LintConfig, RuleSettings, Severity, lint_rule};
 use adocweave_core::output::html::{
     ExternalLinkPresentation, HtmlDocumentMode, MathLanguagePolicy, RenderPolicy,
-    ResourceCapabilities as CoreResourceCapabilities, RolePolicy, SourceLanguagePolicy,
-    StylesheetPolicy, StylesheetSource, UnknownRole as CoreUnknownRole,
+    ResourceCapabilities as CoreResourceCapabilities, RolePolicy,
+    SectionHeadingLevel as CoreSectionHeadingLevel, SourceLanguagePolicy, StylesheetPolicy,
+    StylesheetSource, UnknownRole as CoreUnknownRole,
     UnknownSourceLanguage as CoreUnknownSourceLanguage,
     UnresolvedReferencePresentation as CoreUnresolvedReferencePresentation,
 };
@@ -20,8 +21,8 @@ use crate::render_input_normalization::{self, NormalizedRenderInputs};
 use crate::render_input_wire::RenderInputs;
 use crate::{
     AdocWeaveError, AnalyzeRequest, DiagnosticOptions, DocumentMode, HtmlOptions, IncludeHandling,
-    MathLanguage, ProductRequest, ResourceInput, SafeMode, Stylesheet, SyntaxMode, UnknownRole,
-    UnknownSourceLanguage, UnresolvedReferencePresentation,
+    MathLanguage, ProductRequest, ResourceInput, SafeMode, SectionHeadingLevel, Stylesheet,
+    SyntaxMode, UnknownRole, UnknownSourceLanguage, UnresolvedReferencePresentation,
 };
 
 pub(crate) struct ExecutionRequest {
@@ -282,6 +283,13 @@ fn render_policy(options: Option<&HtmlOptions>) -> Result<RenderPolicy, AdocWeav
             UnresolvedReferencePresentation::Hidden => CoreUnresolvedReferencePresentation::Hidden,
         },
         resources,
+        render_document_title: options
+            .render_document_title
+            .unwrap_or(defaults.render_document_title),
+        section_heading_level: match options.section_heading_level.unwrap_or_default() {
+            SectionHeadingLevel::H1 => CoreSectionHeadingLevel::H1,
+            SectionHeadingLevel::H2 => CoreSectionHeadingLevel::H2,
+        },
         document_mode: match options.document_mode.unwrap_or_default() {
             DocumentMode::Fragment => HtmlDocumentMode::Fragment,
             DocumentMode::Complete => HtmlDocumentMode::Complete,

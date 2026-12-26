@@ -4,7 +4,7 @@ export type ActiveUrlOptions = { allowedSchemes?: Array<string>, allowAuthoredRe
 
 export type AnalyzeRequest = { source: SourceInput, products: ProductRequest, resources?: ResourceInput, };
 
-export type AnalyzeResult = { syntax?: string, canonicalAst?: string, html?: string, attributeOccurrences?: Array<DocumentAttributeOccurrence>, attributeQueries?: AttributeQueryResult, resourceQueries?: Array<ResourceQuery>, diagnostics?: Array<Diagnostic>, symbols?: Array<DocumentSymbol>, document?: DocumentView | null, };
+export type AnalyzeResult = { syntax?: string, canonicalAst?: string, html?: string, attributeOccurrences?: Array<DocumentAttributeOccurrence>, attributeQueries?: AttributeQueryResult, headerAttributes?: Array<[string, string]>, finalAttributes?: Array<[string, string]>, resourceQueries?: Array<ResourceQuery>, diagnostics?: Array<Diagnostic>, symbols?: Array<DocumentSymbol>, document?: DocumentView | null, };
 
 export type Applicability = "always" | "maybe";
 
@@ -87,7 +87,7 @@ export type GeneratedBibliography = { title: string, entries?: Array<GeneratedBi
 
 export type GeneratedBibliographyEntry = { citationKey: string, text: string, label?: string, number?: number, };
 
-export type HtmlOptions = { documentMode?: DocumentMode, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, roles?: RoleOptions, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
+export type HtmlOptions = { documentMode?: DocumentMode, renderDocumentTitle?: boolean, sectionHeadingLevel?: SectionHeadingLevel, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, roles?: RoleOptions, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
 
 export type IncludeHandling = "expand" | "preserve";
 
@@ -103,7 +103,7 @@ export type OrderedList = { sourceRange: TextRange, start: number | null, revers
 
 export type OrderedListStyle = "arabic" | "decimal" | "loweralpha" | "upperalpha" | "lowerroman" | "upperroman" | "lowergreek";
 
-export type ProductRequest = { syntax?: true, canonicalAst?: true, html?: true | HtmlOptions, attributeOccurrences?: true, attributeQueries?: true, resourceQueries?: true, diagnostics?: true | DiagnosticOptions, symbols?: true, document?: true, };
+export type ProductRequest = { syntax?: true, canonicalAst?: true, html?: true | HtmlOptions, attributeOccurrences?: true, attributeQueries?: true, headerAttributes?: true, finalAttributes?: true, resourceQueries?: true, diagnostics?: true | DiagnosticOptions, symbols?: true, document?: true, };
 
 export type ReferenceEdge = { sourceId: string | null, sourceRange: TextRange, target: ReferenceKey, resolution: DocumentResolutionOutcome | null, };
 
@@ -151,6 +151,8 @@ export type SearchTextSegment = { kind: SearchTextKind, sourceRange: TextRange, 
 
 export type SearchableText = { text: string, segments: Array<SearchTextSegment>, };
 
+export type SectionHeadingLevel = "h1" | "h2";
+
 export type SectionKind = "document-title" | "part" | "section" | "appendix" | "discrete";
 
 export type Severity = "error" | "warning" | "information" | "hint";
@@ -161,7 +163,7 @@ export type SourceInput = { text: string, id?: string, attributes?: { [key in st
 
 export type SourceLanguageOptions = { allowed?: Array<string>, unknown?: UnknownSourceLanguage, };
 
-export type StructuredHeading = { kind: SectionKind, level: number, id: string, idRange: TextRange, title: string, range: TextRange, titleRange: TextRange, number: Array<number>, tocIncluded: boolean, };
+export type StructuredHeading = { kind: SectionKind, level: number, id: string, idRange: TextRange, title: string, displayTitle: string, range: TextRange, titleRange: TextRange, number: Array<number>, tocIncluded: boolean, };
 
 export type Stylesheet = { "kind": "external", url: string, } | { "kind": "inline", css: string, };
 

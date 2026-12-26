@@ -31,7 +31,8 @@ pub use render_input_wire::{
     ResolvedResource, ResourceFailureKind, ResourceOutcome,
 };
 pub use request_enums::{
-    DocumentMode, SyntaxMode, UnknownRole, UnknownSourceLanguage, UnresolvedReferencePresentation,
+    DocumentMode, SectionHeadingLevel, SyntaxMode, UnknownRole, UnknownSourceLanguage,
+    UnresolvedReferencePresentation,
 };
 pub use request_wire::{
     ActiveUrlOptions, AnalyzeRequest, AuthoredUrlOptions, DiagnosticOptions, ExternalLinkOptions,
@@ -108,6 +109,23 @@ fn execute_request(
         attribute_queries: requested
             .attribute_queries
             .map(|()| analysis.analysis.attribute_query_product()),
+        header_attributes: requested.header_attributes.map(|()| {
+            analysis
+                .analysis
+                .attribute_environment()
+                .values_at(analysis.analysis.document().header().end)
+                .into_iter()
+                .collect()
+        }),
+        final_attributes: requested.final_attributes.map(|()| {
+            analysis
+                .analysis
+                .attribute_environment()
+                .final_values()
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect()
+        }),
         resource_queries: requested
             .resource_queries
             .map(|()| analysis.analysis.resource_queries()),

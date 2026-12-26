@@ -592,3 +592,18 @@ fn analyze(source: &str) -> adocweave_core::Analysis {
         .analyze(source)
         .expect("fixture analyzes")
 }
+
+#[test]
+fn section_and_math_blocks_end_the_header_without_a_document_title() {
+    for body in ["== Intro", "[stem]\n++++\nx\n++++"] {
+        for prefix in ["", ":lead: yes\n"] {
+            let source = format!("{prefix}{body}\n\n:late: body\n\nText");
+            let analysis = analyze(&source);
+            let environment = analysis.attribute_environment();
+            let header = environment.values_at(analysis.document().header().end);
+            assert_eq!(header.contains_key("lead"), !prefix.is_empty(), "{source}");
+            assert!(!header.contains_key("late"), "{source}");
+            assert!(environment.final_values().contains_key("late"), "{source}");
+        }
+    }
+}

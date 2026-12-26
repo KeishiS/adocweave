@@ -842,6 +842,122 @@
         },
         "implementationDetails": ["diagnostic message wording", "diagnostic IDs and source ranges"]
       }
+    },
+    {
+      "name": "public-footnotes",
+      "sourceId": "public-conformance:footnotes",
+      "analysisOptions": {},
+      "renderPolicy": {
+        "documentMode": "fragment"
+      },
+      "compatibility": "approved-adocweave-output",
+      "rationale": "同じ脚注を2か所から参照し、それぞれの参照元へ戻れることを確かめる",
+      "contractImpact": "html,conformance,wasm-api",
+      "source": "First footnote:n[Shared note.]\n\nAgain footnote:n[].\n",
+      "publicContract": {
+        "features": ["footnote", "footnote-backrefs"],
+        "stableContract": {
+          "projectionAssertions": [
+            {
+              "pointer": "/catalogs/footnotes/0/id",
+              "value": "n"
+            },
+            {
+              "pointer": "/catalogs/footnotes/0/text",
+              "value": "Shared note."
+            }
+          ],
+          "htmlContains": [
+            "<sup class=\"footnote\"><a class=\"footnote-ref\">1</a></sup>",
+            "<div class=\"footnotes\"><ol><li>Shared note."
+          ],
+          "roundTrip": {
+            "target": "li",
+            "backlinkClass": "footnote-backref",
+            "references": 2
+          },
+          "diagnosticCodes": [],
+          "renderDiagnosticCodes": []
+        },
+        "implementationDetails": ["generated reference IDs", "HTML whitespace and attribute order"]
+      }
+    },
+    {
+      "name": "public-bibliography",
+      "sourceId": "public-conformance:bibliography",
+      "analysisOptions": {},
+      "renderPolicy": {
+        "documentMode": "fragment"
+      },
+      "compatibility": "approved-adocweave-output",
+      "rationale": "手書きの文献項目へ相互参照と引用の両方から移動し、それぞれの参照元へ戻れることを確かめる",
+      "contractImpact": "html,conformance,wasm-api",
+      "source": "First <<ref>>.\n\nAgain cite:[ref].\n\n[bibliography]\n== Sources\n\n* bibanchor:ref[Reference] Work.\n",
+      "publicContract": {
+        "features": ["manual-bibliography", "bibliography-backrefs"],
+        "stableContract": {
+          "projectionAssertions": [
+            {
+              "pointer": "/catalogs/bibliography/0/id",
+              "value": "ref"
+            },
+            {
+              "pointer": "/catalogs/bibliography/0/label",
+              "value": "Reference"
+            }
+          ],
+          "htmlContains": [
+            "<a href=\"#ref\">Reference</a>",
+            "<a class=\"citation\" href=\"#ref\">Reference</a>",
+            "<li><span class=\"bibliography-anchor\" id=\"ref\"></span> Work."
+          ],
+          "roundTrip": {
+            "target": "span.bibliography-anchor",
+            "backlinkClass": "bibliography-backref",
+            "references": 2
+          },
+          "diagnosticCodes": [],
+          "renderDiagnosticCodes": []
+        },
+        "implementationDetails": ["generated reference IDs", "HTML whitespace and attribute order"]
+      }
+    },
+    {
+      "name": "public-figure",
+      "sourceId": "public-conformance:figure",
+      "analysisOptions": {},
+      "renderPolicy": {
+        "documentMode": "fragment"
+      },
+      "compatibility": "approved-adocweave-output",
+      "rationale": "画像と代替テキスト、番号付きの説明文を同じ図にまとめる。画像のURLは入力の値をそのまま解決結果として渡す",
+      "contractImpact": "html,conformance,wasm-api",
+      "source": ".Circuit\nimage::https://example.org/diagram.png[Wiring diagram]\n",
+      "publicContract": {
+        "features": ["image-block", "image-alt", "figure-caption"],
+        "stableContract": {
+          "projectionAssertions": [
+            {
+              "pointer": "/blockPresentations/0/kind",
+              "value": "figure"
+            },
+            {
+              "pointer": "/blockPresentations/0/title",
+              "value": "Circuit"
+            },
+            {
+              "pointer": "/blockPresentations/0/caption",
+              "value": "Figure 1"
+            }
+          ],
+          "htmlContains": [
+            "<figure class=\"image-block\"><img src=\"https://example.org/diagram.png\" alt=\"Wiring diagram\"><figcaption>Figure 1. Circuit</figcaption></figure>"
+          ],
+          "diagnosticCodes": [],
+          "renderDiagnosticCodes": []
+        },
+        "implementationDetails": ["HTML whitespace and attribute order"]
+      }
     }
   ],
   "globalImplementationDetails": [

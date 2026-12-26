@@ -38,7 +38,7 @@ self.onmessage = async ({ data }) => {
     state = "initializing";
     try {
       const wasm = await import(data.moduleUrl);
-      await wasm.default(data.wasmUrl);
+      await wasm.default({ module_or_path: data.wasmUrl });
       if (wasm.protocolSchemaVersion?.() !== PROTOCOL_SCHEMA_VERSION) {
         throw new Error("incompatible AdocWeave WASM protocol schema");
       }

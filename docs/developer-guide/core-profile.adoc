@@ -348,6 +348,16 @@ Web Workerを使いませんが、要求、応答およびエラーの項目は�
 |``AttributeQueryResult``
 |属性の設定と参照の対応です。
 
+|``headerAttributes``
+|``true``
+|``Array<[string, string]>``
+|文書ヘッダーの終端で有効な属性名と値の組です。
+
+|``finalAttributes``
+|``true``
+|``Array<[string, string]>``
+|文書の末尾で有効な属性名と値の組です。
+
 |``resourceQueries``
 |``true``
 |``ResourceQuery[]``
@@ -369,12 +379,27 @@ Web Workerを使いませんが、要求、応答およびエラーの項目は�
 |文書全体から得た、利用側アプリ向けの意味情報です。
 |===
 
+``headerAttributes``と``finalAttributes``は、どちらも属性名の順に並びます。JavaScriptの
+``new Map(result.headerAttributes)``で属性名を使って値を取り出せます。本文中で同じ属性を変更しても、
+ヘッダー終了時の値は変わりません。ヘッダーがない場合は外部から指定した有効な属性だけを返します。
+``include``を展開する場合は、展開後の原稿でヘッダーの終端を判定します。
+
+継続行の結合、属性参照の展開、外部から固定した値の優先順位は文書の解析と共通です。解除した属性と
+展開できない属性は一覧に含めません。設定や解除の履歴、展開時のエラーは``attributeQueries``で確認できます。
+
+``document.structure.headings``の各見出しは記法を含む``title``と表示用の``displayTitle``を持ちます。
+``displayTitle``はRustの``heading_text``と同じ規則で、強調や等幅の記号を除き、属性値とリンクの
+表示文字列を使います。外部で組版する数式と引用は含みません。目次の各項目は、同じ``id``を持つ
+見出しから表示文字列を取得できます。目次に含めない見出しも見出し一覧には残ります。
+
 ``HtmlOptions``は次の項目を持ちます。各項目と、項目に指定する方針objectの各項目は省略できます。
 
 [source,typescript]
 ----
 type HtmlOptions = {
   documentMode?: "fragment" | "complete";
+  renderDocumentTitle?: boolean;
+  sectionHeadingLevel?: "h1" | "h2";
   activeUrls?: {
     allowedSchemes?: string[];
     allowAuthoredRelative?: boolean;
@@ -411,6 +436,14 @@ type HtmlOptions = {
 |``documentMode``
 |``"fragment"``
 |``"fragment"``は本文断片、``"complete"``は完全なHTML文書を返します。
+
+|``renderDocumentTitle``
+|``true``
+|``false``で本文のタイトル、著者、改訂情報を省きます。文書構造と``head``内の``title``は保ちます。
+
+|``sectionHeadingLevel``
+|``"h1"``
+|``"h2"``で節、部、独立見出しを1段下げます。節番号、ID、目次の階層は変わりません。
 
 |``activeUrls``
 |schemeは``http``と``https``、相対URL、root相対URLおよびdata URIは不許可

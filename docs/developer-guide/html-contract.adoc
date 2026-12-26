@@ -27,6 +27,20 @@ UTF-8 encodingと非空タイトルを持つ``head``および``body``を常に�
 </html>
 ----
 
+== 本文のタイトルと節見出し
+
+サイト側で記事名を``h1``にする場合は、Rustの``RenderPolicy``で``render_document_title``を
+``false``にし、``section_heading_level``を``SectionHeadingLevel::H2``にします。
+どちらも文書モードから独立した指定です。
+
+タイトルを省くと、その著者と改訂情報も本文には出力しません。文書構造と完全なHTML文書の
+``head``内の``title``は保ちます。タイトルへの相互参照やタイトル内の脚注から作ったリンクは残ります。
+参照先を保つには、サイト側のタイトルに同じIDを付け、脚注の参照元を本文へ移してください。
+
+節、部、独立見出しは、既定の``H1``では``h1``から``h5``、``H2``では``h2``から``h6``で表示します。
+タイトル、自動生成する見出し、スライドの見出しには適用しません。文書の論理階層、節番号、目次、
+見出しのIDと相互参照のリンク先は変わりません。
+
 == スタイルシート
 
 ``RenderPolicy.stylesheets``は利用側アプリまたはCLIが明示的に渡す設定であり、文書入力からCSSへ到達する
@@ -45,7 +59,7 @@ UTF-8 encodingと非空タイトルを持つ``head``および``body``を常に�
 生成する要素は次に限定します。
 
 * 文書構造：`html`、`head`、`meta`、`title`、`body`、`style`、`link`、`figure`、`figcaption`
-* 見出しと本文：``h1``から``h5``、`p`、`div`、`br`、`hr`
+* 見出しと本文：``h1``から``h6``、`p`、`div`、`br`、`hr`
 * インライン：`a`、`strong`、`em`、`code`、`mark`、`span`、`sub`、`sup`、`kbd`
 * ブロック：`pre`、`blockquote`、`cite`、`details`、`summary`
 * list：`ul`、`ol`、`li`、`dl`、`dt`、`dd`
@@ -284,47 +298,68 @@ linkは描画時にも``ActiveUrlPolicy``で検査し、拒否した場合はpla
 属性順、改行、空白および末尾改行はテスト用の期待出力で固定し、変更時は意図した差分であることを
 確認します。
 
-== 公開適合性fixture
+== 公開仕様の確認方法
 
-利用側は link:../../crates/adocweave-core/conformance/cases.json[適合性manifest]から``publicContract``を持つcaseを
-選び、入力AsciiDoc、解析結果、HTML、解析診断および描画診断の対応を検査できます。caseに記録した解析条件と
-描画条件を適用し、``publicContract``のJSON pointer、HTML断片および診断codeを比較します。
+静的サイトなどから HTML や文書構造を利用するときは、
+link:../../crates/adocweave-core/conformance/cases.json[適合性検査の例]のうち、``publicContract`` を持つものを
+参照してください。それぞれの例に原稿と、利用側が依存できる結果を記載しています。
 
-公開fixtureは次の構文を分離して扱います。
+たとえば、脚注と手書きの参考文献では、同じ項目を本文の2か所から参照します。
+本文のリンクをたどると同じ項目に移動でき、項目からはそれぞれの参照元に戻れます。
+参照元の位置は、リンク先を示す ``href`` の ``#`` に続く値と、移動先の ``id`` を照合して特定します。
+自動生成する ID の文字列は変更されることがあります。
 
-* 文書タイトル、TOCおよび節番号
-* block title、source language option、linenumsおよび開始行を記述したsource block
-* 未対応source optionの診断と安全なlisting回復
-* inline数式およびblock数式
-* table、quoteおよびlist
-* 安全でないURLの解析診断、描画診断および非active HTML fallback
+[cols="1,3",options="header"]
+|===
+|対象 |利用側が参照できる構造
 
-公開仕様は``publicContract``に列挙した意味上の値とHTML構造だけです。公開caseの入力はmanifestへ直接記録し、
-実行結果を意味上のassertionと比較します。JSONのkey順と空白、HTMLの属性順、字下げ、空白、末尾改行および
-未選択の構造情報fieldは利用側の安定APIではありません。利用側はこれらのbyte列を固定せず、必要な項目だけを
-選択して検査します。
+|脚注
+|本文の ``sup.footnote`` 内にある ``a.footnote-ref``、``div.footnotes`` 内の番号付きリストの項目、
+ 項目から戻る ``a.footnote-backref``
 
-Source blockではtitle、language、option、linenums、開始行およびsource本文と、対応する安全なHTML構造を
-保証します。数式では構造情報のlanguage ``latex``、表示形式``inline``または``block``、source本文と、
-HTMLの``data-math-language="latexmath"``および``data-math-display``を保証します。Tableのcell構造、
-quoteの追加presentationおよびlist itemを表す未選択の構造情報fieldは現行の公開仕様に含めず、tableとlistの
-HTML断片、およびquoteの既存``blockPresentations``だけを保証します。
+|手書きの参考文献
+|本文からの相互参照と引用のリンク、文献一覧の項目にある ``span.bibliography-anchor``、
+ 項目から戻る ``a.bibliography-backref``
 
-== golden fixtureの保守
+|説明付きの画像
+|同じ ``figure.image-block`` 内の ``img`` と ``figcaption``。画像の代替テキストは ``img`` の
+ ``alt`` 属性、番号付きの説明は ``figcaption`` の内容
+|===
 
-``expected*File``を持つ内部caseの期待出力fileは手で書き換えず、現在の実装から書き出します。単一manifestに
-登録した内部caseはWASM adapter側の一つのcommandで書き出し、同じtestでfileが書き出し結果と一致することを
-検査します。
+画像の例では、原稿にある PNG の URL を利用側が解決済みの URL として渡します。検査中に画像を取得する必要はありません。
+
+このほか、文書タイトル、目次、節番号、ソースブロック、数式、表、引用、リスト、未対応の指定や
+安全でない URL に対する診断の例があります。リポジトリのルートで次のコマンドを実行します。
 
 [source,console]
 ----
-cargo test -p adocweave-wasm --test conformance regenerate_shared_fixture_products -- --ignored
+cargo test -p adocweave-wasm --test public_contract
 ----
 
-書き出すコマンドはgateに含めません。内部caseのgolden fileは実装変更の影響を見えるようにするためのもので、
-読まずに上書きするとその目的が失われます。コマンドを実行した後は差分を1件ずつ読み、意図した変更だけで
-あることを確かめてコミットします。公開仕様を変える場合は、manifest内の入力と``publicContract``の差分を
-確認します。
+この検査は ``makers verify`` にも含まれます。Rust の解析器と、WebAssembly の要求を受け取る Rust 側の
+処理に同じ原稿を渡します。HTML は例にある要素の親子関係、属性、文字列を確認します。字下げや
+属性の順序は問いません。文書構造は、応答の ``document`` から JSON Pointer（JSON の値を指すパス）で
+指定した値だけを比較します。解析時と描画時の診断は、WebAssembly の応答では一つにまとまるため、
+両方の診断コードが過不足なく含まれることを確認します。
 
-一致を検査するtestはgateに含めます。これにより、ファイルの整形が書き手ごとに揺れることも、複数のcaseが
-参照するfileの更新漏れも、コミット前に分かります。
+公開仕様を変更するときは、対応する例と利用側への影響を確認します。たとえば、要素の親子関係を変えて
+既存の CSS が効かなくなる場合は、変更前後の指定例を利用側に示します。移行手順は配布物に応じて
+link:../../CHANGELOG.md[CLI と Rust の変更履歴]または
+link:../../packages/wasm/CHANGELOG.md[WebAssembly の変更履歴]に記載します。
+
+== 内部テストの期待出力
+
+``publicContract`` がない例の ``expected*File`` は内部で比較するための資料です。一覧に記載しただけでは
+自動検査に含まれません。テストが直接読むファイルだけを対応する実装の変更に合わせて更新します。
+
+たとえば、ソースブロックの HTML を変更したときは、リポジトリのルートから次のように差分を確認します。
+
+[source,console]
+----
+cargo run -p adocweave -- convert --no-config - < fixtures/conformance/source-block-presentation.adoc \
+  | diff -u fixtures/conformance/source-block-presentation.html -
+----
+
+同じ手順で ``fixtures/lists/asciidoctor-compatible.html``、``fixtures/stem/substitutions.html``、
+``fixtures/release/core.html`` も、同名の ``.adoc`` を入力にして比較できます。
+差分が意図した変更だけであることを確かめたら、対応する期待出力を更新し、``makers verify`` を実行します。

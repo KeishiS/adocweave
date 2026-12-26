@@ -26,6 +26,13 @@ pub struct AnalyzeResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-rs", ts(optional, type = "AttributeQueryResult"))]
     pub attribute_queries: Option<AttributeQueryResult>,
+    // Pairs preserve attribute names such as __proto__ across JavaScript runtimes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
+    pub header_attributes: Option<Vec<(String, String)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
+    pub final_attributes: Option<Vec<(String, String)>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ResourceQuery>"))]
     pub resource_queries: Option<Vec<ResourceQuery>>,
@@ -767,6 +774,7 @@ pub struct StructuredHeading {
     pub id: String,
     pub id_range: TextRange,
     pub title: String,
+    pub display_title: String,
     pub range: TextRange,
     pub title_range: TextRange,
     pub number: Vec<u32>,
