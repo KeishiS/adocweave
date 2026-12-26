@@ -37,6 +37,7 @@ async function render(source: string) {
           activeUrls: { allowedSchemes: ["http", "https"] },
           documentMode: "fragment",
           renderDocumentTitle: false,
+          bibliographyLabels: true,
           sectionHeadingLevel: "h2",
         },
         diagnostics: true,

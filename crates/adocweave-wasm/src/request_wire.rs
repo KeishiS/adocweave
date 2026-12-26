@@ -283,6 +283,9 @@ serde_object! {
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub render_document_title: Option<bool>,
+        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
+        pub bibliography_labels: Option<bool>,
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "SectionHeadingLevel"))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub section_heading_level: Option<SectionHeadingLevel>,

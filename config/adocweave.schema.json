@@ -79,6 +79,10 @@
     "html": {
       "additionalProperties": false,
       "properties": {
+        "bibliography-labels": {
+          "default": false,
+          "type": "boolean"
+        },
         "complete": {
           "default": false,
           "type": "boolean"

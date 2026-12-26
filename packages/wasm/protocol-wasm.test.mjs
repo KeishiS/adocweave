@@ -545,6 +545,18 @@ test("generated wasm-bindgen enforces external input limits and range conflicts"
   })).code, "invalid-request");
 });
 
+test("manual bibliography labels opt in without changing the document catalog", () => {
+  const text = readFileSync(resolve(repositoryRoot, "fixtures/macros/bibliography-labels.adoc"), "utf8");
+  const render = html => wasm.analyze({ source: { text }, products: { html, document: true } });
+  const original = render(true);
+  const labeled = render({ bibliographyLabels: true });
+  assert.deepEqual(render({ bibliographyLabels: false }), original);
+  assert.deepEqual(labeled.document, original.document);
+  assert.match(original.html, /class="bibliography-anchor"><\/span>/u);
+  assert.match(labeled.html, /class="bibliography-anchor">\[47\]<\/span>/u);
+  assert.match(labeled.html, />\[47\]<\/a>/u);
+});
+
 test("attribute names survive the JavaScript boundary", () => {
   const { headerAttributes, finalAttributes } = wasm.analyze({
     source: { text: ":__proto__: keep\n:constructor: original\n\nText\n\n:constructor: changed\n" },

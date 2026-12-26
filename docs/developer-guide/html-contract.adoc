@@ -129,6 +129,12 @@ xref:adr/0054-slide-images.adoc[スライドでの画像の扱い]を参照し�
 見出し以外への相互参照で表示名を省くと、アンカーの表示名、``Figure 1`` などの番号付きの名前、
 ブロックタイトル、IDの順に選びます。
 
+手書きの文献では、Rustの ``RenderPolicy.bibliography_labels`` またはWebAssemblyの
+``products.html.bibliographyLabels`` を ``true`` にすると、``span.bibliography-anchor`` と
+自動参照・引用のリンクに角括弧付きの表示名が入ります。表示名がなければIDを使います。
+本文で指定したリンク文字列や、利用側アプリが組版した引用はそのまま使います。
+既定の ``false`` ではアンカーの中は空です。
+
 生成した文献一覧は番号付きなら ``ol``、それ以外は ``ul`` です。番号はブラウザーに任せるため、
 xref:server-execution.adoc#citation-inputs[表示順と番号の対応]が必要です。
 複数箇所から同じ脚注や文献を参照した場合は、各参照元へのリンクを返します。

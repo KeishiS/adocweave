@@ -341,6 +341,19 @@ fn plan_link(link: &Link, context: &mut InlineRenderContext<'_, '_>, output: &mu
     }
 }
 
+/// Slides and host-generated bibliographies own their own citation styling.
+fn manual_label(
+    id: &str,
+    label: &str,
+    context: &InlineRenderContext<'_, '_>,
+) -> Option<InlineNode> {
+    let label = if label.trim().is_empty() { id } else { label };
+    (context.policy.bibliography_labels && context.slides.is_none()).then(|| InlineNode::Text {
+        value: format!("[{label}]"),
+        collapse_line_breaks: true,
+    })
+}
+
 fn plan_reference(
     reference: &Reference,
     context: &mut InlineRenderContext<'_, '_>,
@@ -387,22 +400,27 @@ fn plan_reference(
             PlannedReferenceHref::Resolved(href) => active_url("href", href.into_owned()),
         };
         let mut attributes = vec![href];
-        if context.catalogs.bibliography().iter().any(|entry| {
+        let bibliography_entry = context.catalogs.bibliography().iter().find(|entry| {
             entry
                 .references
                 .iter()
                 .any(|candidate| candidate.range == reference.range)
-        }) {
+        });
+        if bibliography_entry.is_some() {
             attributes.push(passive(
                 "id",
                 context.bibliography_reference_id(reference.range),
             ));
         }
-        output.push(element_with_children(
-            "a",
-            attributes,
-            plan_label_or_text(&reference.label, &planned.fallback, context),
-        ));
+        let children = if let Some(entry) = bibliography_entry
+            && reference.label.is_empty()
+            && let Some(label) = manual_label(&entry.id, &planned.fallback, context)
+        {
+            vec![label]
+        } else {
+            plan_label_or_text(&reference.label, &planned.fallback, context)
+        };
+        output.push(element_with_children("a", attributes, children));
     } else {
         match context.policy.unresolved_references {
             UnresolvedReferencePresentation::Target => output.extend(plan_label_or_text(
@@ -512,10 +530,17 @@ fn plan_standard_macro(
                 return;
             }
             let mut attributes = vec![passive("id", &node.target)];
-            if node.kind == Kind::BibliographyAnchor {
+            let label = if node.kind == Kind::BibliographyAnchor {
                 attributes.push(classes(&["bibliography-anchor"]));
-            }
-            output.push(element_with_children("span", attributes, Vec::new()));
+                manual_label(&node.target, first.unwrap_or(&node.target), context)
+            } else {
+                None
+            };
+            output.push(element_with_children(
+                "span",
+                attributes,
+                label.into_iter().collect(),
+            ));
         }
         // A citation has no display text of its own. A key that names an entry
         // defined in this document links to it. Any other key belongs to a
@@ -596,7 +621,11 @@ fn plan_standard_macro(
                             passive("id", context.bibliography_reference_id(key.value_range)),
                             fragment_url("href", href),
                         ],
-                        vec![inline_text_node(label)],
+                        vec![
+                            document_entry
+                                .and_then(|entry| manual_label(&entry.id, label, context))
+                                .unwrap_or_else(|| inline_text_node(label)),
+                        ],
                     ));
                     continue;
                 }

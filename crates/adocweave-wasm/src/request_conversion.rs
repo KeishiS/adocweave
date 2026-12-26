@@ -283,6 +283,9 @@ fn render_policy(options: Option<&HtmlOptions>) -> Result<RenderPolicy, AdocWeav
             UnresolvedReferencePresentation::Hidden => CoreUnresolvedReferencePresentation::Hidden,
         },
         resources,
+        bibliography_labels: options
+            .bibliography_labels
+            .unwrap_or(defaults.bibliography_labels),
         render_document_title: options
             .render_document_title
             .unwrap_or(defaults.render_document_title),

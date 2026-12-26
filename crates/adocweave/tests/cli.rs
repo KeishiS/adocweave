@@ -1569,6 +1569,43 @@ fn convert_maps_render_diagnostics_to_included_source_lines_and_byte_columns() {
 }
 
 #[test]
+fn bibliography_labels_are_opt_in_for_regular_html_only() {
+    let root = tempfile::tempdir().expect("project");
+    std::fs::write(
+        root.path().join("manual.adoc"),
+        include_str!("../../../fixtures/macros/bibliography-labels.adoc"),
+    )
+    .expect("source");
+    std::fs::write(
+        root.path().join(".adocweave.toml"),
+        "schema-version = 2\n[html]\nbibliography-labels = true\n",
+    )
+    .expect("configuration");
+    let convert = |args: &[&str]| {
+        let result = adocweave()
+            .current_dir(root.path())
+            .arg("convert")
+            .args(args)
+            .arg("manual.adoc")
+            .output()
+            .expect("conversion");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).expect("HTML")
+    };
+    let label = r#"class="bibliography-anchor">[47]</span>"#;
+    assert!(convert(&[]).contains(label));
+    assert!(convert(&["--complete"]).contains(label));
+    assert!(!convert(&["--no-config"]).contains(label));
+    let slides = convert(&["--to", "revealjs", "--single-file"]);
+    assert!(slides.contains(r#"class="bibliography-anchor"></span>"#));
+    assert!(!slides.contains(label));
+}
+
+#[test]
 fn convert_preserves_notes_as_a_regular_role_without_a_render_error() {
     let root = tempfile::tempdir().expect("project");
     std::fs::write(

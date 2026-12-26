@@ -651,6 +651,88 @@ fn cite_and_cross_reference_back_references_are_numbered_in_source_order() {
 }
 
 #[test]
+fn empty_manual_labels_use_the_id_at_each_end_of_the_link() {
+    let analysis = analyze(
+        "= T\n\nSee <<book>> and cite:[book].\n\n[bibliography]\n== Works\n\n* [[[book,]]] Title.\n",
+    );
+    let output = render(
+        analysis.ast(),
+        &RenderPolicy {
+            bibliography_labels: true,
+            ..RenderPolicy::default()
+        },
+    );
+    assert_eq!(output.html.matches("[book]").count(), 3);
+}
+
+#[test]
+fn manual_bibliography_labels_keep_explicit_text_and_all_link_destinations() {
+    let analysis = analyze(include_str!(
+        "../../../../fixtures/macros/bibliography-labels.adoc"
+    ));
+    let default = render(analysis.ast(), &RenderPolicy::default());
+    let labeled = render(
+        analysis.ast(),
+        &RenderPolicy {
+            bibliography_labels: true,
+            ..RenderPolicy::default()
+        },
+    );
+    assert!(labeled.diagnostics.is_empty(), "{:?}", labeled.diagnostics);
+    assert!(
+        default
+            .html
+            .contains(r#"<span id="item" class="bibliography-anchor"></span>"#)
+    );
+    assert_eq!(labeled.html.matches(">[A &amp; &lt;B&gt;]</a>").count(), 3);
+    assert!(labeled.html.contains(">custom</a>"));
+    assert_eq!(
+        labeled
+            .html
+            .matches("class=\"bibliography-backref\"")
+            .count(),
+        6
+    );
+    // Removing only the additional text must recover every ID, href and backlink.
+    let mut unlabelled = labeled.html;
+    for label in ["A &amp; &lt;B&gt;", "plain", "47"] {
+        let definition = format!(">[{label}]</span>");
+        let link = format!(">[{label}]</a>");
+        assert!(unlabelled.contains(&definition));
+        assert!(unlabelled.contains(&link));
+        unlabelled = unlabelled
+            .replace(&definition, "></span>")
+            .replace(&link, &format!(">{label}</a>"));
+    }
+    assert_eq!(unlabelled, default.html);
+}
+
+#[test]
+fn manual_label_setting_does_not_decorate_generated_bibliographies() {
+    let analysis = analyze("See cite:[work].");
+    let inputs = RenderInputs::default().with_generated_bibliography(GeneratedBibliography::new(
+        "References",
+        vec![
+            GeneratedBibliographyEntry::new("work", "A book")
+                .with_number(1)
+                .with_label("1"),
+        ],
+    ));
+    let default = render_with_inputs(analysis.ast(), &RenderPolicy::default(), &inputs);
+    let labeled = render_with_inputs(
+        analysis.ast(),
+        &RenderPolicy {
+            bibliography_labels: true,
+            ..RenderPolicy::default()
+        },
+        &inputs,
+    );
+    assert!(labeled.diagnostics.is_empty(), "{:?}", labeled.diagnostics);
+    assert!(labeled.html.contains("<ol>"));
+    assert_eq!(labeled.html, default.html);
+}
+
+#[test]
 fn bibliography_section_uses_catalog_entries_for_citation_back_references() {
     let parsed = parse(
         "= References\n\n[bibliography]\n== Sources\n\n* bibanchor:ref[] Entry\n\nSee <<ref,Entry>>.\n",

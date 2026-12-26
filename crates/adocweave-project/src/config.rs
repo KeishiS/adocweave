@@ -698,6 +698,8 @@ struct HtmlWire {
     #[serde(default)]
     complete: bool,
     #[serde(default)]
+    bibliography_labels: bool,
+    #[serde(default)]
     stylesheet_files: Vec<ProjectRelativePathWire>,
     #[serde(default)]
     stylesheet_urls: Vec<String>,
@@ -804,6 +806,7 @@ impl From<TerminalColorWire> for TerminalColor {
 impl HtmlWire {
     fn resolve(self, directory: &Path) -> Result<HtmlSettings, ConfigError> {
         let mut policy = RenderPolicy {
+            bibliography_labels: self.bibliography_labels,
             document_mode: if self.complete {
                 HtmlDocumentMode::Complete
             } else {

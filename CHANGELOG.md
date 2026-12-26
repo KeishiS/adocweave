@@ -52,11 +52,13 @@ separate changelogs for the
 - `render_regions`, `render_slide_regions`, `HtmlRegions`, `HtmlRegionSelection`, `HtmlRegionError`, `HtmlSlideScope`, `HtmlSlideSelections`, and `HtmlSlideRegions` expose selected body-region rendering. Slide regions group rendered content and footnotes by source slide, preserving the existing escaping and URL policy while separating body and presenter-note references.
 - `RenderInputDomain` adds `Math` and `RichCitation`; update exhaustive matches.
 - `adocweave_project::ProjectObservationKind` adds `BinaryContentsNoSymlinks` for bounded local resource reads; update exhaustive matches.
+- Set `RenderPolicy.bibliography_labels` to show bracketed manual reference labels in ordinary HTML. Use `false` in existing struct literals to keep the default output.
 - `RenderPolicy.section_heading_level` controls headings in embedded HTML. Use `SectionHeadingLevel::H2` to shift sections, parts and discrete headings down one level, independently of `render_document_title`. Explicit struct literals must supply the field or use `..RenderPolicy::default()` to retain `H1`.
 - `output::projection::heading_text(&Heading)` exposes resolved plain heading text using the existing inline-text rules. It does not run host math or citation processing.
 
 ### Migration
 
+- To print matching labels on automatic references and manual bibliography entries, set `bibliography-labels = true` in the `[html]` section of the project configuration.
 - Update complete Rust struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading` in `adocweave-wasm`. Remove the `canonical_ast` field from `ProductRequest` and `AnalyzeResult`. Use matching WebAssembly, JavaScript and generated types for protocol schema 19.
 - Update CSS selectors for titled paragraphs, lists, math, passthrough, and unstyled quote containers: their titles and bodies are grouped in `div.titled-block`. Authored IDs and allowed role classes belong to that wrapper; structural classes such as `lead` and `callout-list` belong to the inner body element. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles now carry explicit IDs and allowed roles on a `div` without a fixed kind class. Account for that wrapper when styling these containers.

@@ -1,0 +1,12 @@
+= Book
+
+== Test
+
+See <<item>>, <<item,custom>>, xref:#item[], cite:[item], <<plain>>, <<number>>.
+
+[bibliography]
+== Sources
+
+* [[[item,A & <B>]]] Book.
+* [[[plain]]] Unlabelled.
+* [[[number,47]]] A number.

@@ -87,7 +87,7 @@ export type GeneratedBibliography = { title: string, entries?: Array<GeneratedBi
 
 export type GeneratedBibliographyEntry = { citationKey: string, text: string, label?: string, number?: number, };
 
-export type HtmlOptions = { documentMode?: DocumentMode, renderDocumentTitle?: boolean, sectionHeadingLevel?: SectionHeadingLevel, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, roles?: RoleOptions, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
+export type HtmlOptions = { documentMode?: DocumentMode, renderDocumentTitle?: boolean, bibliographyLabels?: boolean, sectionHeadingLevel?: SectionHeadingLevel, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, roles?: RoleOptions, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
 
 export type IncludeHandling = "expand" | "preserve";
 
