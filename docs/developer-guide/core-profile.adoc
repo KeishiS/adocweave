@@ -1,671 +1,217 @@
-= コアAPIと対応範囲
+= RustとWebAssemblyからの利用
 
-この文書では、AdocWeaveが環境に依存せず扱う範囲、公開APIおよび処理上限を定義します。
-通常の文書作成では xref:../user-guide/syntax-support.adoc[対応しているAsciiDocの書式]を参照してください。
-ここで説明するRust APIは``adocweave-core`` crateが所有し、Rustコードからは
-``adocweave_core``という名前で参照します。
+Rustでは原稿を一度解析し、必要な情報を ``Analysis`` から取得します。ブラウザーとNode.jsでは
+<<wasm-api,WebAssembly>> に欲しい結果をまとめて指定します。どちらも外部のファイルやデータベースに
+直接アクセスしないため、別の文書を取り込む場合は利用側で本文を用意します。
 
-== 対象範囲
-
-AdocWeaveは、AsciiDocの読み取り、問題の検出、整形、HTMLへの変換、見出しやリンクなどの構造情報を提供します。
-特定のノートアプリのデータベース、ログイン権限、画面の構成、ネットワーク通信は提供しません。
-そのような機能は利用側アプリで追加します。
-
-== バージョン
-
-コアAPIはRustワークスペース内部のバージョンを使います。WebAssemblyの製品バージョンは
-link:../../packages/wasm/package.json[WebAssembly package manifest]、必要なRustのバージョンは
-link:../../Cargo.toml[Cargo workspace]の``rust-version``を基準とします。
-公開結果を保存するアプリケーションは、AdocWeaveの更新時にHTMLおよび検索用情報を再構築してください。
-
-0.y.zの間はminor版で互換性のない変更を行う場合があります。更新前に
-https://github.com/KeishiS/adocweave/releases[GitHub Releases]のRelease Notesを確認してください。
-
-== 対応する書式
-
-文書の題名、見出し、段落、属性、アンカー、リテラル・ソースブロック、リスト、表、リンク、
-相互参照、数式、画像・音声・動画などを扱います。各書式の対応状況は
-xref:../user-guide/syntax-support.adoc[対応しているAsciiDocの書式]にあります。
-
-未対応の書式を通常のHTMLとしてそのまま出力することはありません。``SyntaxMode::Permissive``では
-内容を安全なテキストとして残し、``SyntaxMode::Strict``では未対応の書式を含む文書を処理しません。
-
-[#document-projection]
-== 構造情報
-
-``adocweave_core::output::projection``は、一つの``Analysis``から必要な構造情報だけを取得するqueryを提供します。
-各queryはHTMLを生成せず、ソースを再解析せず、ファイルシステム、ネットワーク、DBまたはアプリ固有のschemaへ
-アクセスしません。
-
-[cols="1,3",options="header"]
-|===
-|query |取得する情報
-
-|``document_title``
-|文書タイトル、表示文字列および元のrange
-
-|``external_links``
-|通常の外部link、その表示文字列、対象およびrange
-
-|``reference_edges``
-|文書内、文書間または任意schemeを参照するxrefと、その解決結果
-
-|``source_blocks``
-|Source blockの言語、未加工の本文、表示情報およびrange
-
-|``formulas``
-|inlineまたはblockの数式、その言語、未加工の式およびrange
-
-|``ordered_lists``
-|番号付きlistの開始番号、並び順、番号形式およびrange
-
-|``block_presentations``
-|admonition、quote、verse、example、sidebar、open、collapsible、figure、tableのtitle、role、展開状態、
-番号付きcaptionおよびrange
-
-|``searchable_text``
-|検索用文字列と、各部分に対応する元のrange
-|===
-
-``reference_edges``だけは、同じrevisionに対応する``RenderInputs``も受け取ります。ソースのrangeが一致する解決結果が
-一つだけあるedgeへ結果を付け、対象不在または重複時には付けません。このquery自体は参照先へアクセスしません。
-ほかのqueryは``Analysis``だけを受け取ります。
-
-文書の``SourceId``、明示anchorと見出しの対象、Footnote・bibliography・階層indexのcatalog、見出し・appendix・
-book part・manpage headerの構造、および番号・TOC・captionなどの表示情報は、``Analysis``の``source_id``、
-``reference_targets``、``catalogs``、``structure``および``presentation``から直接借用します。これらを一つの
-構造体へ複製して保持しません。
-
-WASM adapterは、利用者が``document``を要求した場合だけ、これらのqueryと``Analysis``から借用した値を
-``DocumentView``へ集約します。公開するWASM protocolのfield名、列挙値、配列順および要求していないproductを
-応答から省く処理は、このadapterが保証します。Rustのqueryは公開protocolの構造へ依存しません。
-
-Language Serverはsemantic tokensやdocument linksの処理で必要なlinkやrangeだけを参照します。検索用文字列、数式、
-Source block、catalogなどを同時に生成しません。
-
-数式の``FormulaProjection.kind``は表示形式を表す``inline``または``block``です。Rust APIの
-``MathLanguage::Latex``は``as_asciidoc_name()``で``latexmath``を返します。JSON/WASM protocolでは``latex``を使い、
-AsciiDoc構文名やHTMLの``data-math-language``と混同しません。
-``MathLanguage::AsciiMath``は、AsciiDoc構文名、HTMLおよびJSON/WASMのいずれでも``asciimath``を使います。
-
-Source blockの``sourceRange``は、開始区切り行の行頭から終了区切り行の行末までを表します。
-先行するblock title、anchorおよび属性行は含みません。本文には``contentRange``、言語名には
-``languageRange``、titleには``title.sourceRange``を使用します。metadataを含む記述全体が必要な場合は、
-native APIの``VerbatimBlock.metadata.range``またはsyntax treeの先行する``BlockTitle``、``BlockAnchor``、
-``BlockAttribute``を参照します。保存した構造情報とrange索引はAdocWeaveの更新時に再生成します。
-
-``rendering_features``は、描画に追加対応が必要な数式言語、Source block言語および
-TOC出力の有無を``RenderingFeatures``として返します。言語は重複を除きます。数式言語は固定順の
-``latexmath``、``typst``、``asciimath``で返し、将来の言語はこの順序表へ追加します。Source block言語はHTMLの言語classと
-同じ規則でASCII英字を小文字化し、ASCII英数字、``-``および``_``以外を``-``へ置き換えてから文字列の
-昇順で返します。言語指定のないSource blockは含めません。TOCは有効化され、かつ実際の取得結果に
-一つ以上の項目がある場合にだけ``true``です。
-
-このqueryは``Analysis``を直接受け取り、preprocessで展開されたincludeの内容も反映します。
-返す値は文書が持つ意味上の機能だけであり、HTML構造、renderer、JavaScriptライブラリ、themeおよび資産URLを
-選択しません。``RenderingFeatures``は非網羅的な公開型です。将来fieldを追加する場合や返す言語名を増やす
-場合はminor版の変更としてRelease Notesに記録します。既存の``MathLanguage``へvariantを追加すると
-利用側の網羅的なmatchへ影響するため、このqueryは同enumを公開fieldとして保持せず、安定したAsciiDoc向け
-言語名を返します。
-
-解決失敗は安定した種類だけを保持し、自由形式のmessageや表示名を含めません。権限拒否、対象不在または
-内部障害から、非公開のタイトル、DB情報または内部例外を構造情報へ漏らしません。
-
-同じパッケージバージョン、``Analysis``および解決結果からは、WASM adapterが同じ順序のJSONを生成します。
-保存した構造情報はAdocWeaveの更新時に再生成してください。
-公開protocolのfield、列挙値またはtag付きunionを変更する場合は``schemaVersion``を更新します。
-Browser内部のWorker封筒は公開protocolに含めません。Package versionはリリース用Pull Requestで、
-対象製品のversionの正本と配布物へ反映します。
-
-=== 識別子と文書構造
-
-見出しとanchorのIDは文書全体で一度だけ決定し、HTML、xref、Language Serverおよび構造情報で共有します。
-明示IDには空白、制御文字、`[`、`]`、`<`、`>`、``,``および``#``を使用できません。Unicode正規化や
-大小文字変換は行わず、入力の表記を保持します。
-
-明示IDがない見出しでは、Unicode英数字を小文字化し、それ以外の連続部分を``_``へ置き換えて先頭に``_``を
-付けます。英数字が残らない場合は``_section``とし、重複時は``_2``、``_3``のように最小の連番を付けます。
-
-TOCとDocument Symbolsは共通の文書構造を使用し、個別に見出し階層を再構築しません。文書タイトル、
-discrete headingおよび``notoc``を指定した見出しはTOCから除き、その子は直近の表示対象階層へ繰り上げます。
-
-=== 検索用文字列
-
-タイトル、見出し、段落、list項目、linkおよびxrefは、inline装飾を除いた可読文字列として検索対象にします。
-Literal blockとsource blockはcodeとして区別します。数式、文書属性行、anchor記号および未対応blockは
-検索文字列へ含めません。
-
-各segmentは元sourceのUTF-8 byte rangeを保持します。連結した検索文字列内のoffsetとは一致しないため、
-位置対応が必要な場合はsegmentごとのrangeを使用します。
-
-=== textlint用文章構造
-
-``adocweave-textlint`` crateの``plan``は、一つの``Analysis``からTxtASTに対応する``TxtAstPlan``を生成します。
-校正対象の選択とTxtASTへの対応付けはコアへ含めず、この専用crateで行います。見出し、段落、リスト、表、
-引用、code、commentおよびinline装飾の親子関係を保ち、各範囲をJavaScript文字列と同じUTF-16単位で返します。
-
-planは文章を複製せず、原文から``raw``と``value``を取り出す範囲を持ちます。Node.js用WebAssemblyは
-``parseText``でplanをJavaScriptへ渡し、JavaScript側は位置と文字列を付加するだけで、AsciiDoc構文を
-再解釈しません。
-
-Source blockとinline codeはcodeとして区別し、文章規則の対象から外します。数式、pass、属性参照および
-表示文字列のないmacroも``Code``として元の親nodeに保持します。属性参照やinline記法を含まないfootnote本文、
-画像の代替文、iconの代替文またはtitle、audioとvideoのtitleは校正対象です。UI macroは各表示要素を``Code``として
-保持します。
-macroの文章部分は、``is_plain_inline_text``で文書解析と同じ有界のinline recognizerを適用し、単一の
-``Inline::Text``になるかを判定します。属性参照またはinline記法がある場合は、macro全体を文章規則から
-除外します。block titleはTxtASTにcaption nodeがないため、depth 1の``Header``として扱います。includeは
-展開せず、位置は解析した一つの物理文書を指します。
-
-=== 利用側アプリの拡張
-
-アプリ固有のID、tag、DB列、アクセス制御および検索engine固有のtokenを標準の構造情報へ追加しません。
-利用側アプリは用途別queryの結果と``Analysis``から借用した情報を使い、固有の構造情報や検索索引を別に構築します。
-
-== 処理の上限
-
-大きすぎる入力で処理が止まらないように、既定の上限を設けています。次は主な上限であり、
-完全な一覧は``AnalysisLimits``のAPI documentationを基準とします。
-
-[cols="2,1",options="header"]
-|===
-|対象 |既定の上限
-
-|入力 |10 MiB
-|出力 |50 MiB
-|1行 |1 MiB
-|リストの深さ |8
-|インライン書式の深さ |32
-|表の本体 |5 MiB
-|表のセル |100,000
-|表の列 |1,000
-|ブロック |100,000
-|問題の件数 |1,000
-|===
-
-利用側アプリは用途に応じて上限を設定でき、安全側へ制限する場合は既定値より小さくします。CLIとWebAssemblyは
-出力サイズも検査します。
-ライブラリを直接使用してHTMLを表示するアプリは、表示前に同等の出力サイズ検査を行ってください。
-
-== APIの利用
-
-Rustからは``Engine``、`AnalysisOptions`、``Analysis``が主な入口です。
-解析は``Engine::analyze``で実行します。``SourceId``や協調キャンセルを渡す場合は
-``AnalysisInputs``を組み立てて``Engine::analyze_with``へ渡します。この構造体は
-指定しない項目を既定値のままにできるため、渡す入力の組み合わせごとに別のmethodを
-用意しません。位置ごとの属性値と
-その値を決めたbindingは``Analysis::attribute_environment().resolve_at()``から、最終値viewは
-``Analysis::attribute_environment().final_values()``から取得します。属性を記述した順番と
-source rangeは``Analysis::document_attribute_occurrences()``から取得します。同じexpanded offsetに
-複数の読込eventがある場合は``resolve_at_event()``でevent IDを指定します。属性値の
-``source_text``と``source_range``は記述どおりの複数物理行を保持し、``folded_text``は通常の継続を
-spaceへ畳み、hard breakのplusを残してmarkerを改行へ畳んだ意味評価用の値です。
-``lines``から各物理行と継続markerのrangeを取得できます。
-``Analysis::attribute_references()``は各参照の名前、range、有効値および決定binding IDを返します。
-Binding IDは同じ解析スナップショット内だけで有効であり、``AttributeEnvironment::binding()``で対応する
-source occurrenceを取得します。
-
-前処理と解析を一度に行う場合は、``AnalysisOptions``と``PreprocessOptions``から
-``EffectiveProcessingOptions``を作り、その``preprocess_and_analyze``を呼び出します。
-この値は両段階で共有する文書外属性と属性展開上限の一致を構築時に検査します。``adocweave-project``も、
-一回の要求に含まれる主文書とinclude展開後の解析へ同じ設定を適用します。
+== Rustでの最初の変換
 
 [source,rust]
 ----
-use adocweave_core::output::html::{RenderPolicy, render};
 use adocweave_core::{AnalysisOptions, Engine, ParseError};
+use adocweave_core::output::html::{RenderPolicy, render};
 
-fn convert() -> Result<String, ParseError> {
-    let source = "\
-= 文書
-:toc:
-:sectnums:
-
-== 節
-";
+fn main() -> Result<(), ParseError> {
+    let source = "= 文書\n:toc:\n:sectnums:\n\n== 節\n";
     let analysis = Engine::new(AnalysisOptions::default()).analyze(source)?;
-    Ok(render(analysis.document(), &RenderPolicy::default()).html)
+    let output = render(analysis.document(), &RenderPolicy::default());
+    println!("{}", output.html);
+    Ok(())
 }
 ----
 
-``:toc:``と``:sectnums:``はRust側のflagではなく、文書ヘッダの属性によって有効になります。
-``:toclevels:``は1から5までの整数であり、省略時はlevel 1から5までを目次候補とします。不正な値は
-``invalid-attribute``診断となります。
+この例では文書属性で目次と節番号を有効にしています。実際のアプリでは ``analysis.diagnostics()`` と
+``output.diagnostics`` の両方を確認します。文書の識別子や取消しの通知を渡す場合は
+``AnalysisInputs`` を組み立て、``Engine::analyze_with`` を呼びます。
 
-属性Lintは参照ごとに、その位置で有効なbindingを``AttributeEnvironment``から選択します。前方参照と
-unset後の参照は``undefined-attribute``、循環と展開上限超過は``attribute-expansion``として診断します。
-``unused-attribute``は名前全体ではなく個々のset bindingを対象とします。通常の再定義は有効な操作であり、
-重複診断を行いません。
+``include`` や条件分岐を処理する場合は ``AnalysisOptions`` と ``PreprocessOptions`` から
+``EffectiveProcessingOptions`` を作り、``preprocess_and_analyze`` を呼びます。外部から渡す属性と展開の
+上限は両方でそろえます。ファイルを扱う場合は xref:server-execution.adoc[読込みから結果の採用まで]を参照してください。
+
+[#document-projection]
+== 解析結果の使い分け
+
+``Analysis::document()`` で本文のブロックをたどれます。一覧や索引が必要なときは、次の情報を
+同じ解析結果から取り出せます。HTMLへの変換は不要です。
+
+[cols="1,3",options="header"]
+|===
+|目的 |取得する情報
+|目次や見出し一覧
+|``structure()`` で階層とID、``presentation()`` で節番号、目次、図表番号を取得します。
+|文書内の移動
+|``reference_targets()`` で見出しとアンカー、``catalogs()`` で脚注、参考文献、索引を調べます。
+|別文書やアプリ独自のリンク
+|``reference_queries()`` と ``resource_queries()`` で参照と画像などの使用箇所を調べます。
+  xref:extensions.adoc[独自のリンクを解決する例]を参照してください。
+|検索
+|``output::projection::searchable_text`` で、書式を除いた本文とコードを区別して取得します。
+  連結後の位置は原文と異なります。原文に戻るには区間ごとの範囲を使います。
+|===
+
+検索対象にはタイトル、見出し、段落、リスト項目、リンク、相互参照を含めます。リテラルとソースは
+コードです。数式、属性行、アンカー記号、未対応のブロックは含めません。検索の順位付けは利用側で行います。
+
+=== IDと見出し
+
+HTML、相互参照、Language Serverは同じIDを使います。明示IDは大文字・小文字とUnicode表記を保ちます。
+空白、制御文字、``[``、``]``、``<``、``>``、``,``、``#`` は使えません。
+
+IDを省くと、見出しのUnicode英数字を小文字にし、それ以外の連続部分を ``+_+`` に置き換え、先頭に
+``+_+`` を付けます。英数字が残らなければ ``_section``、重複すれば末尾に ``_2``、``_3`` と最小の連番を付けます。
+外部から参照し続けたい節には ``[#intro]`` のようにIDを指定します。
+
+目次は文書タイトル、独立見出し、``notoc`` 付きの見出しを除き、子を直近の表示階層に繰り上げます。
+``toclevels`` は1から5です。省略すると全階層が候補になり、範囲外の指定は ``invalid-attribute`` になります。
+
+=== その位置で有効な属性
+
+``attribute_environment().resolve_at()`` は、指定位置の値とその値を決めた定義を返します。
+ヘッダの値をまとめて取得するには ``values_at(analysis.document().header().end)``、
+末尾の値には ``final_values()`` を使います。同じ展開位置に複数の読込みが重なる場合は
+``resolve_at_event()`` に対象の読込みを表すIDを渡します。
+
+定義と解除の順序は ``document_attribute_occurrences()``、参照位置とその定義のIDは
+``attribute_references()`` で調べます。IDから ``binding()`` で定義を引けるのは同じ解析結果の中だけです。
+``source_text`` と ``source_range`` は原文、``folded_text`` は継続行を結合した値、``lines`` は各物理行の範囲です。
+xref:grammar.adoc[属性の展開と診断]も参照してください。
+
+=== 表示に必要な情報
+
+``output::projection`` の関数で、題名、外部リンク、ソース、数式、番号付きリスト、ブロックの表示情報を
+個別に取得できます。``reference_edges`` には同じ原稿に対する ``RenderInputs`` も渡します。
+範囲の一致する解決結果が一つだけあれば、参照と対応付けます。失敗時は種類だけを返し、内部の例外や
+非公開の題名を含めません。
+
+ソースブロックの ``sourceRange`` は開始区切りから終了区切りまでです。本文は ``contentRange``、
+言語名は ``languageRange``、タイトルは ``title.sourceRange`` を使います。先行する属性なども必要なら
+Rustの ``VerbatimBlock.metadata.range`` を参照します。数式は先行する指定も含む範囲と式本体の範囲を区別します。
+
+``rendering_features`` は取り込んだ文書も含め、必要な言語と目次の有無を返します。数式は
+``latexmath``、``typst``、``asciimath`` の順です。ソース言語は指定のあるものをHTMLと同じ規則で正規化し、
+昇順に並べます。どちらも重複を除きます。目次は有効で表示項目がある場合だけ真です。
+``RenderingFeatures`` は将来の追加を許す型です。項目や言語の追加はマイナー更新の変更点に記載します。
+
+=== textlintでの校正
+
+``adocweave-textlint`` は ``include`` を展開せず、一つの物理ファイルを校正します。
+Rust側で文書の親子関係と原文から文字列を切り出す範囲を決め、``parseText`` を通してJavaScriptに渡します。
+位置の単位はUTF-16です。ブロックタイトルはtextlintの文書構造（TxtAST）で深さ1の ``Header`` になります。
+
+コード、数式、パススルー、属性参照、表示文字のないマクロ、操作ボタンなどの表示要素は ``Code`` として
+校正から除きます。脚注本文、画像の代替文、アイコンの代替文や題名、音声・動画の題名は、
+通常の文字列だけからなる場合に校正します。属性参照や書式が含まれればマクロ全体を除きます。
 
 [#wasm-api]
 == WebAssembly API
 
-``adocweave-wasm``は、ブラウザーとNode.jsからコアAPIを利用するための入口です。ブラウザーの
-``AdocWeaveClient``とNode.jsのdirect入口は、同じ``AnalyzeRequest``、``AnalyzeResult``および
-``AdocWeaveError``を使います。
+ブラウザーの ``AdocWeaveClient.analyze`` とNode.jsの ``direct`` は同じ要求と応答を使います。
+ブラウザーは取消しに対応します。``direct`` は同じプロセスで順番に処理します。
+導入、取消し、静的サイトへの組み込みは link:../../packages/wasm/README.md[利用例]を参照してください。
 
 [source,javascript]
 ----
-const result = await analyze({ source, products, resources });
-----
+import { analyze } from "@adocweave/wasm/direct";
 
-ブラウザーの入口は``Promise``を返し、``AbortSignal``による取消しに対応します。Node.jsのdirect入口は
-Web Workerを使いませんが、要求、応答およびエラーの項目は同じです。
-
-=== 要求
-
-``AnalyzeRequest``のトップレベルには次の3項目だけを指定できます。
-
-[cols="1,1,1,3",options="header"]
-|===
-|項目 |型 |指定 |意味と省略時の値
-
-|``source``
-|``SourceInput``
-|必須
-|解析する主文書と、その文書に適用する解析入力です。``null``は受理しません。
-
-|``products``
-|``ProductRequest``
-|必須
-|必要な結果と、その結果だけに適用する設定です。1件以上のproductを指定します。
-
-|``resources``
-|``ResourceInput``
-|省略可
-|include文書と利用側アプリが解決した外部リソースです。省略時は空の入力です。
-|===
-
-この節に示す全てのobjectで未知の項目を拒否します。型に``null``を含む項目だけが``null``を受理します。
-それ以外の省略可能な項目は、項目自体の欠落または``undefined``だけを省略として扱います。
-
-==== ``source``
-
-``SourceInput``は次の項目を持ちます。
-
-[cols="1,1,1,3",options="header"]
-|===
-|項目 |型 |指定 |意味と省略時の値
-
-|``text``
-|``string``
-|必須
-|解析するJavaScript文字列です。
-
-|``id``
-|``string``
-|省略可
-|結果中で主文書を識別する論理IDです。省略時は論理IDを持ちません。空文字列と制御文字を含む値は拒否します。
-
-|``attributes``
-|``Record<string, string | null>``
-|省略可
-|文書へ事前に渡す属性です。文字列は設定、``null``は未設定を表します。省略時は空です。空の属性名と
-制御文字を含む属性名は拒否します。object内の値には``undefined``を指定できません。
-
-|``syntaxMode``
-|``"permissive" | "strict"``
-|省略可
-|構文の判定方法です。省略時は``"permissive"``です。
-|===
-
-構文解析、属性展開および出力量の上限はpackageが固定します。利用側が上限を増やす項目は公開しません。
-小さい上限を必要とする場合は、``source.text``と``resources.documents``を呼出し前に制限してください。
-原文中の範囲は、対象のJavaScript文字列をUTF-8へencodeした後のバイト位置で表します。
-
-==== ``products``
-
-``ProductRequest``はproduct名をキーに持つobjectです。項目の存在が出力要求を表すため、値の``false``と
-``null``は拒否します。設定を持たないproductには``true``、設定を持つproductには``true``または設定objectを
-指定します。空のobjectは拒否します。
-
-[cols="2,2,2,3",options="header"]
-|===
-|product |要求値 |応答値 |意味
-
-|``syntax``
-|``true``
-|``string``
-|構文要素の階層と、各トークンの種類とUTF-8のバイト範囲を示す文字列です。
-
-|``html``
-|``true | HtmlOptions``
-|``string``
-|安全方針を適用したHTMLです。``true``は``HtmlOptions``の既定値を使います。
-
-|``attributeOccurrences``
-|``true``
-|``DocumentAttributeOccurrence[]``
-|原文に対応する文書属性の出現です。
-
-|``attributeQueries``
-|``true``
-|``AttributeQueryResult``
-|属性の設定と参照の対応です。
-
-|``headerAttributes``
-|``true``
-|``Array<[string, string]>``
-|文書ヘッダーの終端で有効な属性名と値の組です。
-
-|``finalAttributes``
-|``true``
-|``Array<[string, string]>``
-|文書の末尾で有効な属性名と値の組です。
-
-|``resourceQueries``
-|``true``
-|``ResourceQuery[]``
-|利用側アプリによる画像、音声および動画の解決が必要な箇所です。
-
-|``diagnostics``
-|``true | DiagnosticOptions``
-|``Diagnostic[]``
-|構文、意味、Lintおよび要求したHTML変換で生じた診断です。``true``は既定の診断設定を使います。
-
-|``symbols``
-|``true``
-|``DocumentSymbol[]``
-|文書タイトル、見出しおよびlist itemの階層です。
-
-|``document``
-|``true``
-|``DocumentView | null``
-|見出し、目次、参照先など、用途別に取り出した文書の情報です。すべてのブロックやインライン要素の親子関係は含みません。
-|===
-
-``headerAttributes``と``finalAttributes``は、どちらも属性名の順に並びます。JavaScriptの
-``new Map(result.headerAttributes)``で属性名を使って値を取り出せます。本文中で同じ属性を変更しても、
-ヘッダー終了時の値は変わりません。ヘッダーがない場合は外部から指定した有効な属性だけを返します。
-``include``を展開する場合は、展開後の原稿でヘッダーの終端を判定します。
-
-継続行の結合、属性参照の展開、外部から固定した値の優先順位は文書の解析と共通です。解除した属性と
-展開できない属性は一覧に含めません。設定や解除の履歴、展開時のエラーは``attributeQueries``で確認できます。
-
-``document.structure.headings``の各見出しは記法を含む``title``と表示用の``displayTitle``を持ちます。
-``displayTitle``はRustの``heading_text``と同じ規則で、強調や等幅の記号を除き、属性値とリンクの
-表示文字列を使います。外部で組版する数式と引用は含みません。目次の各項目は、同じ``id``を持つ
-見出しから表示文字列を取得できます。目次に含めない見出しも見出し一覧には残ります。
-
-``HtmlOptions``は次の項目を持ちます。各項目と、項目に指定する方針objectの各項目は省略できます。
-
-[source,typescript]
-----
-type HtmlOptions = {
-  documentMode?: "fragment" | "complete";
-  renderDocumentTitle?: boolean;
-  sectionHeadingLevel?: "h1" | "h2";
-  activeUrls?: {
-    allowedSchemes?: string[];
-    allowAuthoredRelative?: boolean;
-    allowResolvedRelative?: boolean;
-    allowResolvedRootRelative?: boolean;
-    allowDataUris?: boolean;
-  };
-  externalLinks?: {
-    openInNewContext?: boolean;
-    noreferrer?: boolean;
-  };
-  sourceLanguages?: {
-    allowed?: string[];
-    unknown?: "preserve-sanitized" | "omit-class" | "diagnostic";
-  };
-  roles?: {
-    allowed?: string[];
-    unknown?: "silent" | "diagnostic";
-  };
-  mathLanguages?: Array<"latex" | "asciimath" | "typst">;
-  unresolvedReferences?: "target" | "label-only" | "hidden";
-  resourceCapabilities?: { images?: boolean; media?: boolean };
-  stylesheets?: Array<
-    | { kind: "external"; url: string }
-    | { kind: "inline"; css: string }
-  >;
-};
-----
-
-[cols="2,2,3",options="header"]
-|===
-|項目 |既定値 |意味
-
-|``documentMode``
-|``"fragment"``
-|``"fragment"``は本文断片、``"complete"``は完全なHTML文書を返します。
-
-|``renderDocumentTitle``
-|``true``
-|``false``で本文のタイトル、著者、改訂情報を省きます。文書構造と``head``内の``title``は保ちます。
-
-|``sectionHeadingLevel``
-|``"h1"``
-|``"h2"``で節、部、独立見出しを1段下げます。節番号、ID、目次の階層は変わりません。
-
-|``activeUrls``
-|schemeは``http``と``https``、相対URL、root相対URLおよびdata URIは不許可
-|HTMLへ出す記述値と解決済みURLの許可範囲です。
-
-|``externalLinks``
-|新しい閲覧contextを開かず、``noreferrer``を付けない
-|外部linkの表示方法です。
-
-|``sourceLanguages``
-|全言語を許可し、未知の言語は安全なclass名として保持
-|source blockの言語classです。
-
-|``roles``
-|許可listは空、未知のroleは診断しない
-|HTMLのclassへ出せるblock roleです。
-
-|``mathLanguages``
-|``["latex", "asciimath", "typst"]``
-|数式として扱う言語です。
-
-|``unresolvedReferences``
-|``"target"``
-|解決できない参照の表示方法です。
-
-|``resourceCapabilities``
-|画像、音声および動画を有効
-|HTMLへ出せる外部リソースの種類です。
-
-|``stylesheets``
-|空の配列
-|完全なHTML文書へ追加する、検証済みの外部またはinline stylesheetです。
-|===
-
-``DiagnosticOptions``は次の項目を持ちます。全て省略できます。
-
-[source,typescript]
-----
-type DiagnosticOptions = {
-  protectedAttributes?: Record<string, string | null>;
-  authoredUrls?: {
-    allowedSchemes?: string[];
-    allowRelative?: boolean;
-  };
-  rules?: Record<string, {
-    enabled?: boolean;
-    severity?: "error" | "warning" | "information" | "hint";
-  }>;
-  maxDiagnostics?: number;
-};
-----
-
-[cols="2,2,3",options="header"]
-|===
-|項目 |既定値 |意味
-
-|``protectedAttributes``
-|空のobject
-|文書から変更できない属性と値です。文字列または``null``を指定し、object内の値には``undefined``を指定できません。
-
-|``authoredUrls``
-|schemeは``http``と``https``、相対URLは許可
-|文書に記述されたURLの診断方針です。
-
-|``rules``
-|空のobject
-|Lintルールcodeをキーにした``enabled``と``severity``の上書きです。未知のcodeは拒否します。
-
-|``maxDiagnostics``
-|``1000``
-|返す診断件数の上限です。0以上1000以下だけを受理します。
-|===
-
-``HtmlOptions``と``DiagnosticOptions``でも、値に``null``を指定した項目と未知の項目を拒否します。
-``html``と``diagnostics``を要求した場合は、HTML変換時の診断を``diagnostics``へ統合します。
-``diagnostics``を要求せず、HTMLを生成できる問題が生じた場合は応答へ加えません。HTMLを生成できない問題は
-``analysis-failed``として返します。
-
-==== ``resources``
-
-``ResourceInput``は、利用側アプリが取得または解決した入力だけを持ちます。全ての項目を省略できます。
-
-[cols="2,2,2,3",options="header"]
-|===
-|項目 |型 |既定値 |意味
-
-|``documents``
-|``Record<string, string>``
-|空のobject
-|include先の論理IDとJavaScript文字列です。同じIDは一つだけ指定できます。
-
-|``baseUri``
-|``string``
-|基準URIなし
-|相対参照を解決する基準URIです。指定する場合は絶対URIだけを受理します。
-
-|``safeMode``
-|``"unsafe" | "server" | "safe" | "secure"``
-|``"secure"``
-|includeと属性処理へ適用するAsciiDoc safe modeです。
-
-|``allowedSchemes``
-|``string[]``
-|空の配列
-|include先として利用側アプリが許可するURI schemeです。空文字列、重複および制御文字を拒否します。
-
-|``includes``
-|``"expand" | "preserve"``
-|``"expand"``
-|includeを展開するか、原文のmacroとして保持するかを指定します。
-
-|``references``
-|``ResolvedReference[]``
-|空の配列
-|文書間参照について利用側アプリが解決した結果です。
-
-|``assets``
-|``ResolvedResource[]``
-|空の配列
-|画像、音声および動画について利用側アプリが解決した結果です。
-
-|``citations``
-|``ResolvedCitation[]``
-|空の配列
-|引用について利用側アプリが解決した結果です。
-
-|``bibliography``
-|``GeneratedBibliography | null``
-|``null``
-|利用側アプリが生成した参考文献です。
-|===
-
-``ResolvedReference``、``ResolvedResource``、``ResolvedCitation``および``GeneratedBibliography``は、
-``status``で種類を区別します。各型の項目は生成したTypeScript宣言を参照してください。
-
-参照と外部リソースのJSON表現および安全性の規則は、
-xref:server-execution.adoc#render-inputs[変換入力]を基準とします。``documents``と解決済みの各配列には、
-packageが固定する件数とバイト数の上限を適用します。解決済みの値は、JavaScript文字列をUTF-8へencodeした後の
-半開区間のバイト位置で範囲を指定します。範囲外、逆順または重複して競合する値は拒否します。
-
-=== 応答
-
-``AnalyzeResult``は、要求したproductと同じ名前の項目だけを持ちます。要求したproductは、結果が空配列、空文字列
-または``null``でも必ず存在します。要求していないproductは存在しません。
-
-[source,javascript]
-----
 const result = await analyze({
-  source: { text: "Paragraph." },
-  products: { html: true, diagnostics: true },
+  source: { id: "main.adoc", text: "= 記録\n\ninclude::part.adoc[]\n" },
+  resources: { documents: { "part.adoc": "== 本の *感想*\n" } },
+  products: {
+    html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
+    document: true,
+    diagnostics: true,
+  },
 });
-
-Object.hasOwn(result, "html");        // true
-Object.hasOwn(result, "diagnostics"); // true
-Object.hasOwn(result, "syntax");      // false
+console.log(result.html);
 ----
 
-TypeScript宣言では各productを省略可能な項目として表します。利用側は、要求した項目が存在することを確認してから
-値を使います。応答内の項目順序は保証しません。要求した``products``の写し、構文解析回数、内部処理ごとの診断および
-使用量は返しません。
+この例では、取り込んだ節を ``h2`` で表示します。文書タイトルは本文から省いても
+``result.document.title`` に残ります。要求していない ``result.syntax`` はありません。
 
-=== 不正な要求
+=== 要求と応答の対応
 
-次の要求は``invalid-request``として拒否し、一部だけを採用しません。
+* ``source.text`` に原稿を渡します。任意の ``id`` は文書を区別する名前です。``attributes`` は
+  外部から固定する値です。文字列で設定し、``null`` で未設定にします。文書IDと属性名に空文字列や
+  制御文字は使えません。
+* ``products`` には必要な結果を一つ以上指定します。値は ``true``、または ``html`` と ``diagnostics`` に
+  限り設定オブジェクトです。結果が空配列や ``null`` でも、要求した項目だけが同じ名前で返ります。
+  項目の並び順は保証しません。
+* ``resources`` は外部入力があるときに指定します。取り込む文書は ``documents`` にIDと本文の組で渡します。
+  既定は ``safeMode`` が ``secure``、許可するURIの種類は空、``includes`` は ``expand`` です。
+  ``preserve`` なら取り込み命令を残します。``baseUri`` を渡す場合は絶対URIを使います。
 
-* トップレベルまたは入れ子のobjectにある未知の項目
-* ``source``または``products``の欠落と``null``
-* ``source.text``の文字列以外の値
-* 空の``products``
-* product値の``false``、``null``、未知のproduct名およびproduct設定の未知項目
-* enumに定義していない文字列、数値範囲外の値、逆順または入力外のバイト範囲
-* 未知のLintルールcode、重複するschemeおよび上限を超える入力
-
-JavaScriptでは、項目が存在しないことと値が``undefined``であることを同じ省略として扱います。JSONにない
-``NaN``、``Infinity``、関数、symbolおよび循環参照は受理しません。
-
-=== エラー
-
-全ての公開入口は、失敗時に``AdocWeaveError``をthrowするか、そのエラーで``Promise``をrejectします。
-``AdocWeaveError``は``Error``を継承し、読み取り専用の``code``を持ちます。``message``は英語の説明です。
-処理で分岐する場合は``code``を使います。
-
-[cols="2,4",options="header"]
+[cols="1,3",options="header"]
 |===
-|code |条件
+|必要な結果 |指定する項目と使い方
+|本文のHTML
+|``html``。既定は断片です。``documentMode: "complete"`` で完全なHTML文書にします。
+  xref:html-contract.adoc[見出し、リンク、スタイルの扱い]を参照してください。
+|問題と修正候補
+|``diagnostics``。``html`` も指定すると変換時の診断が加わります。診断を要求しなければ、
+  変換を続行できる問題は応答に含まれません。
+|目次と文書構造
+|``document``。``structure.headings`` の ``title`` は記法を含み、``displayTitle`` は装飾を除いて
+  属性とリンクの表示文字列を反映します。外部で組版する数式と引用は含みません。
+  目次からは同じIDの見出しを引きます。目次に載らない見出しも一覧には残ります。
+|構文と原文位置
+|``syntax`` は構文の階層とトークンの種類・範囲を示す文字列です。``symbols`` はタイトル、
+  見出し、リスト項目の階層です。全要素の親子関係が必要ならRustの文書構造を使います。
+|記事の属性
+|``headerAttributes`` と ``finalAttributes`` は属性名順の組です。``new Map(result.headerAttributes)`` で
+  値を引けます。取り込み後のヘッダがなければ外部指定の有効値だけです。解除した値や展開失敗は含めません。
+  定義の出現は ``attributeOccurrences``、定義と参照の対応や展開エラーは ``attributeQueries`` を使います。
+|画像などの参照位置
+|``resourceQueries``。利用側で解決した後、同じ原稿の次の要求で ``resources.assets`` に結果を渡します。
+|===
 
+``resources.references`` は別文書などへのリンク、``citations`` は引用、``bibliography`` は生成した文献一覧です。
+xref:server-execution.adoc#render-inputs[変換入力]の範囲はUTF-8にした原稿の先頭を0とし、終端を含めません。
+種類ごとに範囲を昇順で渡します。文字の途中、逆順、範囲外、重複や重なりは拒否します。
+
+``diagnostics.rules`` は診断コードごとに有効化と重要度を変えます。``maxDiagnostics`` は0から1,000で
+既定は1,000です。``protectedAttributes`` は、原稿で指定した属性が設定値と異なる場合に診断を返します。
+原稿からの変更を防ぐには ``source.attributes`` で値を固定します。
+``authoredUrls`` による原稿の検査では既定でHTTP、HTTPS、相対URLを許可します。
+出力時には ``html.activeUrls`` が別に適用されます。
+
+=== 失敗したときの判断
+
+失敗すると ``AdocWeaveError`` が投げられるか、返された ``Promise`` が同じエラーで拒否されます。
+利用者には英語の ``message`` で説明し、プログラムでは ``code`` で次の処理を選びます。
+
+[cols="2,3",options="header"]
+|===
+|コード |確認すること
 |``invalid-request``
-|要求の形、値または組合せがこの節で定めた仕様に合いません。
-
-|``input-limit-exceeded``
-|主文書、外部入力または処理量がpackageの固定上限を超えました。
-
-|``output-limit-exceeded``
-|要求した結果がpackageの固定出力上限を超えました。
-
+|必須項目、未知の項目・規則、値の型、範囲、重複したURIの種類を確認します。
+  ``products`` に ``false`` や ``null`` は指定できません。入れ子の誤りでも要求全体を拒否します。
+|``input-limit-exceeded``、``output-limit-exceeded``
+|原稿と外部入力の量、要求した結果の数を減らします。
 |``analysis-failed``
-|診断として結果へ含められない解析または出力の失敗です。内部処理段階をcodeへ含めません。
-
-|``cancelled``
-|ブラウザーの公開clientで``AbortSignal``による取消しが完了しました。
-
-|``analysis-in-progress``
-|同じブラウザーclientで別の解析が実行中です。
-
-|``disposed``
-|破棄済みのブラウザーclientを使用しました。
-
-|``unsupported-worker-protocol``
-|同梱したJavaScriptとWebAssemblyのschema版が、Workerの起動時照合で一致しません。
-
-|``wasm-trapped``
-|WebAssemblyがtrapしました。
-
-|``worker-failed``
-|WorkerまたはWebAssemblyを初期化できない、またはWorkerの応答を検証できません。
+|処理を続けられない解析・変換エラーです。原稿と構文モードを確認します。
+|``cancelled``、``analysis-in-progress``、``disposed``
+|取消し、同じクライアントでの処理中、破棄済みを区別します。 xref:server-execution.adoc#web-worker-execution[再解析の手順]を参照してください。
+|``unsupported-worker-protocol``、``worker-failed``、``wasm-trapped``
+|通信形式の不一致、初期化・通信の失敗、WebAssemblyの異常終了です。配備したファイルとバージョンを確認します。
 |===
 
-``sourceId``、バイト範囲、内部のエラー型名、RustのbacktraceおよびWorkerの``requestId``はエラーへ公開しません。
-入力箇所を安全に特定できる問題は``diagnostics`` productへ含めます。``source``、応答およびエラーは
-呼出しごとの所有値であり、次回の呼出しで無効になるポインタを公開しません。
+省略可能な項目は省くか ``undefined`` にします。属性名に対応する値は文字列か ``null`` に限ります。
+関数、シンボル、循環参照、``NaN``、``Infinity`` は渡せません。どの項目を指定できるかは
+link:../../packages/wasm/protocol.d.mts[生成されたTypeScriptの型]を参照してください。
 
-=== 型と検証の正本
+== 処理量と互換性
 
-要求、応答およびエラーの公開型は``crates/adocweave-wasm``のRust定義が正本です。TypeScript宣言
-``packages/wasm/protocol.d.mts``はここから生成します。項目、列挙値またはtag付きunionを変更する場合は、
-生成物とprotocol検査を同時に更新します。
+既定では原稿10 MiB、1行または1つの数式1 MiB、表本体5 MiB、表のセル10万個、列1,000本までです。
+ブロックは10万個、リストと表の深さは8、ブロック・インライン書式・属性展開の深さは32です。
+WebAssemblyの外部入力は子項目を含めて1万件、文字列は合計10 MiBまでです。CLIとWebAssemblyは
+出力量も検査します。通常のRustの ``render`` を直接呼ぶ場合は、利用側でも表示前に上限を確認します。
+出力の既定は50 MiBです。詳細は link:../../crates/adocweave-core/src/limits.rs[処理量の上限]にあります。
 
-ブラウザークライアントとWASMの互換性は、WASM protocol schemaの照合で検査します。Worker内部の要求番号と
-封筒の形式は公開APIに含めません。公開仕様をこの構成にした理由は
-xref:adr/0042-wasm-public-contract.adoc[ADR 0042]を参照してください。
+未対応の書式は既定の ``permissive`` モードでは原文を残し、``strict`` モードでは文書を拒否します。
+xref:grammar.adoc[回復規則]を確認してください。WebAssemblyから固定上限を引き上げることはできません。
+
+RustのワークスペースとWebAssemblyパッケージは独立してバージョンを管理します。0.y.zではマイナー更新で
+互換性が変わる場合があります。更新時はJavaScript、型宣言、WebAssemblyをそろえ、保存したHTMLや
+索引を作り直します。公開する項目や列挙値を変えるときはRustの型から宣言を再生成し、通信形式の
+バージョンと検査を更新します。Worker内部の通信形式は公開対象外です。
+xref:adr/0042-wasm-public-contract.adoc[設計上の理由]を参照してください。

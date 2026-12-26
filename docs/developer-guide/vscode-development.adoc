@@ -1,175 +1,73 @@
 = VS Code拡張の開発
 
-この文書では、リポジトリの作業treeからVS Code拡張とLanguage Serverを検証する手順を説明します。
-利用者向けのVSIX導入手順は
-xref:../user-guide/release-installation.adoc#vscode-installation[VS Codeへの導入]を参照してください。
-
-== 責務
-
-``editors/vscode/``はAsciiDocのlanguage登録、TextMate grammarおよびLanguage Clientの起動を担当します。
-拡張は``adocweave``実行ファイルの選択と自動取得を行い、``adocweave lsp``として起動します。
-解析、診断、整形および意味問い合わせはLanguage Serverが実装します。
-解析設定は``.adocweave.toml``を正本とし、VS Code設定へ複製しません。
-
-TextMate grammarはLanguage Server起動前の基本色付けを担当します。Semantic Tokensはlink、xref、anchor、
-literalなどの意味的な補足を担当し、見出しの基本色付けを置き換えません。
-
-== アイコン
-
-拡張画面と拡張registryへ表示するアイコンは``editors/vscode/resources/icon.png``です。VSIXへ同梱するのは
-128×128のこのfileだけで、元画像``resources/icon-source.png``(1254×1254)は同梱しません。元画像はChatGPTの
-画像生成で作成したもので、このリポジトリの成果物として扱います。図案を変更する場合は元画像を差し替え、
-同じ縦横比のまま128×128へ縮小して``icon.png``を更新します。
+link:../../editors/vscode/README.md[VS Code拡張]はAsciiDocの認識、基本的な色分けと言語サーバーの起動を担当します。
+診断や定義への移動は``adocweave lsp``が提供します。解析の設定は``.adocweave.toml``に置きます。
+拡張を使いたい方は xref:../user-guide/release-installation.adoc#vscode-installation[VS Codeへの導入]を参照してください。
 
 [#vscode-development-checks]
-== 自動検証
+== 配布ファイルの導入試験
 
-拡張のTypeScriptの整形の検査とlintには、JSONとTypeScriptを扱う整形とlintのツールであるBiomeを使います。
-Biomeは
-xref:../../CONTRIBUTING.adoc#development-environment[開発環境]のdevShellが用意し、拡張のnpmの依存関係には
-含めません。設定は、リポジトリのrootにある``biome.json``で定めます。
-これらの検査は、型検査と、manifestと構文強調の定義の検証を行う``npm run check``、単体テストの``npm test``と合わせて、
-xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の``makers verify``に含まれます。
-整形は``makers fmt``で行います。
-
-=== 配布ファイルを導入して動作を確認する方法
-
-Linuxでは、リポジトリのrootで次のコマンドを実行します。
+xref:../../CONTRIBUTING.adoc#development-environment[開発環境]を用意し、リポジトリの直下で実行します。
+初回はVS Code本体を取得します。Linuxの仮想画面にはXvfbを使います。
+NixOSでは公式の実行ファイルを起動できるように``nix-ld``を有効にします。
 
 [source,console]
 ----
 nix develop -c makers integration-vscode
 ----
 
-このコマンドは作業中のソースからLanguage ServerとVSIX（拡張の配布ファイル）を構築します。
-初回は対応するVS Code本体の取得にネットワーク接続が必要です。
-仮想画面には``xvfb-run``を使います。NixOSでは公式のVS Codeを起動できるように``nix-ld``を有効にします。
+作業中のソースから配布ファイル（VSIX）と言語サーバーをビルドします。
+VSIXを一時プロファイルに導入し、起動した拡張のID、バージョンとパスを照合します。
+原稿を開いて診断が出ること、修正で診断が消えること、属性から定義へ移動できることを確認し、
+最後に拡張を削除します。失敗時は出力されたパスと、拡張を実行するプロセス（Extension Host）のログを確認します。
 
-検査では、VS CodeのCLIで一時ディレクトリに拡張を導入し、同じディレクトリと一時プロファイルを使って
-VS Codeを起動します。VS Codeが読み込んだ拡張のID、バージョン、実際のパスを照合します。
-開発用の拡張として読み込むのはテストを開始するための空の拡張だけです。
+型検査と単体テストは xref:../../CONTRIBUTING.adoc#build-and-test[通常の検査]に含まれます。
+APIの対応下限を変えるときは``engines.vscode``と``@types/vscode``のメジャー、マイナー番号をそろえ、
+下限のVS Codeで導入試験をやり直します。
 
-テスト用の原稿を開き、AsciiDocとして認識され、構築したLanguage Serverが起動したことを確認します。
-続いて、見出しの空白に関する診断が編集で消えることと、属性参照から定義へ移動できることを確認します。
-最後に拡張を削除し、同じ環境の拡張一覧から消えたことを確認します。
-起動に失敗した場合は、出力された拡張のパスとログを確認してください。
-配布先から拡張を取得する必要はありません。
+== 開発中のソースでの確認
 
-=== 開発中のソースからの起動
-
-拡張を導入せずに動作を調べる場合は、リポジトリのrootで次の手順を実行します。
-Extension HostはVS Codeで拡張を実行するプロセスです。
-``build``は拡張本体を、``build:test``はテスト用のコードを構築し、``test:extension``はExtension host testを実行します。
+配布ファイルを作らずに試す場合は、開発用のシェルで次を実行します。
 
 [source,console]
 ----
-cargo build -p adocweave
+cargo build --locked -p adocweave
 npm ci --ignore-scripts --prefix editors/vscode
 npm run build --prefix editors/vscode
 npm run build:test --prefix editors/vscode
 npm run test:extension --prefix editors/vscode
 ----
 
-Extension host testは、既定でリポジトリの``target/debug/adocweave``をLanguage Serverとして使います。
-``CARGO_TARGET_DIR``で構築先を変えている場合は、構築した実行ファイルのパスを``ADOCWEAVE_TEST_SERVER``へ指定します。
+``test:extension``は既定で``target/debug/adocweave``を使います。
+構築先を変えた場合は``ADOCWEAVE_TEST_SERVER``に絶対パスを指定します。
+画面のないLinuxでは、最後のコマンドを``xvfb-run -a``に続けて実行してください。
 
-テストでは公式のVS Codeを一時プロファイルで起動し、手元で構築した``adocweave``を絶対パスで指定します。
-診断、Outline、Code Action、Format、Hover、補完、Definition、
-References、Document Link、Rename、Semantic Tokens、UTF-16位置、include先の更新、連続編集後の古い結果の不採用、
-複数workspace folder、再起動および終了後のprocess残存を確認します。通常利用しているVS Code profileは使用しません。
-VS Codeの画面を開くため、画面のないLinuxではXvfbなどの仮想displayを``DISPLAY``へ指定して実行します。
+画面で確認するには、ビルド後に次のコマンドで開発用のウィンドウを開きます。
 
-検査に使うVS Codeのバージョンは、拡張の``package.json``にある``engines.vscode``の対応下限から決まります。
-型定義の``@types/vscode``がこの下限より新しいAPIを要求する場合は、``npm run check``で拒否します。
-型定義のパッチ番号はAPIのバージョンとは独立して進むため、メジャー番号とマイナー番号を比較します。
+[source,console]
+----
+profile=$(mktemp -d)
+code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
+  --extensionDevelopmentPath="$PWD/editors/vscode" \
+  "$PWD/editors/vscode/test/fixtures/adocweave.code-workspace"
+----
 
-=== 配布候補の検査
-
-``vscode/vX.Y.Z``タグで起動する公開ワークフローは、VSIXのファイル一覧、容量の上限と機械固有のパスが
-含まれないことを検査します。導入から削除までの試験に加え、Language Serverの自動取得も確認します。
-公開後は、配布先から取得したVSIXで導入から削除までの試験を繰り返します。
-
-公開するバイト列が入力だけから決まることも公開workflowが確認します。同じソースから
-VSIXをもう一度構築してSHA-256を比較するため、この検査は拡張のrelease candidateを構築する場合だけ実行します。
-
-これらの構築と検査を行う``editors/vscode/scripts``はTypeScript（``.mts``）で書き、Node.jsが型注釈を
-取り除いてそのまま実行します（変換や追加の依存はありません）。型検査は``npm run check --prefix editors/vscode``の
-``tsc -p tsconfig.scripts.json``で行い、型消去だけでは実行できない構文は拒否します。
+一時プロファイルのユーザー設定で``adocweave.server.path``に実行ファイルの絶対パスを指定します。
+相対パスはエラーになります。ワークスペースの設定からは指定できません。
+信頼していないワークスペースでは拡張は起動しません。
+ワークスペースの``root.adoc``を開き、診断と補完を試します。起動しない場合は出力パネルの``AdocWeave``を確認します。
+拡張のログには原稿、URI、環境変数や取得先URLを残さず、通信の記録は既定で無効にします。
 
 [#vscode-upgrade]
 == 更新と復旧の確認
 
-設定や保存データの形式など、更新時の動作を変更するときは、以前に配布したVSIXと今回の候補を用意します。
-同じ環境を引き継いで確認するため、次の手順では一時プロファイルと拡張の導入先を使い続けます。
+設定や保存形式を変える場合は、以前に配布したVSIXと xref:release-distribution.adoc#candidate-checks[配布候補]を使います。
 
-. 普段とは別の空のディレクトリを2つ用意し、VS Codeの起動時に
-  ``--user-data-dir``と``--extensions-dir``で指定します。拡張の自動更新はこの環境でだけ無効にします。
-. 拡張の画面で「VSIXからのインストール」を選び、以前のバージョンを導入します。
-  対象の設定やデータを作り、原稿を開いて診断と定義への移動を確認します。
-. 同じ手順で配布候補に更新し、VS Codeを再起動します。表示されるバージョン、設定やデータの引き継ぎと
-  原稿の編集後の診断を確認します。
-. 以前のVSIXに戻して再起動し、復旧後に利用できる設定と機能を確認します。
-  元に戻せない変更があれば、更新前に必要な準備とあわせて移行手順に記載します。
+. 空のユーザーデータと拡張ディレクトリを指定し、開発用の拡張を読み込まずに起動します。
+  一時プロファイルでだけ拡張の自動更新を無効にします。
+. 「VSIXからのインストール」で以前のバージョンを導入し、設定やデータを作って診断と定義への移動を試します。
+. 同じ環境で候補に更新して再起動します。バージョン、設定とデータの引き継ぎ、編集後の診断を確認します。
+. 以前のVSIXに戻して再起動し、使える設定と機能を確かめます。
+  元に戻せない変更や必要な準備は link:../../editors/vscode/CHANGELOG.md[変更履歴]に記載します。
 
-== 手動確認
-
-. Language Serverと拡張をbuildします。
-+
-[source,console]
-----
-cargo build -p adocweave
-npm ci --ignore-scripts --prefix editors/vscode
-npm run build --prefix editors/vscode
-----
-
-. 空のprofileディレクトリを作り、VS Code CLIの``--extensionDevelopmentPath``でExtension Development Hostを
-  起動します。``code``は手元で使用するVS Codeの実行ファイルへ置き換えられます。
-+
-[source,console]
-----
-mkdir -p /tmp/adocweave-vscode-user /tmp/adocweave-vscode-extensions
-code \
-  --user-data-dir /tmp/adocweave-vscode-user \
-  --extensions-dir /tmp/adocweave-vscode-extensions \
-  --extensionDevelopmentPath="$PWD/editors/vscode" \
-  "$PWD/editors/vscode/test/fixtures/adocweave.code-workspace"
-----
-. Extension Development Hostの利用者設定へ次を追加します。
-+
-[source,json]
-----
-{
-  "adocweave.server.path": "/absolute/path/to/target/debug/adocweave"
-}
-----
-
-. ``test/fixtures/workspace/root.adoc``を開き、自動検証と同じ機能を確認します。
-. Output panelの``AdocWeave``を確認します。拡張独自のlogには文書本文、URI、環境変数およびdownload URLを
-  出力しません。Language Client traceは既定で無効です。
-
-== Language Serverの選択
-
-次の順序で選択します。
-
-. ``adocweave.server.path``で明示した絶対path
-. extension hostの``PATH``上にある``adocweave``
-. GitHub Releaseから自動取得した``adocweave``
-
-``adocweave.server.path``はmachine scopeの設定であり、workspace設定から実行fileを指定できません。
-拡張は未信頼workspaceでは起動しません。設定pathが相対pathの場合は``PATH``へ進まず停止します。
-``PATH``では絶対directory内にある実行fileだけを候補にします。どちらにも見つからない場合は、共通の
-``vX.Y.Z`` GitHub Releaseから``adocweave-<target>.zip``を取得し、チェックサムを照合します。
-選んだ実行ファイルには常に``lsp``を渡します。追加の引数、環境変数および任意commandは設定できません。
-
-拡張は製品versionを事前に問い合わせません。Language Server Protocolの``initialize``で機能を交換し、
-対応しない機能はLanguage Clientの標準処理に従います。
-``adocweave lsp``を提供する最低ネイティブ版は``0.51.0``です。拡張版とネイティブ版を一致させる処理や
-版の対応表は設けません。
-
-== 清掃
-
-Extension Development Hostを終了すると、VS CodeのLanguage Clientが``shutdown``と``exit``を送り、
-Language Server processを停止します。拡張は自動取得した実行ファイルをglobal storageで管理しますが、
-processの監視と終了手順はLanguage Clientへ委ねます。
-
-自動testの隔離profileはtest runnerが削除します。通常profile全体または共有extensionディレクトリは削除しません。
+公開の手順は xref:release-distribution.adoc#vscode-release[配布ガイド]を参照してください。

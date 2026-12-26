@@ -18,87 +18,49 @@
 </p>
 ++++
 
-AdocWeaveは、AsciiDoc文書の確認、整形、HTML変換を行うRust製ツールです。
-コマンドライン、WebAssembly、Language Serverを提供します。
+AdocWeaveは、AsciiDocで書いた原稿を検査し、整形して、HTMLに変換するツールです。
+端末で原稿を読んだり、VS CodeやZedで編集しながら参照先を確認したりできます。
 
-== 主な機能
+== 最初の文書
 
-* AsciiDocからHTMLへの変換
-* 数式、引用および発表者ノートを含むreveal.jsスライドの作成
-* 端末で読むための整形表示
-* AsciiDocファイルの整形
-* VS CodeとZedでの診断、移動および補完
-* ブラウザとNode.jsで利用できるWebAssemblyライブラリ
-* textlintによるAsciiDoc文書の検査
+xref:docs/user-guide/release-installation.adoc[AdocWeaveをインストール]し、次の原稿を
+``manual.adoc`` という名前で保存します。
 
-AdocWeaveはAsciiDocの全機能を実装していません。対応状況は
-xref:docs/user-guide/syntax-support.adoc[対応している書式]、差異と制約は
-xref:docs/user-guide/compatibility.adoc[AsciiDocとの互換性]を参照してください。
+[source,asciidoc]
+----
+= 観察記録
 
-== インストール
+== 朝の気温
 
-利用する環境に応じた導入方法は、 xref:docs/user-guide/release-installation.adoc[インストールと更新]にまとめています。
+午前8時の気温は *18度* でした。
+----
 
-* コマンドライン
-* VS CodeとZed
-* WebAssemblyライブラリ
-* textlint用Processor
-* 研究スライドの数式・引用処理用Node.js補助プログラム
-
-== 基本的な使い方
+原稿を保存したディレクトリで、次のコマンドを順に実行します。
 
 [source,console]
 ----
-# HTMLへ変換する
-adocweave convert manual.adoc > manual.html
-
-# 共有用スライドを生成する
-adocweave convert talk.adoc --to revealjs --output dist/talk
-
-# 発表者ノートを含むスライドをプレビューする
-adocweave preview talk.adoc --to revealjs
-
-# 端末で読む
-adocweave view manual.adoc
-
-# CIでディレクトリ全体を確認する
-adocweave check --fail-on warning --format github --summary docs
-
-# 整形が必要か確認する
-adocweave format --check docs
-
-# 差分を確認してから整形する
-adocweave format --diff docs
-adocweave format --write docs
+adocweave check manual.adoc
+adocweave convert --complete manual.adoc > manual.html
 ----
 
-全オプション、標準入力および``include::``の扱いは、
-xref:docs/user-guide/command-line.adoc[コマンドライン]を参照してください。
-研究スライドのLaTeX数式やCSLによる引用整形には、Node.jsと別配布の補助プログラムが必要です。
-原稿作成、CSSによるデザイン調整と配布の手順は、 xref:docs/user-guide/slides.adoc[スライドの作成]を参照してください。
+検査で問題が見つかると、該当する行と理由が表示されます。
+変換後に ``manual.html`` をブラウザーで開くと、「朝の気温」の見出しと太字の「18度」を確認できます。
+``--complete`` を省くと、Webページに埋め込める本文だけを出力します。
 
-== ドキュメント
+== 次にできること
 
-* xref:docs/README.adoc[ドキュメントの案内]
-* xref:docs/user-guide/syntax-support.adoc[対応している書式]
-* xref:docs/user-guide/command-line.adoc[コマンドライン]
-* xref:docs/user-guide/slides.adoc[スライドの作成とデザイン調整]
-* xref:docs/user-guide/project-configuration.adoc[プロジェクト設定]
-* xref:docs/user-guide/compatibility.adoc[AsciiDocとの互換性]
-* https://github.com/KeishiS/adocweave/releases[リリース情報]
-* link:CHANGELOG.md[変更履歴]
+* xref:docs/user-guide/command-line.adoc[端末で読む、プレビューする、整形する]
+* xref:docs/user-guide/release-installation.adoc#editor-language-server[VS CodeやZedで編集する]
+* xref:docs/user-guide/slides.adoc[発表者ノート付きのスライドを作る]
+* xref:docs/README.adoc[書式の対応範囲、設定、Webアプリへの組み込みを調べる]
 
-== コントリビューション
-
-開発環境、変更時の確認およびPull Requestの手順は、
-xref:CONTRIBUTING.adoc[コントリビューションガイド]を参照してください。
-
-セキュリティ上の問題は、 link:.github/SECURITY.md[セキュリティポリシー]に従って報告してください。
+このリポジトリの文書は ``main`` の内容に対応します。
+インストールしたコマンドで使える機能は ``adocweave --help`` と
+https://github.com/KeishiS/adocweave/releases[リリース情報]で確認してください。
 
 [#license]
-== ライセンス
+== 開発とライセンス
 
-次のいずれかを選択できます。
-
-* link:LICENSE-MIT[MIT License]
-* link:LICENSE-APACHE[Apache License 2.0]
+変更の手順は xref:CONTRIBUTING.adoc[開発ガイド]、脆弱性の報告方法は
+link:.github/SECURITY.md[セキュリティ方針]にまとめています。
+ライセンスは link:LICENSE-MIT[MIT] または link:LICENSE-APACHE[Apache 2.0] を選べます。

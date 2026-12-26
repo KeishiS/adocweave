@@ -1,78 +1,53 @@
 = Zed拡張の開発
 
-この文書では、``editors/zed``にあるZed拡張を検証し、公式Zed拡張レジストリへ提出する手順を説明します。
-利用者向けの導入方法は
-xref:../user-guide/release-installation.adoc#zed-installation[Zedへの導入]を参照してください。
-
-AdocWeave拡張はLanguage Serverとの接続だけを提供します。AsciiDoc言語の登録と構文強調には、Zed公式レジストリの
-``AsciiDoc``拡張を使用します。
-``extension.toml``の``id = "adocweave-lsp"``は公式レジストリで拡張を識別するIDです。
-``extension.toml``の``language_servers.adocweave.languages = ["AsciiDoc"]``は、その拡張が登録する
-``AsciiDoc``言語へAdocWeave Language Serverを関連付けます。``adocweave``はLanguage Serverの内部IDであり、
-Zedの``lsp.adocweave``設定にも使用します。これにより、同じ言語定義とTree-sitter grammarを二つの拡張で管理しません。
+link:../../editors/zed/README.md[AdocWeave拡張]は、Zedの``AsciiDoc``拡張が登録する言語に言語サーバーを接続します。
+言語の認識と構文強調は``AsciiDoc``拡張が担当します。
+利用者向けの設定は xref:../user-guide/release-installation.adoc#zed-installation[Zedへの導入]を参照してください。
 
 [#zed-development-prerequisites]
-== 前提条件
+== 準備
 
-次の環境を使用します。
-
-* Zedと``zed``または``zeditor`` CLI
-* 公式レジストリの``AsciiDoc``拡張
-* devShellが用意する``cargo``、``rustc``、``rustfmt``、``clippy``およびcargo-make
-
-Zed拡張は、公式レジストリと同じ構築先である``wasm32-wasip2``向けに構築します。devShellのRustは、rootの
-``rust-toolchain.toml``の指定により、この構築先向けに構築できます。devShellを起動する手順は
-xref:../../CONTRIBUTING.adoc#development-environment[開発環境]を参照してください。
+xref:../../CONTRIBUTING.adoc#development-environment[開発環境]を用意し、
+リポジトリの直下で作業します。自動検査には普段使うZedの設定や拡張は不要です。
 
 [#zed-development-build]
-== 構築と自動検査
+== ビルド
 
-Zed拡張の整形の検査、Clippy、テストと``wasm32-wasip2``向けの構築は、 xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の
-``makers verify``に含まれます。Rustのテストは実行ファイルの選択と``adocweave lsp``の起動引数を検査します。
-
-Language Serverと、公式レジストリと同じ構築先向けのZed拡張は、リポジトリrootで次のように構築します。
+``makers verify``は拡張の整形、静的検査、テストに加え、Zedが読み込むWebAssemblyファイルの生成を確認します。
+拡張と言語サーバーを個別にビルドするには、開発用のシェルで次を実行します。
 
 [source,console]
 ----
-cargo build -p adocweave
-cargo build --locked --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2
+node tools/build-zed.mjs
+cargo build --locked -p adocweave
 ----
 
-公式レジストリは、Rust 1.90で``wasm32-wasip2``向けに構築します。
-``editors/zed/Cargo.toml``の``rust-version``はそのバージョン以下とし、rootのワークスペースの``rust-version``とは別に管理します。
-手元の構築と``makers verify``は``rust-toolchain.toml``が定めるバージョンのRustを使うため、Rust 1.90で
-構築できることは確かめません。
+最初のコマンドが``wasm32-wasip2``向けに生成したファイルのパスを表示します。
+拡張は独立したワークスペースです。 link:../../editors/zed/Cargo.toml[拡張側のCargo.toml]の
+``rust-version``は公式レジストリのビルド環境に合わせます。
+手元の検査にはリポジトリ直下の``rust-toolchain.toml``が指定するRustを使います。
 
 [#zed-integration]
 == Zed本体での自動検査
-
-Linuxの開発環境で次を実行します。普段使うZedと別の一時環境で、Zedがテスト原稿を開いて
-Language Serverから診断を受け取るところまでを確認します。
 
 [source,console]
 ----
 nix develop -c node tools/zed.mjs
 ----
 
-初回はNixで固定したZed、描画用のMesaと、ハッシュを確認した公式の``AsciiDoc``拡張を取得します。
-Xvfbの仮想画面とMesaのソフトウェア描画を使うため、検査中に画面を操作する必要はありません。
-``--user-data-dir``で一時プロファイルを指定し、検査用の原稿をコピーしたディレクトリだけを開きます。
-信頼の設定もこのプロファイルだけに適用します。
-
-Zedがシンボリックリンクを開発用拡張として認識する仕組みを利用します。
-Zedの更新後に拡張が読み込まれない場合は、拡張の配置と起動ログを確認してください。
-画面からの導入や構文強調の見え方は、次の手動確認で扱います。
-この試験は通常のCIと独立しており、公開の条件には含めません。
+初回はZedと描画用のMesa、ハッシュを固定した``AsciiDoc``拡張を取得します。
+仮想画面で一時プロファイルのZedを起動し、テスト用原稿のコピーを開きます。
+拡張が``adocweave lsp``を起動し、7行目の見出しに``heading-marker-space``の診断が届くと成功です。
+Zed更新後に動かない場合は、ログと開発用拡張へのシンボリックリンクを確認してください。
+この試験は通常のCIから独立しており、公開の判定には含めません。
 
 [#zed-development-install]
 == 開発用拡張の導入
 
-. ZedのExtensions画面から``AsciiDoc``拡張を導入します。
-. コマンドパレットで``zed: install dev extension``を実行します。
-. リポジトリrootではなく``editors/zed``を選択します。
-. ``fixtures/zed/manual.adoc``を開きます。
-
-手元で構築したLanguage Serverを使用する場合は、実行ファイルの絶対パスと引数``lsp``を両方指定します。
+. Zedの拡張画面から``AsciiDoc``拡張を導入します。
+. コマンドパレットで``zed: install dev extension``を実行し、``editors/zed``を選びます。
+. 手元でビルドした実行ファイルを使うには、Zedの設定に次の項目を加えます。
+  ``path``は実際の絶対パスに置き換えてください。引数``lsp``も指定します。
 
 [source,json]
 ----
@@ -80,7 +55,7 @@ Zedの更新後に拡張が読み込まれない場合は、拡張の配置と�
   "lsp": {
     "adocweave": {
       "binary": {
-        "path": "/absolute/path/to/adocweave",
+        "path": "/absolute/path/to/target/debug/adocweave",
         "arguments": ["lsp"]
       }
     }
@@ -88,64 +63,33 @@ Zedの更新後に拡張が読み込まれない場合は、拡張の配置と�
 }
 ----
 
-指定しない場合、拡張はZedが引き継いだ``PATH``を調べます。そこにもない場合は、AdocWeaveの最新安定版
-GitHub Releaseから現在のOSとCPUに合うnative実行ファイルを取得します。
-
 [#zed-development-verification]
-== 動作確認
+== 画面での確認
 
-``fixtures/zed/manual.adoc``で次を確認します。
+テスト用の原稿``fixtures/zed/manual.adoc``を開きます。
 
-* ``AsciiDoc``拡張による言語認識と基本的な構文強調
-* AdocWeaveによる診断、Outline、hoverおよび文書整形
-* ``<<zed-manual-target``まで入力したときの補完
-* ``<<zed-manual-target,参照先>>``から見出しへの移動と、``[#zed-manual-target]``からの参照検索
-* 編集後の診断更新と、同じ文書を再び整形したときに差分が生じないこと
+. 言語がAsciiDocであること、構文強調、見出し一覧と診断を確認します。7行目の``==``の後に空白を入れ、
+  診断が消えることを確かめます。
+. 文末の相互参照で``<<zed-manual-target``まで入力し、補完を試します。
+  続いて参照先の見出しに移動し、その見出しから参照元も検索します。
+. 原稿を整形し、もう一度整形しても内容が変わらないことを確認します。試した変更は保存せずに閉じます。
 
-起動に失敗した場合は``zed: open log``でZedのログを開きます。明示した実行ファイルについては
-``adocweave lsp --help``を実行できることを確認します。言語認識や構文強調だけが動作しない場合は、
-``AsciiDoc``拡張が導入されているか確認します。
+起動しないときは``zed: open log``と``adocweave lsp --help``で起動先を確認します。
+色分けだけが動かないときは``AsciiDoc``拡張を確認してください。
+
+リポジトリのファイルを保存したときの整形には、 link:../../.zed/settings.json[プロジェクト設定]を使います。
+設定を確認してプロジェクトを信頼し、開発用のシェルから``zed .``または``zeditor .``で起動します。
+TOMLとNixの整形には各言語の拡張を、TOMLの診断にはTombiを使います。
 
 [#zed-registry-submission]
 == 公式レジストリへの提出
 
-拡張のバージョンは``editors/zed/extension.toml``の``version``だけで管理します。Cargo packageの
-``version = "0.0.0"``は構築用の固定値であり、拡張のバージョンではありません。利用者に見える変更では、
-``extension.toml``と``editors/zed/CHANGELOG.md``を同じcommitで更新します。専用tagとGitHub Releaseは
-作成しません。
-
-公式レジストリへ提出する``editors/zed``は、次の要件を満たす必要があります。
-
-* ``README.md``、``CHANGELOG.md``および拡張のソース``src/*.rs``に日本語を含まないこと
-* ``LICENSE``がMIT Licenseであること
-* ``icon.png``が128×128のPNG画像であること
-* ``CHANGELOG.md``に、``extension.toml``の``version``と同じバージョンを示す日付なしの見出し``## [X.Y.Z]``が
-  あること
-
-提出するcommitについて、この文書の検査と開発用拡張の確認を完了し、公開branchに含まれることを確認します。
-Zed公式の``zed-industries/extensions``リポジトリでは、HTTPSのsubmoduleを
-``extensions/adocweave-lsp``へ追加し、``extensions.toml``へ次の項目を追加します。
-
-[source,toml]
-----
-[adocweave-lsp]
-submodule = "extensions/adocweave-lsp"
-path = "editors/zed"
-version = "<extension.tomlのversion>"
-----
-
-``version``のplaceholderは、提出commitの``editors/zed/extension.toml``と同じ値へ置き換えます。
-``pnpm sort-extensions``を実行し、一つの拡張だけを扱うPull Requestとして提出します。説明には、既存の
-``AsciiDoc``拡張が言語と構文強調を担当し、AdocWeave拡張はLanguage Server機能を追加することを記載します。
-
-更新時はsubmoduleを新しい公開branch上のcommitへ進め、``extensions.toml``のバージョンも同時に更新します。
-AdocWeaveリポジトリのworkflowから外部リポジトリへの投稿は行いません。
+提出するコミットで<<zed-development-verification>>を済ませ、
+xref:release-distribution.adoc#zed-registry-submission[配布ガイドの提出手順]に進みます。
 
 [#zed-development-references]
-== 参照
+== Zed公式資料
 
-* https://zed.dev/docs/extensions/developing-extensions[Zed公式：Developing Extensions]
-* https://zed.dev/docs/extensions/languages[Zed公式：Languages]
-* https://zed.dev/docs/extensions/publishing/prerequisites[Zed公式：Publishing Prerequisites]
-* https://zed.dev/docs/extensions/publishing/publishing-guide[Zed公式：Publishing Guide]
-* https://zed.dev/docs/extensions/publishing/updating-and-maintenance[Zed公式：Updating an Extension]
+* https://zed.dev/docs/extensions/developing-extensions[拡張の開発]
+* https://zed.dev/docs/extensions/languages[言語の登録と言語サーバーの接続]
+* https://zed.dev/docs/extensions/publishing/prerequisites[提出条件]

@@ -1,164 +1,90 @@
-= HTML出力の仕様
+= HTMLを組み込むときの表示と安全性
 
-この文書では、生成HTMLの構造、出力規則および安全性を保証する範囲を定義します。CLIの操作方法は
-xref:../user-guide/command-line.adoc[コマンドライン]、参照先やresourceの解決結果を渡す方法は
-xref:server-execution.adoc#render-inputs[変換入力]を参照してください。
+記事の本文だけを既存のページに入れる場合と、単独で開ける文書を作る場合で、出力の範囲を選びます。
+原稿中のリンクや画像を有効にするには、さらにURLの許可と xref:server-execution.adoc#render-inputs[解決結果]が必要です。
 
-HTML出力はパッケージバージョンの一部であり、独立した仕様バージョンを持ちません。異なるパッケージバージョン間で
-DOM構造、属性順、空白またはbyte列が同一であることは保証しません。
+== ページ側で用意するもの
 
-== 文書モード
+[cols="1,3",options="header"]
+|===
+|選択 |出力
+|``Fragment``（既定） |本文だけ。スタイルシートを渡すと診断を返し、出力から省きます。
+|``Complete`` |文書型宣言、言語未指定の ``html``、UTF-8の指定と題名を含む ``head``、本文の ``body``。
+  題名は原稿のタイトルを再解釈せずエスケープし、空なら ``AdocWeave document`` を使います。
+|===
 
-``Fragment``は本文要素だけを出力する既定のモードです。``Complete``は文書型、言語未確定の``html``、
-UTF-8 encodingと非空タイトルを持つ``head``および``body``を常に出力します。Stylesheetは同じ``head``へ
-追加します。
+サイト側で記事名を一度だけ ``h1`` として表示するには、Rustの ``RenderPolicy`` で次を指定します。
+どちらの指定も文書モードとは独立です。 xref:core-profile.adoc#wasm-api[WebAssemblyの例]も参照してください。
 
-[source,html]
-----
-<!doctype html>
-<html lang="">
-<head>
-<meta charset="utf-8">
-<title>AdocWeave document</title>
-</head>
-<body>
-...
-</body>
-</html>
-----
+* ``render_document_title: false`` でタイトル、著者、改訂情報を本文から省きます。
+  文書構造と ``head`` の題名は残ります。タイトルへのリンクを維持するにはサイト側の見出しに
+  同じIDを付けます。タイトル内に脚注があると逆参照先が消えるので、参照元を本文へ移してください。
+* ``section_heading_level: SectionHeadingLevel::H2`` で節、部、独立見出しを ``h1``〜``h5`` から
+  ``h2``〜``h6`` へ下げます。文書タイトル、自動生成の見出し、スライド、節番号、目次とリンク先は変わりません。
 
-== 本文のタイトルと節見出し
+== HTMLに渡せる値
 
-サイト側で記事名を``h1``にする場合は、Rustの``RenderPolicy``で``render_document_title``を
-``false``にし、``section_heading_level``を``SectionHeadingLevel::H2``にします。
-どちらも文書モードから独立した指定です。
+原稿が指定した任意のHTML、スクリプト、イベント属性、``style`` 属性は通しません。
+通常の本文には link:../../crates/adocweave-core/src/html/safe.rs[許可した要素、属性、クラス]だけを使います。
+数式の表示や段階表示に使う特殊な属性も変換側で決めます。文書中の同名属性は引き継ぎません。
 
-タイトルを省くと、その著者と改訂情報も本文には出力しません。文書構造と完全なHTML文書の
-``head``内の``title``は保ちます。タイトルへの相互参照やタイトル内の脚注から作ったリンクは残ります。
-参照先を保つには、サイト側のタイトルに同じIDを付け、脚注の参照元を本文へ移してください。
+=== スタイルとクラス
 
-節、部、独立見出しは、既定の``H1``では``h1``から``h5``、``H2``では``h2``から``h6``で表示します。
-タイトル、自動生成する見出し、スライドの見出しには適用しません。文書の論理階層、節番号、目次、
-見出しのIDと相互参照のリンク先は変わりません。
+アプリまたはCLIが明示的に渡したスタイルシートを、完全な文書の ``head`` に指定順に出力します。
+重複は最初の一件だけです。埋め込みCSSが ``style`` 要素を閉じる場合や、HTMLのコメント開始記号、
+不正な制御文字を含む場合は拒否します。外部CSSはURLを検査してからエスケープします。
+``StylesheetPolicy`` で件数とバイト数を制限し、拒否した値をHTMLや診断文に残しません。
+詳しくは xref:adr/0007-host-supplied-stylesheets.adoc[スタイルシートの指定元]を参照してください。
 
-== スタイルシート
+原稿の ``[.name]`` や ``role=`` は、``RenderPolicy.roles`` で許可した名前だけを ``role-<name>`` に
+変換します。名前にはASCII英数字、``-``、``_`` を使えます。既定は許可なしで、``unknown`` を
+``Diagnostic`` にすると ``role-not-allowed`` を報告します。段落の ``lead`` は独立した固定クラスです。
+xref:adr/0020-host-allowed-role-classes.adoc[クラス名を制限する理由]を参照してください。
 
-``RenderPolicy.stylesheets``は利用側アプリまたはCLIが明示的に渡す設定であり、文書入力からCSSへ到達する
-経路はありません。埋め込みCSSと外部stylesheet URLを``Complete``の``head``へ指定順に出力し、同じ内容は
-最初の一件だけを採用します。``Fragment``では出力せず、診断を返します。
+=== リンクの有効化
 
-埋め込みCSSでは、``style``要素を終了できる文字列、HTML comment開始文字列および不正な制御文字を拒否します。
-外部URLは``ActiveUrlPolicy``で検査してから属性値としてescapeします。件数とバイト数には``StylesheetPolicy``を適用し、
-拒否した値をHTMLや診断messageへ出力しません。
+``ActiveUrlPolicy`` は原稿に直接書いたURL、解決済みの相互参照、解決済みの画像などを区別します。
+たとえば ``/notes/17`` をアプリの解決結果だけに許可しても、原稿に直接書いた同じURLは許可されません。
 
-文書入力に由来する任意の``style``、classまたはraw HTMLは、stylesheet設定の有無にかかわらず拒否します。
-この分担を採用した理由は xref:adr/0007-host-supplied-stylesheets.adoc[ADR 0007]に記録しています。
+* 既定はHTTPとHTTPSだけです。相対URLは記述元ごとに許可し、先頭が ``/`` のURLは解決済みの値だけに
+  許可できます。データURLには ``data`` の許可と ``allow_data_uris`` の有効化が必要です。
+* 空白や制御文字、不正なスキーム、ファイルの絶対パス、バックスラッシュ、``//`` で始まる参照、
+  上位ディレクトリへの移動は拒否します。``javascript`` と ``vbscript`` は設定に関係なく拒否します。
+* 外部リンクは既定で同じ画面に開きます。``target`` と ``rel`` は外部HTTP(S)リンクやスタイルシートで
+  用途を限定します。未解決の参照や禁止したURLはリンクにせず、代わりの文字列をエスケープします。
+  表示する参照先やラベルは ``unresolved_references`` で選べます。
 
-== 許可するHTML
+=== 画像・音声・動画
 
-生成する要素は次に限定します。
+有効なURL、許可された種類、用途に合うMIMEタイプがそろって初めて埋め込みます。
+MIMEタイプはパラメーターを除き、ASCIIの大文字と小文字を区別せずに比較します。拡張子からは推測しません。
+``ResourceCapabilities`` で画像、音声・動画の出力を制限できます。既定は両方とも有効です。
 
-* 文書構造：`html`、`head`、`meta`、`title`、`body`、`style`、`link`、`figure`、`figcaption`
-* 見出しと本文：``h1``から``h6``、`p`、`div`、`br`、`hr`
-* インライン：`a`、`strong`、`em`、`code`、`mark`、`span`、`sub`、`sup`、`kbd`
-* ブロック：`pre`、`blockquote`、`cite`、`details`、`summary`
-* list：`ul`、`ol`、`li`、`dl`、`dt`、`dd`
-* table：`table`、`caption`、`thead`、`tbody`、`tfoot`、`tr`、`th`、`td`
-* media：`img`、`audio`、`video`
+[cols="1,3",options="header"]
+|===
+|種類 |必要な形式と表示
+|画像・アイコン |``image/*``。代替文と題名。画像には幅と高さも指定可能
+|音声 |``audio/*``。題名と操作パネル
+|動画 |``video/*``。題名、操作パネル、幅と高さ、再生前の画像
+|===
 
-属性は``lang``、`charset`、`id`、`class`、`href`、`src`、`alt`、`width`、`height`、`title`、`controls`、`open`、
-`poster`、`target`、`rel`、``colspan``、``rowspan``、``data-language``、``data-line-numbers``および
-``data-line-start``、``data-math-language``、``data-math-display``、``role``、``aria-label``、``aria-hidden``および
-``hidden``に限定します。
-classには実装が列挙する固定値、source blockの``language-*``、およびhostの``RolePolicy``が許可したblock roleを表す
-``role-*``だけを使用します。文書に書いたroleは、hostが名前を列挙した場合に限り``role-<name>``として出力し、
-それ以外は出力しません（ xref:adr/0020-host-allowed-role-classes.adoc[ADR 0020]）。
-入力由来の任意属性、event handler、`script`、SVGおよびraw HTMLは生成しません。
-``role``と``aria-*``は検証済みの数式の固定表示に、``hidden``は保持した原TeXを隠すために使用します。
-原稿へ書かれた同名属性をそのまま出力するものではありません。
-
-この一覧は通常のHTML変換に適用します。利用側アプリが選択した本文領域を描画する入口では、
-<<selected-body-regions>>に記載する固定の段階表示属性も使用できます。スライドの脚注一覧では、
-``li.value``にscope内の表示番号を整数で書き込みます。
-
-``target``と``rel``は外部HTTP(S) linkの固定表示と外部stylesheetだけに使用します。入力に書かれた同名属性を
-そのまま通過させません。
-
-完全HTML文書には``doctype``、`html`、`head`、UTF-8の``meta``、非空の``title``および``body``を常に出力します。
-文書タイトルがある場合は構造モデルのタイトル文字列をinline記法として再解釈せず、escapeして``title``へ
-使用します。タイトルがない場合は固定の代替タイトルを使用します。言語を推測せず、``html``の``lang``には
-未知を表す空文字列を出力します。
-
-Tableの``width``は1から100までの値を百分率として正規化し、``%``付きで出力します。Captionは解析時に
-解決したインライン情報から描画し、タイトル文字列をHTMLやAsciiDocとして再解析しません。
-
-順序付きlistの``start``、``reversed``および番号形式は型付きpresentationへ保持しますが、公開属性allowlistに
-含まれない``start``、``reversed``、``type``および``style``へ変換しません。HTMLでは通常の``ol``として出力します。
-
-利用側アプリが渡す参考文献一覧も同じ制限に従います。項目に番号を渡した場合は``ol``、渡さない場合は``ul``で
-出力し、番号の値はHTMLへ書き込みません。表示する番号は``ol``が振るものだけです。そのため利用側が渡す番号は、
-出力対象として残った項目の並び順で1から始まる連番でなければならず、満たさない場合は一覧を出力しません。
-詳しくは xref:server-execution.adoc#render-inputs[変換入力]を参照してください。
-
-== URLとリソース
-
-URLは由来を示すcontextとともに``RenderPolicy.active_urls``の``ActiveUrlPolicy``で検査します。
-文書に記述されたlink、
-解決済みxrefおよび解決済みresourceを区別し、利用側アプリが返したURLも信頼済みとして扱いません。
-
-制御文字、空白、不正なscheme、絶対filesystemのpath、backslash、ネットワーク-path referenceおよびpath traversalを
-拒否します。許可するscheme、root-relative URL、外部画像およびdata URIはpolicyで明示します。
-root-relative URLの許可は解決済みの値だけに適用し、文書へ直接記述した値へは適用しません。
-
-``javascript``と``vbscript``は、利用側アプリが許可schemeへ加えても出力しません。これらはbrowserが
-codeとして実行するURLであり、許可する設定を受け付けること自体が誤りだからです。この保証はstylesheetの
-検査と同じ考え方です。``data``はこの一覧に含めません。data URIは実行されない内容を運び、独自の設定項目を
-持つためです。
-
-解決できない参照、拒否したURLおよび利用できないresourceはactive要素へ変換せず、表示文字列や代替文字列を
-escapeした非activeな内容として出力します。解決済み表示文字列はプレーンテキストとして扱い、AsciiDocや
-HTMLとして再解析しません。詳しいfallback規則は xref:server-execution.adoc#render-inputs[変換入力]を
-基準とします。
-
-画像、音声および動画は、解決済みURL、macro種別と一致するMIME typeおよび対応する
-``ResourceCapabilities``がある場合だけactive要素として出力します。MIME typeはASCIIの大文字と小文字を
-区別せず、parameterを除いたtypeとsubtypeを検査します。拡張子からMIME typeを推測しません。
+寸法は10進整数です。音声・動画の ``controls`` は外せません。動画の ``poster`` は画像として別に検査し、
+利用できない場合も診断を出して動画本体は残します。メディアのリンク化、アイコン集固有の表示、
+追加の再生属性には対応しません。
 
 [#embedded-images]
-=== 検査済み画像の埋め込み
+=== 検査した画像だけを埋め込む場合
 
-Rustの ``RenderInputs::with_embedded_images`` は、ホストが内容を検査した画像だけに適用する明示的な例外です。
-ホストは解決済みの画像URLをキーにして、対応するBase64形式のデータURLを渡します。
-埋め込みには ``data:image/png;base64,`` のように小文字で種類を指定します。
+Rustでは、解決済みの画像URLと、内容を検査したBase64のデータURLの組を
+``RenderInputs::with_embedded_images`` に渡します。``data:image/png;base64,`` のように小文字で種類を指定します。
 対応する種類は ``image/png``、``image/jpeg``、``image/gif``、``image/webp``、``image/svg+xml`` です。
-この指定は ``ActiveUrlPolicy.allow_data_uris`` と独立しており、既定の ``false`` のままでも画像を埋め込めます。
-変換器は元のURLの許可、画像の種類の一致とデータURLの形式を確認します。
-原稿中のリンクと相互参照には通常のURL検査を適用し、画像の埋め込みを理由にデータURLを許可しません。
-スライドでの使い方は xref:adr/0054-slide-images.adoc[ADR 0054]を参照してください。
+元のURLの許可、画像の種類の一致、データURLの形式は変換器が確認します。画像の内容はアプリが確認します。
+``allow_data_uris`` は既定のまま使えます。原稿のリンクや相互参照への許可は広がりません。
+xref:adr/0054-slide-images.adoc[スライドでの画像の扱い]を参照してください。
 
-=== 画像、音声、動画の属性
+== CSSやリンクから参照する構造
 
-画像とアイコンには``image/*``、音声には``audio/*``、動画には``video/*``を要求します。画像はalt、寸法、title、
-アイコンはaltとtitle、音声はtitle、動画は寸法、poster、titleを出力できます。寸法には10進整数だけを使用します。
-``controls``は音声と動画へ常に付与し、入力から無効化しません。動画のposterは独立した``image/*`` resourceとして
-URLとMIME typeを検査します。posterだけを利用できない場合は診断を返してposterを省略し、安全な動画本体は
-維持します。Mediaのlink化、アイコンset固有の要素・classおよびその他の再生属性には対応しません。
-
-== HTML5標準への適合
-
-生成HTMLは、HTML5標準に照らしてerrorもwarningも生じないように適合させ、既知の違反を例外として許可する一覧は
-設けません。
-
-== ブロックタイトルとrole
-
-ブロックタイトルは、本文と同じインライン描画規則で出力します。強調、リンク、相互参照、脚注、引用および
-数式もタイトル内で処理し、URLの検査とテキストのエスケープを適用します。ソースやリテラルの本文では
-インライン書式を解釈しませんが、そのブロックタイトルでは解釈します。
-
-通常段落、リスト、数式およびpassthroughは、タイトルがある場合に``div.titled-block``で囲み、先頭の
-``div.title``と本文要素をその子要素として出力します。タイトルのない場合は、この外枠を追加しません。
-ブロックの明示IDと許可されたroleは、タイトルと本文をまとめる外枠へ一度だけ付けます。
-段落の``lead``やcalloutリストの``callout-list``など、本文の表示を指定する固定classは本文要素へ付けます。
+タイトルが付いた通常の段落は、たとえば次のようになります。
 
 [source,html]
 ----
@@ -168,205 +94,127 @@ URLとMIME typeを検査します。posterだけを利用できない場合は�
 </div>
 ----
 
-example、sidebarおよびopen blockは、種類を表す固定class（`example`、`sidebar`、`open`）を持つ``div``で囲み、
-block titleがある場合はadmonitionと同じく先頭に``div.title``を出力します。``%collapsible`` optionを持つ
-example blockは``details``で囲み、block title（ない場合は``Details``）を``summary``へ出力します。
-``%open``を併用した場合は``open``属性を付けます。admonition styleを持つexample blockは引き続きadmonitionです。
-quoteおよびverse styleのタイトルは、``div.quote``または``div.verse``内で引用本文の前に置きます。
-verseの表示対象が段落だけの場合は、各段落の本文の改行を保持し、本文のインライン書式を解釈しません。
-段落タイトルは通常のインライン描画規則で、その段落の前に表示します。
-表示対象にリストなどの段落以外のブロックを含むverseでは、子ブロックを通常の描画規則で出力します。
-quote styleのない``____``は、タイトルがある場合だけ``div.titled-block``で囲み、タイトルと内容を出力します。
-タイトルがなくても明示IDまたは許可されたroleがあれば、種類を表す固定classのない``div``で囲みます。
-いずれもなければ外枠を生成せず、内容だけを出力します。
-
-コメントのタイトルは意味処理と表示の対象外です。タイトル内のcounter、脚注、相互参照、引用および
-数式も処理しません。
-
-文書に書いたblock role（`[.name]`または``role=``）は、``RenderPolicy.roles``で許可した名前だけを
-``role-<name>`` classとして、段落、外枠、表、list、見出しなどblock要素の``class``へ出力します。
-許可一覧の既定は空であり、未許可のroleは出力しません。``unknown``を``Diagnostic``にすると未許可のroleを
-``role-not-allowed``として報告します。名前はASCIIの英数字、``-``および``_``に限り、それ以外は許可一覧に
-含めても出力しません。``lead`` roleだけは従来どおり固定class``lead``を持ちます。
-
-[#selected-body-regions]
-== 選択した本文領域
-
-Rustの``output::html::render_regions``は、同じ``semantic::Document``から選択したblockを本文HTMLへ変換します。
-利用側アプリは``Document::index()``でblockの識別子``BlockId``と元範囲を対応付け、``Document::block()``で
-内容を参照できます。``BlockId``は、その解析結果内だけで有効です。ソースの再解析や意味情報の複製は必要ありません。
-脚注定義のinline treeは``Document::footnote_body()``で借用し、``semantic::walk_inlines``で走査できます。
-各nodeは定義内の元範囲を保持し、``stem``の記法はその位置の属性値で確定しています。
-
-``HtmlRegionSelection.blocks``は描画するblockの順序を指定します。複数領域を通じて同じblockを選択した場合、
-または選択したblockが別の選択blockを含む場合は``HtmlRegionError::InvalidSelection``を返します。
-``omitted_blocks``に指定したblockは、選択blockの内部にある場合も内容ごと除外します。
-ブロックタイトルも除外対象に含みます。
-
-段階表示は、``stepped_blocks``に指定した通常の箇条書き・番号付きlistの各項目、または通常のopen block全体へ
-適用します。値は最初の表示段階を表す番号です。固定class``fragment``と整数の``data-fragment-index``だけを
-追加し、任意のclass、属性またはHTMLは受け付けません。``container_headings``に指定した見出しでは、見出し要素へ
-``id``を出力しません。この場合、利用側アプリが周囲の要素へ同じIDを付けます。段階表示と見出しの指定は、
-その領域で実際に描画されるblockだけに適用できます。
-段階表示するリストのタイトルは最初から表示し、各項目だけを順番に表示します。openブロックではタイトルも
-本文と同じ段階で表示します。
-
-全領域は一つの``RenderInputs``を共有し、参照先とresourceの使用状態をまとめて検査します。別の領域で使用する
-結果を未使用として報告しません。利用側アプリが除外blockだけで使用する結果を渡した場合は、通常の未使用結果の
-診断を返します。診断は元の文書内の範囲を保持し、include展開元との対応も維持します。
-
-この入口は本文だけを返し、``head``、目次、脚注一覧および生成参考文献一覧を追加しません。文書モードと
-stylesheet指定も本文へ反映しません。escapeとURL検査には通常の本文writerを使用し、全領域のHTMLの合計に
-``OutputLimits.max_output_bytes``を適用します。通常のHTML変換に段階表示を付加したり、roleの扱いを変更したりしません。
-
-=== スライドの番号と参照先
-
-``render_slide_regions``は、本文とノートを表す``HtmlSlideScope``と、実スライドごとに領域をまとめた
-``HtmlSlideSelections``を受け取ります。列を別領域へ描画する場合も、同じスライドの領域としてまとめます。
-返却する``HtmlSlideRegions.regions``は領域順の本文、``footnotes``はスライドごとの脚注一覧です。
-利用側アプリは各スライドの本文・列の後へ対応する脚注一覧を一度だけ追加します。
-
-図表、exampleおよびlistingのcaptionと脚注は、選択された内容だけを対象に、本文とノートでそれぞれ1から
-番号を付けます。caption語と番号を無効にする指定は元のblock位置の値を維持します。空labelのxrefは掲載先の
-表示番号を使い、著者が記述したlabelは維持します。意味情報のcaption、脚注、識別子および通常HTML・端末・
-editor向けの番号は変更しません。
-
-見出しの表示を省略して周囲のスライドにIDを残す場合は、本文領域の``container_headings``へその見出しを
-指定します。この入口では指定された見出しが``blocks``の外にあっても、実際に掲載する参照先として認めます。
-衝突検査用の予約IDだけでは、掲載していない見出しへの参照を許可しません。
-
-装飾済み引用の横には、固定の``a.citation-link``を一つ付けます。単一の文献を引用した場合はその項目へ、
-複数の文献をまとめて引用した場合はscopeの参考文献一覧の先頭へ移動します。操作名は固定の``aria-label``と
-``title``へ付け、引用内の外部linkとは並べて出力します。通常HTMLの引用表示にはこのリンクを追加しません。
-
-名前付き脚注を複数スライドで参照した場合は、各スライドの一覧へ同じ内容を掲載し、参照点と掲載先のIDを
-scope・スライドごとに分けます。逆参照はそのスライドの実参照点だけを対象にします。本文はノート専用の
-脚注定義やlocal参照先を使用できません。ノートは本文で定義した脚注と参照先を使用できます。
-脚注本文の数式と引用へ渡す描画結果は、scope内の最初の参照位置における本文内の順序で処理したものを使います。
-同じscopeでは定義の元範囲に一つの結果を対応付け、各掲載先で再利用します。数式のSVG内のIDと
-fragment参照は検証済みのXML treeから書き直し、同じ脚注内の参照は現在の配置、それ以外は最初の配置へ向けます。
-書誌の逆参照には、脚注が実際に掲載されるすべての配置の引用IDを含めます。
-脚注本文内のanchorと書誌定義は診断し、IDを出力しません。通常HTMLの脚注本文の扱いは変えません。
-
-生成参考文献は``bibliography``へ一つのHTML断片として返し、逆参照は描画するscopeの実際の引用だけを
-対象にします。利用側アプリは本文の一覧を末尾の一つの参考文献スライドへ、ノートの一覧を最後の実スライドの
-ノートへ一度だけ追加します。同じ文献が両方で引用されている場合は両一覧へ残します。本文の一覧を囲むスライドには
-``HtmlSlideScope::Body.bibliography_id()``の固定IDを付けます。ノートの一覧は断片内に固定のIDを持ちます。
-
-著者のID、利用側アプリが予約したスライドID、検証済み数式のID、および脚注・書誌が生成するIDの衝突を拒否します。
-生成IDは``generated_ids``にも返し、後から描画するscopeの予約IDへ追加できます。領域本文、脚注および書誌の
-合計に出力バイト上限を適用します。公開用の利用側アプリはノート選択を空にして本文だけを描画します。
-
-== 図表とcaption
-
-1行だけの``image::target[]``は画像blockであり、``figure.image-block``で囲んで``img``を出力します。block titleが
-ある場合は``figcaption``へ、表はtitleを``caption``へ、example blockはtitleを``div.title``へ出力し、いずれも
-先頭へ番号付きのcaption語（``Figure 1. ``、``Table 1. ``、``Example 1. ``）を付けます。caption語は
-``figure-caption``、``table-caption``、``example-caption``属性をblockの位置で解決した値であり、未定義なら
-言語既定の語、``:figure-caption!:``のように解除した場合は番号も語も付けずtitleだけを出力します。番号は
-語を持つblockだけを種類ごとに読み順で数えます。見出し以外のblockへの空label参照は、anchorの表示テキスト、
-番号付きcaption（`Figure 1`）、block title、識別子の順で表示文字列を決め、blockのsourceを表示しません。
-
-== ソースと数式
-
-Source blockの言語classは``SourceLanguagePolicy``で許可した言語だけに付けます。未知の言語ではclassを
-省略して診断を返します。
-
-Block titleまたは``linenums``を持つsource blockは``figure.source-block``で囲み、titleを``figcaption``へ
-通常のインライン描画規則で出力します。構造情報のtitleは、インライン装飾を除いた解決済みの文字列です。
-文書が``listing-caption``属性を設定している場合は、titleを持つsource blockとlisting block（``----``）へ
-読み順の番号付きcaption語（``Listing 1. ``）を付け、xrefの空label表示にも使います。figureやtableと違い、
-属性が未定義なら番号を付けません。titleを持つlisting blockは``figure.listing-block``、literal block（``....``）は
-``figure.literal-block``で囲み、titleを同じ形の``figcaption``へ出力します。
-タイトル付きのインデントしたリテラル段落も、``figure.literal-block``と``figcaption``で出力します。
-``pre``の``data-language``、``data-line-numbers="true"``および``data-line-start``は
-構造情報と同じ言語、行番号指定および開始行を表します。行番号要素、構文強調、themeおよび操作buttonは
-生成しません。Titleも行番号指定もない従来のsource blockは既存の``pre > code.language-*``構造を維持します。
-
-数式engineは内蔵しません。許可した数式言語だけに固定class、``data-math-language``および
-``data-math-display``を付け、内容は常にescapeします。LaTeXは``math-latex``と``data-math-language="latexmath"``、
-AsciiMathは``math-asciimath``と``data-math-language="asciimath"``を使用します。表示形式は``inline``または
-``block``です。Inline数式は``code``、block数式は``pre``内の``code``として出力します。利用側は要素名や
-親子関係を推測せず、この二つの属性とescape済みのtext contentを数式描画adapterへ渡せます。
-JSON/WASM protocolでは既存の言語enum値``latex``を維持し、``latexmath``はAsciiDoc構文とHTML属性の名前に
-限定します。
-
-利用側が検証済みの数式結果を``RenderInputs``へ指定した場合は、その数式だけを静的SVGで
-表示します。原TeXは解析結果の値をescapeして保持し、数式を囲む要素の``aria-label``にも設定します。
-原TeXを保持する``code.math-source``には``hidden``を付け、stylesheetの読込み前にも隠します。
-原TeXによる基本的な補助情報を提供しますが、数式を自然言語で読み上げる動作は保証しません。
-外部のXMLは要素、属性、名前空間、数値CSS、IDと
-参照先を有限の許可集合で検査し、XMLの木から再構成します。DOCTYPE、独自entity、処理命令、script、event属性、
-外部URL、HTML要素および未知の名前空間は受理しません。バイト数、要素数および深さを検査してから描画へ渡します。
-入力位置に一致しない結果と同じ位置への重複結果は、既存の参照解決と同じように診断します。
-
-引用と生成書誌の外部装飾は、text、強調、上付き・下付き、小型大文字、通常書体への復帰、下線および
-資格情報を含まないHTTP(S) linkだけから組み立てます。文字列をHTMLとして解釈する入口はありません。
-linkは描画時にも``ActiveUrlPolicy``で検査し、拒否した場合はplain textとして表示します。
-通常文書の書誌は引用keyをanchor IDに使います。スライド本文とノートでは固定の別名前空間を使い、
-同じ文献を引用しても生成anchorが重複しません。
-
-== 決定性
-
-同じパッケージバージョン、解析結果、``RenderPolicy``および``RenderInputs``からは同じHTMLを生成します。
-属性順、改行、空白および末尾改行はテスト用の期待出力で固定し、変更時は意図した差分であることを
-確認します。
-
-== 公開仕様の確認方法
-
-静的サイトなどから HTML や文書構造を利用するときは、
-link:../../crates/adocweave-core/conformance/cases.json[適合性検査の例]のうち、``publicContract`` を持つものを
-参照してください。それぞれの例に原稿と、利用側が依存できる結果を記載しています。
-
-たとえば、脚注と手書きの参考文献では、同じ項目を本文の2か所から参照します。
-本文のリンクをたどると同じ項目に移動でき、項目からはそれぞれの参照元に戻れます。
-参照元の位置は、リンク先を示す ``href`` の ``#`` に続く値と、移動先の ``id`` を照合して特定します。
-自動生成する ID の文字列は変更されることがあります。
+明示IDと許可した役割のクラスは外枠に一度だけ付けます。``lead`` や ``callout-list`` など本文用の
+クラスは内側の要素に付きます。タイトルには本文と同じインライン書式、リンク、脚注、引用、数式の規則を
+適用します。コメントのタイトルは表示せず、カウンターや参照も処理しません。
 
 [cols="1,3",options="header"]
 |===
-|対象 |利用側が参照できる構造
-
+|対象 |構造と例外
+|段落・リスト・数式・パススルー
+|タイトルがあれば ``div.titled-block`` の最初の子が ``div.title``。番号付きリストは ``ol`` で、
+  開始番号、逆順、番号形式は解析結果にだけ残ります。
+|例・サイドバー・オープンブロック
+|``div.example``、``div.sidebar``、``div.open`` の先頭にタイトルを置きます。折りたたむ例は
+  ``details`` と ``summary`` を使い、無題なら ``Details``、``%open`` 付きなら初めから展開します。注意書きは別扱いです。
+|引用・詩
+|``div.quote``、``div.verse`` の本文の前にタイトルを置きます。詩の本文が段落だけなら書式を解釈せず改行を保持し、
+  段落のタイトルには書式を反映します。ほかのブロックを含む場合は通常どおり描画します。
+|書式指定のない ``+____+``
+|タイトル付きは ``div.titled-block``。IDか許可した役割だけなら固定クラスのない ``div``、いずれもなければ本文だけです。
+|図・表
+|``figure.image-block`` 内の ``img`` に代替文を、``figcaption`` に説明を置きます。表は ``caption`` を使い、
+  幅は1から100の百分率です。
 |脚注
-|本文の ``sup.footnote`` 内にある ``a.footnote-ref``、``div.footnotes`` 内の番号付きリストの項目、
- 項目から戻る ``a.footnote-backref``
-
+|``sup.footnote`` の ``a.footnote-ref`` から ``div.footnotes`` 内の番号付き項目へ移り、``a.footnote-backref`` で戻ります。
 |手書きの参考文献
-|本文からの相互参照と引用のリンク、文献一覧の項目にある ``span.bibliography-anchor``、
- 項目から戻る ``a.bibliography-backref``
-
-|説明付きの画像
-|同じ ``figure.image-block`` 内の ``img`` と ``figcaption``。画像の代替テキストは ``img`` の
- ``alt`` 属性、番号付きの説明は ``figcaption`` の内容
+|本文の参照や引用から ``span.bibliography-anchor`` のある項目へ移り、``a.bibliography-backref`` で戻ります。
 |===
 
-画像の例では、原稿にある PNG の URL を利用側が解決済みの URL として渡します。検査中に画像を取得する必要はありません。
+=== 説明の番号と相互参照
 
-このほか、文書タイトル、目次、節番号、ソースブロック、数式、表、引用、リスト、未対応の指定や
-安全でない URL に対する診断の例があります。リポジトリのルートで次のコマンドを実行します。
+図、表、例は種類ごとに説明のあるものを掲載順に数えます。``figure-caption``、``table-caption``、
+``example-caption`` はその位置で有効な語を使います。未定義なら既定の語、解除した場合は番号も語も省きます。
+ソースとリスティングは ``listing-caption`` を設定したときだけ番号を付けます。
+見出し以外への相互参照で表示名を省くと、アンカーの表示名、``Figure 1`` などの番号付きの名前、
+ブロックタイトル、IDの順に選びます。
+
+生成した文献一覧は番号付きなら ``ol``、それ以外は ``ul`` です。番号はブラウザーに任せるため、
+xref:server-execution.adoc#citation-inputs[表示順と番号の対応]が必要です。
+複数箇所から同じ脚注や文献を参照した場合は、各参照元へのリンクを返します。
+自動IDの綴りを決め打ちせず、``href`` の ``#`` 以降と移動先の ``id`` を照合してください。
+
+=== ソースとリテラル
+
+通常のソースは ``pre > code.language-*`` です。言語はASCII英字を小文字にし、英数字、``-``、``_`` 以外を
+``-`` に置き換えます。既定は全言語を対象にします。``SourceLanguagePolicy`` で言語を制限でき、
+許可していない場合はクラスを省き、``Diagnostic`` の指定があれば診断します。
+
+タイトルか行番号指定があれば ``figure.source-block`` で囲み、``pre`` に言語や行番号指定、開始行を
+``data-language``、``data-line-numbers``、``data-line-start`` で示します。行番号自体や構文強調は生成しません。
+タイトル付きのリスティングは ``figure.listing-block``、リテラルと字下げしたリテラル段落は
+``figure.literal-block`` です。いずれも題名は ``figcaption`` です。
+
+=== 数式と引用の組版
+
+数式は通常、エスケープした原文を行内では ``code``、別行では ``pre`` 内の ``code`` に置きます。
+許可言語だけにクラスと ``data-math-language``、``data-math-display``（``inline`` または ``block``）を付けます。
+LaTeXは ``math-latex`` と ``latexmath``、AsciiMathは ``math-asciimath`` と ``asciimath`` です。
+WebAssemblyの言語名は順に ``latex``、``asciimath`` です。Typstも既定で許可します。
+
+Rustの ``RenderInputs`` で検査済みの数式を渡すと、該当する式だけを静的なSVGにします。
+原TeXは ``aria-label`` と ``hidden`` 付きの ``code.math-source`` に残します。自然言語の読み上げは保証しません。
+XMLの要素、属性、名前空間、数値指定、ID、参照先、バイト数、要素数、深さを調べて木から再構成します。
+DOCTYPE、独自の実体参照、処理命令、スクリプト、イベント属性、外部URL、HTML、未知の名前空間は拒否します。
+
+引用と書誌で使えるのは文字、強調、上付き・下付き、小型大文字、通常書体、下線、認証情報を含まない
+HTTP(S)リンクです。描画時にもURLを検査し、不許可なら文字だけを表示します。通常文書は引用キーを
+アンカーIDに使い、スライドでは本文とノートに別のIDを割り当てます。
+
+[#selected-body-regions]
+== 本文の一部を描画する場合
+
+``render_regions`` は、同じ解析結果から選んだブロックを指定順に返します。
+``Document::index()`` で原文と ``BlockId`` を対応付け、``Document::block()`` で内容を確認します。
+IDは同じ解析結果の中だけで有効です。脚注本文は ``Document::footnote_body()`` からたどれます。
+
+* ``blocks`` に同じブロックを複数回指定したり、親と子を重ねて選んだりすると、領域をまたいでも
+  ``HtmlRegionError::InvalidSelection`` です。``omitted_blocks`` はタイトルと子も含めて除外します。
+* ``stepped_blocks`` の値は段階表示の開始番号です。通常の箇条書きと番号付きリストは項目ごと、
+  オープンブロックはタイトルを含む全体に ``fragment`` と整数の ``data-fragment-index`` を付けます。
+  リストのタイトルは最初から表示します。
+* ``container_headings`` に指定した見出しは周囲の要素に同じIDを付けるため、見出しのIDを省きます。
+  通常の領域では、見出しと段階表示の指定は実際に描画するものに限ります。
+
+``head``、目次、脚注・文献一覧、スタイルシートは付きません。URLと文字列の検査は通常の本文と共通です。
+全領域を合計して出力量を制限し、解決結果を一度も使わなかった場合に未使用を報告します。
+除外部分でしか使わない結果も未使用です。診断には原文の範囲を残します。
+
+=== スライドでの配置
+
+``render_slide_regions`` には、列を含めて同じスライドに属する領域をまとめ、本文と発表者ノートを
+分けて渡します。公開用はノートを選びません。見出しを省略しても、``container_headings`` に指定した
+見出しは周囲のスライドを参照先にできます。衝突を防ぐために予約しただけのIDにはリンクできません。
+
+. 選んだ内容だけで図表・例・リスティング・脚注の番号を本文とノートで別々に付け直します。
+  明示した表示名と番号を無効にする指定は守ります。省略した表示名は掲載先の番号を使います。
+. 各スライドの本文と列の後に脚注一覧を一度だけ置きます。同じ脚注を複数ページで使うと、
+  ページごとにIDと戻り先が変わります。ノートから本文の定義は使えますが、本文からノート専用の定義は使えません。
+. 脚注中の数式と引用は最初の参照順で処理して各掲載先で再利用します。SVG内のIDは配置ごとに変え、
+  同じ脚注内からのリンクはその配置へ、外からは最初の配置へ向けます。脚注本文のアンカーと書誌定義は
+  診断し、IDを出力しません。
+. 生成した文献一覧は本文末尾の専用スライドと、最後の実スライドのノートに各一回だけ置きます。
+  逆参照は脚注を含む実際の掲載位置に戻します。装飾済みの引用の横の ``a.citation-link`` は単一の文献なら
+  その項目へ、複数なら一覧の先頭へ移動します。
+
+本文の文献スライドには ``HtmlSlideScope::Body.bibliography_id()`` のIDを付けます。ノート側は断片に含まれます。
+``generated_ids`` は後で描画する側の予約IDに加えます。原稿、スライド、数式、脚注、文献のID衝突は拒否します。
+出力上限には領域、脚注、文献のすべてを算入します。
+
+== 出力を変更したときの検査
 
 [source,console]
 ----
 cargo test -p adocweave-wasm --test public_contract
 ----
 
-この検査は ``makers verify`` にも含まれます。Rust の解析器と、WebAssembly の要求を受け取る Rust 側の
-処理に同じ原稿を渡します。HTML は例にある要素の親子関係、属性、文字列を確認します。字下げや
-属性の順序は問いません。文書構造は、応答の ``document`` から JSON Pointer（JSON の値を指すパス）で
-指定した値だけを比較します。解析時と描画時の診断は、WebAssembly の応答では一つにまとまるため、
-両方の診断コードが過不足なく含まれることを確認します。
+link:../../crates/adocweave-core/conformance/cases.json[適合性検査の例]の ``publicContract`` が、
+RustとWebAssemblyで保証する範囲です。要素の関係、属性、文字列、文書構造、診断コードを比較します。
+HTML5のエラーや警告は例外扱いにしません。同じバージョンで同じ入力なら結果は同じですが、
+バージョン間で属性の順序、空白、改行などの一致は保証しません。
 
-公開仕様を変更するときは、対応する例と利用側への影響を確認します。たとえば、要素の親子関係を変えて
-既存の CSS が効かなくなる場合は、変更前後の指定例を利用側に示します。移行手順は配布物に応じて
-link:../../CHANGELOG.md[CLI と Rust の変更履歴]または
-link:../../packages/wasm/CHANGELOG.md[WebAssembly の変更履歴]に記載します。
-
-== 内部テストの期待出力
-
-``publicContract`` がない例の ``expected*File`` は内部で比較するための資料です。一覧に記載しただけでは
-自動検査に含まれません。テストが直接読むファイルだけを対応する実装の変更に合わせて更新します。
-
-たとえば、ソースブロックの HTML を変更したときは、リポジトリのルートから次のように差分を確認します。
+``publicContract`` のない例の ``expected*File`` は内部比較用の資料です。一覧に記載しただけでは
+自動検査になりません。たとえば次のように元の原稿からの差分を確認します。
 
 [source,console]
 ----
@@ -374,6 +222,5 @@ cargo run -p adocweave -- convert --no-config - < fixtures/conformance/source-bl
   | diff -u fixtures/conformance/source-block-presentation.html -
 ----
 
-同じ手順で ``fixtures/lists/asciidoctor-compatible.html``、``fixtures/stem/substitutions.html``、
-``fixtures/release/core.html`` も、同名の ``.adoc`` を入力にして比較できます。
-差分が意図した変更だけであることを確かめたら、対応する期待出力を更新し、``makers verify`` を実行します。
+意図した変更だけであることを確認し、該当する期待値を更新します。CSSなどに影響する場合は移行例を
+link:../../CHANGELOG.md[RustとCLIの変更履歴]または link:../../packages/wasm/CHANGELOG.md[WebAssemblyの変更履歴]に残します。

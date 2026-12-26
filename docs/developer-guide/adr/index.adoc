@@ -1,92 +1,78 @@
-= Architecture Decision Records
+= 設計判断の記録
 
-ADRは、複数の機能に影響する長期的な設計判断と、その理由を記録します。現行の詳細仕様は
-親ディレクトリの規範文書を基準とします。
+設計判断の記録（ADR）には、ある方法を選んだ理由と、見送った方法を残しています。
+現在の処理の流れは xref:../architecture.adoc[原稿から出力まで]、実行手順は
+xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 
-この索引は、各ADRの``status``属性を基準に分類しています。「一部有効」は、判断の一部が後続のADRで
-改訂され、残りが現在も有効であることを表します。置換済みのADRは、当時の判断理由を確認するために残します。
+「一部有効」の記録を読むときは、冒頭の状態欄にある改訂先も参照してください。
 
-== 現在有効
+== 原稿の解析とファイルの読み込み
 
-* xref:0001-single-analysis-pipeline.adoc[ADR 0001: 単一解析パイプライン]
-* xref:0002-host-extension-boundary.adoc[ADR 0002: ホスト拡張の責務分担]
-* xref:0003-runtime-adapters.adoc[ADR 0003: ランタイムアダプターの分離]
-* xref:0004-joint-syntax-and-fact-recognition.adoc[ADR 0004: Syntaxとraw factの同時認識]
-* xref:0007-host-supplied-stylesheets.adoc[ADR 0007: ホスト供給スタイルシートの完全文書限定出力]
-* xref:0008-minimal-documentation-management.adoc[ADR 0008: 現行情報に限定した文書管理]
-* xref:0010-position-dependent-document-attributes.adoc[ADR 0010: 読込順に従う文書属性environment]
-* xref:0015-manual-dependency-updates.adoc[ADR 0015: 依存更新の手動merge]
-* xref:0024-include-processing-by-default.adoc[ADR 0024: includeの既定での展開]
-* xref:0042-wasm-public-contract.adoc[ADR 0042: WebAssemblyの要求・応答・エラー公開仕様]
-* xref:0043-independent-distribution-units.adoc[ADR 0043: 単一のネイティブ実行ファイルと配布物ごとの公開単位]
-* xref:0044-lsp-open-document-scope.adoc[ADR 0044: Language Serverの解析対象を開いた文書へ限定]
-* xref:0045-project-owned-configuration.adoc[ADR 0045: プロジェクト設定をプロジェクト処理へ統合]
-* xref:0046-project-owned-local-filesystem.adoc[ADR 0046: ローカルファイル操作をプロジェクト処理へ統合]
-* xref:0048-terminal-rendering-boundary.adoc[ADR 0048: 端末出力の整形とANSI変換の分担]
-* xref:0049-research-slides-boundary.adoc[ADR 0049: 研究スライドの構成と数式・引用処理の分担]
-* xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[ADR 0051: 開発環境をrust-toolchain.tomlとdevShellだけのflakeで提供する]
-* xref:0053-consumer-integration.adoc[ADR 0053: 利用環境での検査と公開条件の分担]
-* xref:0054-slide-images.adoc[ADR 0054: スライドの配布形式と画像の埋め込み]
+* xref:0001-single-analysis-pipeline.adoc[0001　1回の解析で複数の結果を得る仕組み]
+* xref:0004-joint-syntax-and-fact-recognition.adoc[0004　構文と原文情報の同時認識]
+* xref:0010-position-dependent-document-attributes.adoc[0010　記述位置ごとの属性の解決]
+* xref:0024-include-processing-by-default.adoc[0024　includeの既定の動作]
+* xref:0045-project-owned-configuration.adoc[0045　プロジェクト設定の決定]
+* xref:0046-project-owned-local-filesystem.adoc[0046　ローカルファイルの読み書き]
+* xref:0009-public-configuration-boundaries.adoc[0009　公開設定と検査方針の分担]（一部有効）
+* xref:0011-versioned-project-configuration.adoc[0011　設定形式とファイルの読み取り範囲]（一部有効）
+* xref:0037-rust-owned-project-schema.adoc[0037　Rustの定義からの設定スキーマの生成]（一部有効）
 
-== 一部有効
+== HTML、端末、スライドへの出力
 
-* xref:0005-zed-lsp-monorepo.adoc[ADR 0005: Zed LSPのmonorepo管理]（ADR 0027、0028、0040および0043で一部改訂）
-* xref:0009-public-configuration-boundaries.adoc[ADR 0009: 公開設定と検査ポリシーの責務分離]（ADR 0042で一部改訂）
-* xref:0011-versioned-project-configuration.adoc[ADR 0011: バージョン付きプロジェクト設定と権限制限]（ADR 0037および0045で一部改訂）
-* xref:0018-textlint-txtast-backend.adoc[ADR 0018: textlint専用TxtAST backendへの責務集約]（ADR 0030で一部改訂）
-* xref:0020-host-allowed-role-classes.adoc[ADR 0020: hostが許可したblock roleだけのclass出力]（ADR 0042で一部改訂）
-* xref:0022-rust-first-wasm-protocol.adoc[ADR 0022: WASM protocolの型をRust定義から導出する]（ADR 0033および0042で一部改訂）
-* xref:0023-publication-boundary.adoc[ADR 0023: 公開先と配布方法]（ADR 0043で一部改訂）
-* xref:0026-no-unverified-release-claims.adoc[ADR 0026: 未検査の変更なし宣言をRelease Notesへ生成しない]（ADR 0043で一部改訂）
-* xref:0028-editor-language-server-boundary.adoc[ADR 0028: エディタとLanguage Serverの導入方法の分担]（ADR 0040および0043で一部改訂）
-* xref:0029-browser-worker-boundary.adoc[ADR 0029: Browser clientとWeb Workerの処理分担]（ADR 0042で一部改訂）
-* xref:0030-minimal-textlint-release-gates.adoc[ADR 0030: textlintの責務分担と配布検査の最小化]（ADR 0031、0036および0043で一部改訂）
-* xref:0032-same-run-release-publication.adoc[ADR 0032: 同一workflow runでのリリース公開]（ADR 0040および0043で一部改訂）
-* xref:0034-standard-runtime-dependency-audit.adoc[ADR 0034: 配布runtimeの依存監査を標準toolへ集約]（ADR 0036、0052で一部改訂）
-* xref:0036-no-unconsumed-sbom.adoc[ADR 0036: 利用要件のないSBOM公開を廃止]（ADR 0040および0043で一部改訂）
-* xref:0037-rust-owned-project-schema.adoc[ADR 0037: プロジェクト設定Schemaの正本をRustへ集約]（ADR 0045で一部改訂）
-* xref:0040-unified-release-and-native-executable.adoc[ADR 0040: 単一バージョン・Release・native実行ファイル]（ADR 0043で一部改訂）
-* xref:0041-cli-and-language-server-project-responsibilities.adoc[ADR 0041: CLIとLanguage Serverのプロジェクト処理責務]
-  （ADR 0044で一部改訂）
+* xref:0007-host-supplied-stylesheets.adoc[0007　完全なHTML文書だけにCSSを適用する理由]
+* xref:0020-host-allowed-role-classes.adoc[0020　クラス名に使うロールの制限]（一部有効）
+* xref:0048-terminal-rendering-boundary.adoc[0048　端末での整形と色の指定]
+* xref:0049-research-slides-boundary.adoc[0049　スライドの構成と数式・引用の処理]
+* xref:0054-slide-images.adoc[0054　スライドの配布形式と画像の埋め込み]
 
-* xref:0050-minimal-cargo-make-entry-points.adoc[ADR 0050: 検査の入口を少数のcargo-make taskへ限定する]（ADR 0053で一部改訂）
-* xref:0052-verification.adoc[ADR 0052: 手元とCIで検査を共用する]（ADR 0053で一部改訂）
+== アプリとエディタへの組み込み
 
-== 置換済み
+* xref:0002-host-extension-boundary.adoc[0002　利用側と解析器の分担]
+* xref:0003-runtime-adapters.adoc[0003　実行環境ごとの処理の分離]
+* xref:0042-wasm-public-contract.adoc[0042　WebAssemblyの要求・応答・エラー]
+* xref:0022-rust-first-wasm-protocol.adoc[0022　Rustの型からのTypeScript宣言の生成]（一部有効）
+* xref:0029-browser-worker-boundary.adoc[0029　ブラウザーとWeb Workerの分担]（一部有効）
+* xref:0018-textlint-txtast-backend.adoc[0018　textlint向けの文章構造の生成]（一部有効）
+* xref:0030-minimal-textlint-release-gates.adoc[0030　textlintの配布検査の範囲]（一部有効）
+* xref:0041-cli-and-language-server-project-responsibilities.adoc[0041　CLIと言語サーバーの分担]（一部有効）
+* xref:0044-lsp-open-document-scope.adoc[0044　開いた文書から始める解析]
+* xref:0005-zed-lsp-monorepo.adoc[0005　Zed拡張とサーバーの共同管理]（一部有効）
+* xref:0028-editor-language-server-boundary.adoc[0028　エディタと言語サーバーの導入]（一部有効）
 
-* xref:0031-path-independent-pull-request-gate.adoc[ADR 0031: 変更pathに依存しないPull Request検査] →
-  xref:0052-verification.adoc[ADR 0052]
-* xref:0047-standard-workflow-audit.adoc[ADR 0047: workflowの検査を標準toolへ委ねる] →
-  xref:0052-verification.adoc[ADR 0052]
+== 変更、検査、リリース
 
-* xref:0006-direct-stable-releases.adoc[ADR 0006: stable tagへの直接公開] → xref:0023-publication-boundary.adoc[ADR 0023]
-* xref:0012-workspace-analysis-boundary.adoc[ADR 0012: runtime非依存のWorkspace解析] →
-  xref:0041-cli-and-language-server-project-responsibilities.adoc[ADR 0041]
-* xref:0013-vscode-release-boundary.adoc[ADR 0013: VSIXとLanguage Serverの同一release単位] →
-  xref:0023-publication-boundary.adoc[ADR 0023]、 xref:0043-independent-distribution-units.adoc[ADR 0043]、
-  xref:0028-editor-language-server-boundary.adoc[ADR 0028]
-* xref:0014-race-resistant-local-filesystem-boundary.adoc[ADR 0014: local filesystemの競合耐性] →
-  xref:0046-project-owned-local-filesystem.adoc[ADR 0046]
-* xref:0016-source-backed-prose-projection.adoc[ADR 0016: 原文に対応する文章構造と文書校正の分離] →
-  xref:0018-textlint-txtast-backend.adoc[ADR 0018]
-* xref:0017-github-release-textlint-package.adoc[ADR 0017: GitHub Releaseでのtextlint Processorパッケージ配布] →
-  xref:0018-textlint-txtast-backend.adoc[ADR 0018]、 xref:0023-publication-boundary.adoc[ADR 0023]、
-  xref:0030-minimal-textlint-release-gates.adoc[ADR 0030]、 xref:0036-no-unconsumed-sbom.adoc[ADR 0036]、
-  xref:0043-independent-distribution-units.adoc[ADR 0043]
-* xref:0019-workspace-scan-pruning.adoc[ADR 0019: 初期ワークスペース走査とリソース読込の分離] →
-  xref:0044-lsp-open-document-scope.adoc[ADR 0044]
-* xref:0021-common-development-contract.adoc[ADR 0021: 3製品で共通の開発手順と公開仕様] → xref:0023-publication-boundary.adoc[ADR 0023]
-* xref:0025-scan-budget-degrades.adoc[ADR 0025: 走査の上限超過で部分結果を残す] →
-  xref:0044-lsp-open-document-scope.adoc[ADR 0044]、 xref:0046-project-owned-local-filesystem.adoc[ADR 0046]
-* xref:0027-product-release-trains.adoc[ADR 0027: 配布製品ごとのバージョンと公開単位] →
-  xref:0028-editor-language-server-boundary.adoc[ADR 0028]、
-  xref:0040-unified-release-and-native-executable.adoc[ADR 0040]、
-  xref:0043-independent-distribution-units.adoc[ADR 0043]
-* xref:0033-make-task-boundary.adoc[ADR 0033: Make taskの外向き入口と実処理の分離] →
-  xref:0050-minimal-cargo-make-entry-points.adoc[ADR 0050]
-* xref:0035-minimal-nix-flake-outputs.adoc[ADR 0035: Nix flakeの公開出力と検査を最小化] →
-  xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[ADR 0051]
-* xref:0038-additive-workspace-scan-excludes.adoc[ADR 0038: ワークスペース走査の除外patternを組込み値へ追加] →
-  xref:0044-lsp-open-document-scope.adoc[ADR 0044]
-* xref:0039-ci-shell-responsibility-boundary.adoc[ADR 0039: CI検査ごとのNix開発shellの分担] →
-  xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[ADR 0051]
+* xref:0008-minimal-documentation-management.adoc[0008　現行の使い方と変更履歴の分離]
+* xref:0015-manual-dependency-updates.adoc[0015　依存更新の手動マージ]
+* xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[0051　RustとNixの開発環境]
+* xref:0050-minimal-cargo-make-entry-points.adoc[0050　検査コマンドの絞り込み]（一部有効）
+* xref:0052-verification.adoc[0052　手元とCIでの検査の共用]（一部有効）
+* xref:0053-consumer-integration.adoc[0053　利用環境での試験と公開の条件]
+* xref:0043-independent-distribution-units.adoc[0043　配布物ごとのバージョンと公開先]
+* xref:0040-unified-release-and-native-executable.adoc[0040　ネイティブ実行ファイルの統合]（一部有効）
+* xref:0023-publication-boundary.adoc[0023　公開先と権限の分離]（一部有効）
+* xref:0026-no-unverified-release-claims.adoc[0026　確認した変更だけをリリースノートに載せる理由]（一部有効）
+* xref:0032-same-run-release-publication.adoc[0032　検査と公開に同じ配布物を使う理由]（一部有効）
+* xref:0034-standard-runtime-dependency-audit.adoc[0034　配布物に含める依存関係の監査]（一部有効）
+* xref:0036-no-unconsumed-sbom.adoc[0036　ソフトウェア部品表の公開範囲]（一部有効）
+
+== 置き換えた判断
+
+ここからは以前の構成を理解するための記録です。それぞれの冒頭に後継の記録を示します。
+
+* xref:0006-direct-stable-releases.adoc[0006　安定版タグからの直接公開]
+* xref:0012-workspace-analysis-boundary.adoc[0012　実行環境に依存しないワークスペースの解析]
+* xref:0013-vscode-release-boundary.adoc[0013　VSIXと言語サーバーの一括公開]
+* xref:0014-race-resistant-local-filesystem-boundary.adoc[0014　ファイルの検査と読み込みの競合]
+* xref:0016-source-backed-prose-projection.adoc[0016　文章構造と校正の分離]
+* xref:0017-github-release-textlint-package.adoc[0017　GitHub Releasesでのtextlintプラグインの配布]
+* xref:0019-workspace-scan-pruning.adoc[0019　初期走査と読み込みの分離]
+* xref:0021-common-development-contract.adoc[0021　3製品での開発手順の統一]
+* xref:0025-scan-budget-degrades.adoc[0025　走査上限と部分的な結果]
+* xref:0027-product-release-trains.adoc[0027　配布物ごとのリリース管理]
+* xref:0031-path-independent-pull-request-gate.adoc[0031　変更ファイルによらないPR検査]
+* xref:0033-make-task-boundary.adoc[0033　検査コマンドと内部処理の分離]
+* xref:0035-minimal-nix-flake-outputs.adoc[0035　Nixの出力の限定]
+* xref:0038-additive-workspace-scan-excludes.adoc[0038　ワークスペースの除外パターン]
+* xref:0039-ci-shell-responsibility-boundary.adoc[0039　CIごとのNix環境]
+* xref:0047-standard-workflow-audit.adoc[0047　ワークフローの静的検査]

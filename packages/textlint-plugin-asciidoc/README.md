@@ -1,55 +1,44 @@
-# AdocWeave textlint AsciiDoc plugin
+# @adocweave/textlint-plugin-asciidoc
 
-[![npm](https://img.shields.io/npm/v/%40adocweave%2Ftextlint-plugin-asciidoc?label=npm)](https://www.npmjs.com/package/@adocweave/textlint-plugin-asciidoc)
-[![License](https://img.shields.io/npm/l/%40adocweave%2Ftextlint-plugin-asciidoc)](#ライセンス)
+AsciiDocの文章をtextlintの規則で検査できます。解析に必要なWebAssemblyを同梱しているため、RustとAdocWeaveの実行ファイルは不要です。
 
-`@adocweave/textlint-plugin-asciidoc`は、AsciiDoc文書をtextlintで検査するためのProcessor Pluginです。WebAssemblyを同梱しているため、RustやAdocWeaveの実行ファイルは必要ありません。
+## TODOの書き残しを検出する例
 
-## インストール
+プラグインが原稿から文章を取り出し、textlintが規則に従って問題のある箇所を示します。ここでは `no-todo` を使います。
+
+既存のプロジェクトで使う場合は、先に `npm view @adocweave/textlint-plugin-asciidoc peerDependencies` で対応するtextlintの範囲を確認してください。
 
 ```console
-npm install --save-dev textlint @adocweave/textlint-plugin-asciidoc
+npm install --save-dev textlint@^15.8.0 @adocweave/textlint-plugin-asciidoc textlint-rule-no-todo
 ```
 
-## 設定
-
-`.textlintrc.json`へProcessorと使用する規則を指定します。
+プロジェクトの直下に `.textlintrc.json` を作ります。
 
 ```json
 {
   "plugins": ["@adocweave/asciidoc"],
-  "rules": {
-    "your-rule": true
-  }
+  "rules": { "no-todo": true }
 }
 ```
 
-次のコマンドでAsciiDoc文書を検査できます。
+次の内容を `manual.adoc` として保存し、`npx textlint manual.adoc` を実行します。
 
-```console
-npx textlint document.adoc
+```asciidoc
+= 観察記録
+
+TODO: 気温を追記する。
 ```
 
-## 対応範囲
+3行目が指摘されます。この行を「朝の気温は18度でした。」に書き換え、もう一度実行すると指摘が消えます。
 
-既定では`.adoc`、`.asciidoc`および`.asc`を扱います。別の拡張子を追加する場合は、先頭に`.`を付けて指定します。
+## 検査の範囲
 
-```json
-{
-  "plugins": {
-    "@adocweave/asciidoc": {
-      "extensions": [".guide"]
-    }
-  }
-}
-```
+- 既定の拡張子は `.adoc`、`.asciidoc`、`.asc` です。追加する場合は `plugins` の値を `{ "@adocweave/asciidoc": { "extensions": [".guide"] } }` に変更します。
+- 見出し、段落、リスト、引用、表、リンクの表示名、脚注、画像の代替文を検査します。コード、URL、数式、属性参照、`pass` の内容は除外します。
+- `include` は展開しません。読み込み先のファイルも検査対象に指定します。`--fix` を付けても原稿は書き換わりません。
 
-見出し、段落、リスト、引用、表、リンク、脚注、画像の代替文などを文章として規則へ渡します。コード、URL、数式、属性参照および`pass`は文章の検査対象から外します。
-
-`include`は展開せず、指定されたファイルだけを検査します。自動修正には対応していないため、`textlint --fix`を実行してもAsciiDoc文書を書き換えません。
-
-Node.jsとtextlintの対応バージョンは[package.json](https://github.com/KeishiS/adocweave/blob/main/packages/textlint-plugin-asciidoc/package.json)を参照してください。変更内容は[CHANGELOG](https://github.com/KeishiS/adocweave/blob/main/packages/textlint-plugin-asciidoc/CHANGELOG.md)に記載します。
+Node.jsとtextlintの条件は [package.json](https://github.com/KeishiS/adocweave/blob/main/packages/textlint-plugin-asciidoc/package.json)、バージョンごとの違いは[変更履歴](https://github.com/KeishiS/adocweave/blob/main/packages/textlint-plugin-asciidoc/CHANGELOG.md)を参照してください。
 
 ## ライセンス
 
-[MIT License](LICENSE-MIT)または[Apache License 2.0](LICENSE-APACHE)を選択できます。
+[MIT License](LICENSE-MIT)または[Apache License 2.0](LICENSE-APACHE)を選べます。

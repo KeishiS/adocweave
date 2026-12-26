@@ -11,19 +11,19 @@ AdocWeave adds diagnostics, navigation, completion, and formatting to AsciiDoc d
 
 ## Installation
 
-Install the `AsciiDoc` extension from Zed's Extensions view first. It provides the language definition and syntax highlighting required by AdocWeave.
-
-AdocWeave is not yet available from the official Zed extension registry. To use a repository checkout, choose **Install Dev Extension** and select the `editors/zed` directory.
+1. Install **AsciiDoc** in Zed for language recognition and syntax highlighting.
+2. Clone [AdocWeave](https://github.com/KeishiS/adocweave), choose **Install Dev Extension** and select `editors/zed` in the checkout.
+3. Open `fixtures/zed/manual.adoc` and trust the test directory after reviewing it. Check for a warning at `==Missing heading space`.
 
 ## Language Server
 
-The extension requires AdocWeave 0.51.0 or later. It uses the first available executable from:
+The extension runs `adocweave lsp` (AdocWeave 0.51.0 or later). It looks for the executable in this order.
 
 1. The absolute path in `lsp.adocweave.binary.path`.
 2. `adocweave` in the environment inherited by Zed.
 3. The latest stable AdocWeave release, downloaded automatically.
 
-The extension and executable versions do not need to match. When overriding the executable, set both its absolute path and the `lsp` argument. Zed can run an explicitly configured binary without the default arguments:
+To select a specific executable, include both its absolute path and the `lsp` argument in your settings.
 
 ```json
 {

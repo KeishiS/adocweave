@@ -1,73 +1,67 @@
-= AdocWeaveの文書
+= AdocWeaveの使い方
 
-このディレクトリには、利用方法、対応書式、アプリケーションへの組み込み、開発方法を記載します。
+初めて使う場合は、 xref:../README.adoc[最初の文書]で短い原稿をHTMLに変換してみてください。
 
-== 利用案内
+== 原稿の執筆と配布
 
-* xref:user-guide/release-installation.adoc[インストールと更新]
-* xref:user-guide/slides.adoc[スライドの作成とデザイン調整]
-* xref:user-guide/command-line.adoc[コマンドライン]
-* xref:user-guide/project-configuration.adoc[プロジェクト設定]
-* xref:user-guide/syntax-support.adoc[対応している書式]
-* xref:user-guide/compatibility.adoc[AsciiDocとの互換性]
+[cols="2,3",options="header"]
+|===
+|目的 |読むところ
 
-== バージョン方針
+|実行ファイルを用意する
+|xref:user-guide/release-installation.adoc[インストールと更新]、
+xref:user-guide/release-installation.adoc#editor-language-server[エディタの設定]
 
-ネイティブ実行ファイルとRust公開APIは、リポジトリ直下の``Cargo.toml``にある
-``workspace.package.version``を基準とします。npmパッケージとエディタ拡張は、各ディレクトリのmanifestと
-Changelogを基準とする独立したバージョンを持ちます。
-rootのワークスペースが必要とするRustのバージョンは link:../Cargo.toml[``Cargo.toml``]の``rust-version``、
-Node.jsのバージョンは``packages/slides-helper``と``packages/textlint-plugin-asciidoc``の``package.json``にある
-``engines.node``を基準とします。
-開発と検査に使うRustのバージョンは link:../rust-toolchain.toml[``rust-toolchain.toml``]で定め、
-``rust-version``と同じ値に保ちます。
-Zed拡張が対応する最小のRustのバージョンは、公式レジストリの構築環境に合わせて
-link:../editors/zed/Cargo.toml[拡張のmanifest]で別に指定します。
+|文書を整える
+|xref:user-guide/command-line.adoc[検査、整形、プレビューと変換]、
+xref:user-guide/project-configuration.adoc[プロジェクト設定]
 
-ネイティブ版の変更内容は https://github.com/KeishiS/adocweave/releases[GitHub Releases]、npmパッケージと
-エディタ拡張の変更内容は各配布物のChangelogを参照してください。
+|記法を調べる
+|xref:user-guide/syntax-support.adoc[書式の例]、 xref:user-guide/compatibility.adoc[他の処理系との違い]
 
-== ディレクトリの案内
+|スライドを作る
+|xref:user-guide/slides.adoc[発表用の原稿]、
+xref:user-guide/slides.adoc#slides-export[ノートを除いた配布用HTML]、
+xref:user-guide/slides.adoc#slides-pdf[PDF保存]
 
-user-guideディレクトリには、利用目的、操作、入力および結果を利用者の視点で記載します。
-実装内部の説明は、操作結果を理解するために必要な範囲に限定します。
-developer-guideディレクトリには、アプリへの組み込み、実装、配布および設計について、
-コンポーネントの責務と分担、不変条件および検証方法を記載します。基本的な操作手順は
-user-guideと重複させません。
-採用した設計とその背景は xref:developer-guide/adr/index.adoc[ADRの索引]、
-現在の主要な計画はロードマップ、作業単位はGitHub Issuesに記録します。
-完了した作業の経緯はGitHub Issues、Pull RequestおよびGit履歴から確認します。
+|日本語の文章を校正する
+|xref:user-guide/release-installation.adoc#textlint-plugin-installation[textlintとの連携]
+|===
 
-== このリポジトリで使用する用語
+== アプリへの組み込み
 
-この節は、AdocWeave固有の考え方を表す語の意味を定めます。一般名詞を日本語と原綴りのどちらで
-書くかは、 xref:developer-guide/terminology.adoc[用語の表記]を基準とします。``syntax-mode``の設定値を
-指すモード名は、設定値の原綴りを保って表記します。
+* ブラウザーとNode.jsでは xref:user-guide/release-installation.adoc#wasm-npm-installation[導入]から
+  xref:developer-guide/core-profile.adoc#wasm-api[WebAssemblyの入出力]へ進みます。
+* Rustでは xref:developer-guide/core-profile.adoc[解析結果の使い分け]と
+  xref:developer-guide/html-contract.adoc[出力したHTMLで保証する範囲]を確認します。
+* 文書アプリの開発では xref:developer-guide/extensions.adoc[独自の参照の解決]と
+  xref:developer-guide/server-execution.adoc[ファイルの取得や処理の取り消し]を確認します。
 
-[#syntax-mode-terminology]
+== 開発と保守
+
+xref:../CONTRIBUTING.adoc[開発環境と検査手順]を確認し、変更する箇所に応じて次の文書を参照します。
+
 [cols="1,3",options="header"]
 |===
-|表記 |この文書での意味
-
-|公開仕様(contract)
-|ライブラリや配布物を利用するプログラムとの取り決めです。
-
-|対応範囲(profile)
-|AdocWeaveが受け付け、期待どおりに処理するAsciiDocの範囲です。
-
-|意味情報（semantic modelと用途別の解析結果）
-|解析して得た、見出し・リンク・表・属性などの構造化された情報です。
-
-|利用側アプリ(host)
-|AdocWeaveを呼び出すCLI、エディタ、Webアプリなどです。
-
-|テスト用入力(fixture)
-|期待する結果と組で保存する入力例です。
-
-|``permissive``モード
-|``syntax-mode = "permissive"``を指します。未対応構文を元の内容のまま保持し、解析を続けます。
-
-|``strict``モード
-|``syntax-mode = "strict"``を指します。未対応構文を含む文書の解析をエラーにします。
-
+|変更する対象 |参照先
+|解析と出力
+|xref:developer-guide/architecture.adoc[処理の流れ]、 xref:developer-guide/grammar.adoc[文法とエラーからの回復]
+|エディタ
+|xref:developer-guide/language-server.adoc[Language Server]、
+xref:developer-guide/vscode-development.adoc[VS Code]、
+xref:developer-guide/zed-development.adoc[Zed]
+|配布物
+|xref:developer-guide/release-distribution.adoc[公開の条件と手順]
+|設計と文書
+|xref:developer-guide/adr/index.adoc[設計判断の記録]、 xref:developer-guide/terminology.adoc[用語と表記]
 |===
+
+計画は https://github.com/KeishiS/adocweave/issues?q=is%3Aissue+label%3Aroadmap[GitHubのロードマップ]、
+公開済みの変更は https://github.com/KeishiS/adocweave/releases[リリース情報]で確認できます。
+
+[#syntax-mode-terminology]
+== 対応していない書式がある場合
+
+``strict`` モードでは未対応の構文をエラーとして報告します。
+``permissive`` モードでは原文を残して解析を続けます。
+切り替え方は xref:user-guide/compatibility.adoc[互換性と未対応の構文]を参照してください。
