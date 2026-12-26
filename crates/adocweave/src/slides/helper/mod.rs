@@ -10,7 +10,7 @@ use adocweave_core::text::TextRange;
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub use prepare::{Prepared, Selection, prepare};
+pub use prepare::{Prepared, prepare};
 #[cfg(test)]
 #[allow(unused_imports)]
 // The path-based host integration suite exercises this async entrypoint.

@@ -13,6 +13,7 @@ use adocweave_project::{
     ProjectResourceLimits, ProjectTargetResult,
 };
 
+use super::helper::Scope;
 use super::{Audience, Deck, problem, unsupported_fragment_name};
 use crate::cli_error::CliError;
 
@@ -436,20 +437,20 @@ pub(crate) fn build(
             "unsupported reveal.js configuration attribute: {name}"
         )));
     }
-    let visible = |range| {
-        deck.contains_body_range(range)
-            || (audience == Audience::Presenter && deck.contains_note_range(range))
+    let visible_scope = |range| {
+        deck.scope(range)
+            .filter(|scope| *scope == Scope::Body || audience == Audience::Presenter)
     };
     let targets = analysis.document().reference_targets();
     for reference in analysis
         .references()
         .iter()
-        .filter(|reference| deck.contains_body_range(reference.range))
+        .filter(|reference| deck.scope(reference.range) == Some(Scope::Body))
     {
         if let ReferenceDestination::Local { anchor, .. } = &reference.authored_destination
-            && targets
-                .iter()
-                .any(|target| target.id == *anchor && deck.contains_note_range(target.target_range))
+            && targets.iter().any(|target| {
+                target.id == *anchor && deck.scope(target.target_range) == Some(Scope::Notes)
+            })
         {
             problem(
                 &mut diagnostics,
@@ -461,7 +462,7 @@ pub(crate) fn build(
     }
     semantic::walk(analysis.document(), |node| {
         if let SemanticNode::Inline(Inline::Text(text)) = node
-            && visible(text.range)
+            && visible_scope(text.range).is_some()
         {
             let raw = &analysis.source()
                 [text.range.start().to_u32() as usize..text.range.end().to_u32() as usize];
@@ -489,44 +490,7 @@ pub(crate) fn build(
             }
         }
     });
-    let mut body_selection = super::helper::Selection::default();
-    let mut note_selection = super::helper::Selection::default();
-    for formula in adocweave_core::output::projection::formulas(analysis) {
-        if deck.contains_body_range(formula.source_range) {
-            body_selection.equations.push(formula.source_range);
-        } else if audience == Audience::Presenter && deck.contains_note_range(formula.source_range)
-        {
-            note_selection.equations.push(formula.source_range);
-        }
-    }
-    for node in analysis
-        .macros()
-        .iter()
-        .filter(|node| node.kind == semantic::StandardMacroKind::Footnote && visible(node.range))
-    {
-        if deck.contains_body_range(node.range) {
-            body_selection.footnotes.push(node.range);
-        } else {
-            note_selection.footnotes.push(node.range);
-        }
-    }
-    for citation in analysis
-        .citations()
-        .iter()
-        .filter(|citation| visible(citation.range))
-    {
-        if deck.contains_body_range(citation.range) {
-            body_selection.citations.push(citation.range);
-        } else {
-            note_selection.citations.push(citation.range);
-        }
-    }
-    let selected = match super::helper::selected_content(
-        analysis,
-        &body_selection,
-        &note_selection,
-        audience == Audience::Presenter,
-    ) {
+    let selected = match super::helper::selected_content(analysis, visible_scope) {
         Ok(selected) => selected,
         Err(error) => {
             host_error(error, &mut diagnostics, &observations)?;
@@ -539,10 +503,21 @@ pub(crate) fn build(
     };
     let external_csl =
         data.bibliography.is_some() || data.csl_style.is_some() || data.csl_locale.is_some();
-    if external_csl {
-        for entry in analysis.macros().iter().filter(|node| {
-            node.kind == semantic::StandardMacroKind::BibliographyAnchor && visible(node.range)
-        }) {
+    let mut body_entries = BTreeSet::new();
+    let mut note_entries = BTreeSet::new();
+    for entry in analysis
+        .macros()
+        .iter()
+        .filter(|node| node.kind == semantic::StandardMacroKind::BibliographyAnchor)
+    {
+        match deck.scope(entry.range) {
+            Some(Scope::Body) => body_entries.insert(entry.target.as_str()),
+            Some(Scope::Notes) if !external_csl || audience == Audience::Presenter => {
+                note_entries.insert(entry.target.as_str())
+            }
+            _ => continue,
+        };
+        if external_csl {
             problem(
                 &mut diagnostics,
                 "slides-bibliography-mode-conflict",
@@ -551,43 +526,33 @@ pub(crate) fn build(
             );
         }
     }
-    for (scope, content) in [
-        (super::helper::Scope::Body, &selected.body),
-        (super::helper::Scope::Notes, &selected.notes),
-    ] {
-        for citation in &content.citations {
-            let manual = |key: &str| {
-                analysis.macros().iter().any(|node| {
-                    node.kind == semantic::StandardMacroKind::BibliographyAnchor
-                        && node.target == key
-                        && (deck.contains_body_range(node.range)
-                            || (scope == super::helper::Scope::Notes
-                                && deck.contains_note_range(node.range)))
-                })
-            };
-            if !external_csl
-                && citation.keys.iter().any(|key| {
-                    !manual(&key.value)
-                        && analysis.macros().iter().any(|node| {
-                            node.kind == semantic::StandardMacroKind::BibliographyAnchor
-                                && node.target == key.value
-                                && deck.contains_note_range(node.range)
-                        })
-                })
-            {
-                problem(
-                    &mut diagnostics,
-                    "slides-note-only-reference",
-                    "slide body cannot reference a bibliography entry defined only in presenter notes",
-                    citation.range,
-                );
-            } else if !external_csl && citation.keys.iter().any(|key| !manual(&key.value)) {
-                problem(
-                    &mut diagnostics,
-                    "slides-citation-data-required",
-                    "unresolved citation key: supply --bibliography to use CSL citations",
-                    citation.range,
-                );
+    if !external_csl {
+        for (scope, content) in selected.iter() {
+            for citation in &content.citations {
+                let mut missing =
+                    citation
+                        .keys
+                        .iter()
+                        .map(|key| key.value.as_str())
+                        .filter(|key| {
+                            !(body_entries.contains(key)
+                                || scope == Scope::Notes && note_entries.contains(key))
+                        });
+                if missing.clone().any(|key| note_entries.contains(key)) {
+                    problem(
+                        &mut diagnostics,
+                        "slides-note-only-reference",
+                        "slide body cannot reference a bibliography entry defined only in presenter notes",
+                        citation.range,
+                    );
+                } else if missing.next().is_some() {
+                    problem(
+                        &mut diagnostics,
+                        "slides-citation-data-required",
+                        "unresolved citation key: supply --bibliography to use CSL citations",
+                        citation.range,
+                    );
+                }
             }
         }
     }
@@ -757,11 +722,10 @@ pub(crate) fn build(
         });
     }
     let mut requested = Vec::new();
-    for reference in analysis
-        .resources()
-        .iter()
-        .filter(|reference| visible(reference.owner_range()))
-    {
+    for reference in analysis.resources() {
+        let Some(scope) = visible_scope(reference.owner_range()) else {
+            continue;
+        };
         let authored = reference.target();
         if reference.purpose() != ResourcePurpose::Image
             || reference.target_expansion_error().is_some()
@@ -780,7 +744,7 @@ pub(crate) fn build(
         let base = source_base(preprocessed, target, reference.range(), primary_base);
         let path = adocweave_project::absolute_path(&base, Path::new(authored))
             .map_err(CliError::Project)?;
-        requested.push((reference, path));
+        requested.push((reference, path, scope));
     }
     if diagnostics
         .iter()
@@ -794,7 +758,7 @@ pub(crate) fn build(
     }
     let paths = requested
         .iter()
-        .map(|(_, path)| path.clone())
+        .map(|(_, path, _)| path.clone())
         .collect::<Vec<_>>();
     let configured_roots = target.config.config.resource_roots();
     let default_roots = vec![primary_base.to_owned()];
@@ -818,7 +782,7 @@ pub(crate) fn build(
     let mut assets = BTreeMap::new();
     let mut body = Vec::new();
     let mut notes = Vec::new();
-    for (reference, path) in requested {
+    for (reference, path, scope) in requested {
         let mut resource = acquired[&path].clone();
         let kind = if path
             .extension()
@@ -862,7 +826,7 @@ pub(crate) fn build(
             MediaType::parse(mime).expect("fixed image MIME"),
             Some(resource.bytes.len() as u64),
         );
-        if deck.contains_body_range(reference.owner_range()) {
+        if scope == Scope::Body {
             body.push(resolved);
         } else {
             notes.push(resolved);

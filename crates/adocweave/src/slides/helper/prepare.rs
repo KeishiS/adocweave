@@ -9,18 +9,10 @@ use adocweave_core::{
     Analysis,
     output::projection::FormulaKind,
     semantic::{Block, Inline, MathLanguage, SemanticNode, walk},
-    text::TextRange,
 };
 use adocweave_project::MathExtension;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, Default)]
-pub struct Selection {
-    pub equations: Vec<TextRange>,
-    pub citations: Vec<TextRange>,
-    /// Actually visible footnote occurrence macros, including definitions.
-    pub footnotes: Vec<TextRange>,
-}
 #[derive(Clone, Debug)]
 pub struct Prepared {
     pub(super) request: Request,
@@ -78,16 +70,10 @@ pub fn prepare(
         }
         _ => {}
     });
-    for (scope, content) in [
-        (Scope::Body, &selected.body),
-        (Scope::Notes, &selected.notes),
-    ] {
-        let target = match scope {
-            Scope::Body => &mut inputs.body,
-            Scope::Notes => &mut inputs.notes,
-        };
+    for (scope, content) in [(Scope::Body, selected.body), (Scope::Notes, selected.notes)] {
+        let target = inputs.get_mut(scope);
         stem_ranges.extend(&content.stem_ranges);
-        for formula in &content.equations {
+        for formula in content.equations {
             if formula.language != MathLanguage::Latex {
                 let mut message = format!(
                     "slides support LaTeX equations; `{}` is unsupported",
@@ -116,7 +102,7 @@ pub fn prepare(
             sources.insert((scope, key.clone()), formula.source_range);
             target.equations.push(Equation {
                 key,
-                tex: formula.source.clone(),
+                tex: formula.source,
                 display: formula.kind == FormulaKind::Block,
                 footnote: content.footnote_equations.contains(&formula.source_range),
             });

@@ -181,29 +181,29 @@ fn content_by_root(document: &Document) -> BTreeMap<BlockId, Vec<SemanticNode<'_
 }
 
 impl<'document> Deck<'document> {
-    pub(crate) fn contains_body_range(&self, range: TextRange) -> bool {
-        !self.contains_note_range(range)
-            && self
-                .groups
-                .iter()
-                .flat_map(|group| &group.slides)
-                .any(|slide| {
-                    slide
-                        .heading
-                        .filter(|_| !slide.hide_title)
-                        .into_iter()
-                        .chain(slide.body.iter().copied())
-                        .any(|id| self.block_owns_range(id, range))
-                })
-    }
-
-    pub(crate) fn contains_note_range(&self, range: TextRange) -> bool {
-        self.groups
-            .iter()
-            .flat_map(|group| &group.slides)
+    /// A note may be nested inside a body block. Resolve it before considering
+    /// the enclosing block, even when the selected audience cannot see notes.
+    fn scope(&self, range: TextRange) -> Option<helper::Scope> {
+        let mut slides = self.groups.iter().flat_map(|group| &group.slides);
+        if slides
+            .clone()
             .flat_map(|slide| &slide.notes)
             .any(|id| self.block_owns_range(*id, range))
+        {
+            return Some(helper::Scope::Notes);
+        }
+        slides
+            .any(|slide| {
+                slide
+                    .heading
+                    .filter(|_| !slide.hide_title)
+                    .into_iter()
+                    .chain(slide.body.iter().copied())
+                    .any(|id| self.block_owns_range(id, range))
+            })
+            .then_some(helper::Scope::Body)
     }
+
     fn block_owns_range(&self, id: BlockId, range: TextRange) -> bool {
         let block = self.document.block(id).expect("selected block exists");
         contains(block.range(), range)

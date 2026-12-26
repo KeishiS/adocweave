@@ -142,7 +142,7 @@ fn comment_titles_do_not_create_slide_inputs_or_change_body_counters() {
 #[test]
 fn single_file_writes_public_html_to_stdout_without_a_helper_or_side_files() {
     let root = tempfile::tempdir().unwrap();
-    let source = "= Talk\n\n== Slide\n\nPUBLIC BODY\n\n[.notes]\n--\nPRIVATE NOTES\n--\n";
+    let source = "= Talk\n\n== Slide\n\nPUBLIC BODY\n\n[.notes]\n--\nPRIVATE NOTES latexmath:[secret] cite:[private].\n\nimage::hidden.svg[private]\n--\n";
     write(root.path(), "talk.adoc", source);
     let output = convert(
         root.path(),
@@ -163,6 +163,7 @@ fn single_file_writes_public_html_to_stdout_without_a_helper_or_side_files() {
     assert!(html.to_ascii_lowercase().starts_with("<!doctype html>"));
     assert!(html.contains("PUBLIC BODY"));
     assert!(!html.contains("PRIVATE NOTES"));
+    assert!(!html.contains("hidden.svg"));
     assert!(!html.contains("src=\"assets/"));
     assert!(!html.contains("href=\"assets/"));
     assert_eq!(
