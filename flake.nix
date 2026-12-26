@@ -63,6 +63,7 @@
           pkgs.cargo-make
           pkgs.cargo-deny
           pkgs.xvfb-run
+          pkgs.poppler-utils
           pkgs.wasm-bindgen-cli
           pkgs.nodejs_24
           pkgs.git
