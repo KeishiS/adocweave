@@ -108,6 +108,11 @@ LSPアダプターは xref:language-server.adoc[Language Server設計]の通知�
 必ず通過させます。拡張はraw HTML、イベント属性、``javascript:``または許可されていない
 `data:` URIを許可する経路を提供してはいけません。
 
+ホストで検査した画像を埋め込む場合は、解決済みの画像URLを ``RenderInputs::with_embedded_images`` に渡します。
+この画像だけに適用する例外なので、``allow_data_uris`` を有効にする必要はありません。
+原稿や外部から受け取った未検査のデータURLをそのまま渡してはいけません。
+詳しくは xref:html-contract.adoc#embedded-images[検査済み画像の埋め込み]を参照してください。
+
 URL検査では文書入力と解決結果のcontextを混同しません。たとえばhostは文書入力の
 ``/notes/id``を拒否したまま、利用側アプリが生成した同じroot-relative URLだけを許可できます。外部リンク属性、
 source言語、数式言語、未解決参照表示およびresource capabilityは``RenderPolicy``へ設定し、HTML文字列の

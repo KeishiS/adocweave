@@ -142,7 +142,7 @@ fn comment_titles_do_not_create_slide_inputs_or_change_body_counters() {
 #[test]
 fn single_file_writes_public_html_to_stdout_without_a_helper_or_side_files() {
     let root = tempfile::tempdir().unwrap();
-    let source = "= Talk\n\n== Slide\n\nPUBLIC BODY\n\n[.notes]\n--\nPRIVATE NOTES\n--\n";
+    let source = "= Talk\n\n== Slide\n\nPUBLIC BODY\n\n[.notes]\n--\nPRIVATE NOTES latexmath:[secret] cite:[private].\n\nimage::hidden.svg[private]\n--\n";
     write(root.path(), "talk.adoc", source);
     let output = convert(
         root.path(),
@@ -163,6 +163,7 @@ fn single_file_writes_public_html_to_stdout_without_a_helper_or_side_files() {
     assert!(html.to_ascii_lowercase().starts_with("<!doctype html>"));
     assert!(html.contains("PUBLIC BODY"));
     assert!(!html.contains("PRIVATE NOTES"));
+    assert!(!html.contains("hidden.svg"));
     assert!(!html.contains("src=\"assets/"));
     assert!(!html.contains("href=\"assets/"));
     assert_eq!(
@@ -2795,4 +2796,63 @@ fn convert_stdin_wait_remains_interruptible_before_helper_startup() {
     };
     assert_eq!(status.signal(), Some(libc::SIGINT));
     assert!(!root.path().join("dist").exists());
+}
+
+#[test]
+fn single_file_uses_checked_images_in_every_position_and_rejects_unsafe_sources() {
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "talk.adoc",
+        "= Title\n\n== One\n\nimage::same.svg[First]\n\n== Two\n\nAn image:same.svg[Inline].\n",
+    );
+    write(root.path(), "same.svg", SVG);
+    let args = [
+        "--no-config",
+        "talk.adoc",
+        "--to",
+        "revealjs",
+        "--single-file",
+    ];
+    let output = convert(root.path(), &args);
+    success(&output);
+    let html = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(html.matches("src=\"data:image/svg+xml;base64,").count(), 2);
+    assert!(!html.contains("same.svg"));
+    write(
+        root.path(),
+        "same.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><script>bad()</script></svg>"#,
+    );
+    let rejected = convert(root.path(), &args);
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("slides-unsafe-svg"));
+}
+
+#[test]
+fn repeated_images_cannot_exceed_the_single_file_budget() {
+    let root = tempfile::tempdir().unwrap();
+    let mut png = vec![0; 1024 * 1024];
+    png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    fs::write(root.path().join("same.png"), png).unwrap();
+    let images = "image::same.png[Repeated]\n\n".repeat(40);
+    write(
+        root.path(),
+        "talk.adoc",
+        &format!("= Title\n\n== Slide\n\n{images}"),
+    );
+    let output = convert(
+        root.path(),
+        &[
+            "--no-config",
+            "talk.adoc",
+            "--to",
+            "revealjs",
+            "--single-file",
+        ],
+    );
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("output bytes limit exceeded"));
 }

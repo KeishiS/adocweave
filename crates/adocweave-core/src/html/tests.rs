@@ -2950,3 +2950,45 @@ fn slide_bibliography_anchors_are_separate_while_regular_html_keeps_keys() {
         assert!(output.diagnostics.is_empty());
     }
 }
+
+#[test]
+fn embedded_images_cannot_change_authored_links_or_bypass_resource_checks() {
+    let url = "https://example.org/example.png";
+    let source = format!("image::{url}[Alt]\n\nlink:{url}[Original]");
+    let parsed = parse(&source).unwrap();
+    let render_image = |target: &str| {
+        let inputs = echo_resource_inputs(&parsed.ast)
+            .with_embedded_images([(url.to_owned(), target.to_owned())].into());
+        render_with_inputs(&parsed.ast, &RenderPolicy::default(), &inputs)
+    };
+    let output = render_image("data:image/png;base64,QUJD");
+    assert!(output.html.contains("src=\"data:image/png;base64,QUJD\""));
+    assert!(
+        output
+            .html
+            .contains("href=\"https://example.org/example.png\"")
+    );
+    for invalid in [
+        "data:image/gif;base64,QUJD",
+        "data:text/html;base64,QUJD",
+        "data:image/png;base64,\"<>=",
+        "javascript:alert(1)",
+    ] {
+        let rejected = render_image(invalid);
+        assert!(!rejected.html.contains("<img"));
+        assert!(!rejected.diagnostics.is_empty());
+    }
+    let denied = parse("image::relative.png[Alt]").unwrap();
+    let inputs = echo_resource_inputs(&denied.ast).with_embedded_images(
+        [(
+            "relative.png".to_owned(),
+            "data:image/png;base64,QUJD".to_owned(),
+        )]
+        .into(),
+    );
+    assert!(
+        !render_with_inputs(&denied.ast, &RenderPolicy::default(), &inputs)
+            .html
+            .contains("<img")
+    );
+}

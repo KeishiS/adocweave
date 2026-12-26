@@ -47,6 +47,7 @@ separate changelogs for the
 - `adocweave_project::MathExtension`, `ProjectConfig::math_extensions()`, and `ProjectConfigErrorCode::InvalidMathExtension` expose the finite slide-math extension setting and its diagnostics. Update exhaustive error-code matches accordingly.
 - `MathLanguage` adds `AsciiMath`. `InlineFormula` adds `uses_stem_attribute`, and math block `range` includes preceding metadata while `content_range` identifies the formula text. Update exhaustive matches and struct literals accordingly.
 - Validated SVG and finite citation content can be passed through output inputs. Validation rejects unsupported XML, external references, missing or duplicated helper results, and processing-limit violations before rendering.
+- `RenderInputs::with_embedded_images` maps resolved image URLs to host-verified base64 image data URLs. The original URL still needs to pass the active URL policy. Authored links and references keep their existing restrictions.
 - `render_regions`, `render_slide_regions`, `HtmlRegions`, `HtmlRegionSelection`, `HtmlRegionError`, `HtmlSlideScope`, `HtmlSlideSelections`, and `HtmlSlideRegions` expose selected body-region rendering. Slide regions group rendered content and footnotes by source slide, preserving the existing escaping and URL policy while separating body and presenter-note references.
 - `RenderInputDomain` adds `Math` and `RichCitation`; update exhaustive matches.
 - `adocweave_project::ProjectObservationKind` adds `BinaryContentsNoSymlinks` for bounded local resource reads; update exhaustive matches.

@@ -1,75 +1,118 @@
 //! Audience-selected source content and footnotes confined to their own scope.
 
-use super::{HostError, HostResult, Selection, protocol::Scopes};
+use super::{HostError, HostResult, Scope, protocol::Scopes};
 use adocweave_core::{
     Analysis,
-    output::projection::{FormulaKind, FormulaProjection, formulas},
-    semantic::{Citation, CitationKey, Inline, SemanticNode, StandardMacroKind, walk_inlines},
+    semantic::{
+        Block, Citation, CitationKey, Inline, InlineFormula, MathLanguage, SemanticNode,
+        StandardMacroKind, walk, walk_inlines,
+    },
     text::TextRange,
 };
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, Default)]
-pub struct SelectedContent {
-    pub equations: Vec<FormulaProjection>,
+#[derive(Debug)]
+pub struct SelectedContent<'a> {
+    pub equations: Vec<SelectedEquation<'a>>,
     pub citations: Vec<Citation>,
-    pub stem_ranges: BTreeSet<TextRange>,
-    pub footnote_equations: BTreeSet<TextRange>,
 }
 
-/// Adds a referenced footnote at its first occurrence in each fixed scope.
-/// Public callers exclude notes before looking up definitions or dependencies.
-pub fn selected_content(
-    analysis: &Analysis,
-    body: &Selection,
-    notes: &Selection,
-    include_notes: bool,
-) -> HostResult<Scopes<SelectedContent>> {
-    let empty = Selection::default();
-    let notes = if include_notes { notes } else { &empty };
-    let projections = formulas(analysis);
-    let citations = analysis.citations();
-    let mut ownership = BTreeSet::new();
-    for selection in [body, notes] {
-        let mut unique = BTreeSet::new();
-        for range in selection
-            .equations
-            .iter()
-            .chain(&selection.citations)
-            .chain(&selection.footnotes)
-        {
-            if !unique.insert(*range) || !ownership.insert(*range) {
-                return Err(HostError::protocol("source selected more than once").at(Some(*range)));
-            }
+#[derive(Debug)]
+pub struct SelectedEquation<'a> {
+    pub source_range: TextRange,
+    pub language: MathLanguage,
+    pub source: &'a str,
+    pub display: bool,
+    pub uses_stem_attribute: bool,
+    pub footnote: Option<TextRange>,
+}
+
+impl<'a> SelectedEquation<'a> {
+    fn inline(formula: &'a InlineFormula, footnote: Option<TextRange>) -> Self {
+        Self {
+            source_range: formula.range,
+            language: formula.language,
+            source: &formula.value,
+            display: false,
+            uses_stem_attribute: formula.uses_stem_attribute,
+            footnote,
         }
     }
-    let collect = |selection: &Selection| -> HostResult<SelectedContent> {
-        let mut equations = Vec::new();
-        let mut cited = Vec::new();
-        let mut stem_ranges = BTreeSet::new();
-        let mut footnote_equations = BTreeSet::new();
-        for range in &selection.equations {
-            let formula = projections
-                .iter()
-                .find(|p| p.source_range == *range)
-                .ok_or_else(|| {
-                    HostError::protocol("unknown equation source range").at(Some(*range))
-                })?;
-            equations.push(((*range, *range), formula.clone()));
+}
+
+/// Keep placement separate from source location: a shared footnote is
+/// displayed at its first occurrence, but diagnostics point to its definition.
+#[derive(Default)]
+struct Selection<'a> {
+    equations: Vec<SelectedEquation<'a>>,
+    citations: Vec<(TextRange, Citation)>,
+    footnotes: BTreeSet<TextRange>,
+}
+
+/// Every item belongs to a single visible scope, or is omitted entirely.
+pub fn selected_content(
+    analysis: &Analysis,
+    scope: impl Fn(TextRange) -> Option<Scope>,
+) -> HostResult<Scopes<SelectedContent<'_>>> {
+    let mut selected = Scopes {
+        body: Selection::default(),
+        notes: Selection::default(),
+    };
+    walk(analysis.document(), |node| {
+        let equation = match node {
+            SemanticNode::Inline(Inline::Formula(formula)) => {
+                SelectedEquation::inline(formula, None)
+            }
+            SemanticNode::Block(Block::Math(block)) => SelectedEquation {
+                source_range: block.range,
+                language: block.language,
+                source: &block.value,
+                display: true,
+                uses_stem_attribute: block
+                    .metadata
+                    .attributes
+                    .iter()
+                    .filter(|attribute| attribute.name.is_none())
+                    .map(|attribute| attribute.value.as_str())
+                    .eq(["stem"]),
+                footnote: None,
+            },
+            _ => return,
+        };
+        if let Some(owner) = scope(equation.source_range) {
+            selected.get_mut(owner).equations.push(equation);
         }
-        for range in &selection.citations {
-            let citation = citations
-                .iter()
-                .find(|p| p.range == *range)
-                .ok_or_else(|| {
-                    HostError::protocol("unknown citation source range").at(Some(*range))
-                })?;
-            cited.push(((*range, *range), citation.clone()));
+    });
+    for citation in analysis.citations() {
+        if let Some(owner) = scope(citation.range) {
+            selected
+                .get_mut(owner)
+                .citations
+                .push((citation.range, citation.clone()));
         }
-        let mut occurrences = selection.footnotes.clone();
-        occurrences.sort_unstable();
+    }
+    for node in analysis.macros() {
+        if node.kind == StandardMacroKind::Footnote
+            && let Some(owner) = scope(node.range)
+        {
+            selected.get_mut(owner).footnotes.insert(node.range);
+        }
+    }
+    Ok(Scopes {
+        body: selected.body.with_footnotes(analysis)?,
+        notes: selected.notes.with_footnotes(analysis)?,
+    })
+}
+
+impl<'a> Selection<'a> {
+    fn with_footnotes(self, analysis: &'a Analysis) -> HostResult<SelectedContent<'a>> {
+        let Self {
+            mut equations,
+            mut citations,
+            footnotes,
+        } = self;
         let mut definitions = BTreeSet::new();
-        for range in occurrences {
+        for &range in &footnotes {
             let (footnote, _) = analysis
                 .document()
                 .catalogs()
@@ -77,7 +120,7 @@ pub fn selected_content(
                 .ok_or_else(|| {
                     HostError::protocol("unknown footnote reference range").at(Some(range))
                 })?;
-            if !selection.footnotes.contains(&footnote.definition_range) {
+            if !footnotes.contains(&footnote.definition_range) {
                 return Err(HostError::new(
                     "slides-footnote-outside-scope",
                     "footnote definition is outside the allowed slide scope",
@@ -102,26 +145,13 @@ pub fn selected_content(
                     unsupported_anchor.get_or_insert(node.range);
                 }
                 SemanticNode::Inline(Inline::Formula(formula)) => {
-                    footnote_equations.insert(formula.range);
-                    if formula.uses_stem_attribute {
-                        stem_ranges.insert(formula.range);
-                    }
-                    equations.push((
-                        (range, formula.range),
-                        FormulaProjection {
-                            kind: FormulaKind::Inline,
-                            language: formula.language,
-                            source_range: formula.range,
-                            content_range: formula.content_range,
-                            source: formula.value.clone(),
-                        },
-                    ));
+                    equations.push(SelectedEquation::inline(formula, Some(range)));
                 }
                 SemanticNode::Inline(Inline::Macro(node))
                     if node.kind == StandardMacroKind::Citation =>
                 {
-                    cited.push((
-                        (range, node.range),
+                    citations.push((
+                        range,
                         Citation {
                             range: node.range,
                             order: 0,
@@ -153,11 +183,16 @@ pub fn selected_content(
                 .at(Some(range)));
             }
         }
-        equations.sort_unstable_by_key(|(order, _)| *order);
-        cited.sort_unstable_by_key(|(order, _)| *order);
+        equations.sort_unstable_by_key(|formula| {
+            (
+                formula.footnote.unwrap_or(formula.source_range),
+                formula.source_range,
+            )
+        });
+        citations.sort_unstable_by_key(|(order, citation)| (*order, citation.range));
         Ok(SelectedContent {
-            equations: equations.into_iter().map(|(_, value)| value).collect(),
-            citations: cited
+            equations,
+            citations: citations
                 .into_iter()
                 .enumerate()
                 .map(|(order, (_, mut value))| {
@@ -165,12 +200,6 @@ pub fn selected_content(
                     value
                 })
                 .collect(),
-            stem_ranges,
-            footnote_equations,
         })
-    };
-    Ok(Scopes {
-        body: collect(body)?,
-        notes: collect(notes)?,
-    })
+    }
 }

@@ -26,6 +26,7 @@ ADRは、複数の機能に影響する長期的な設計判断と、その理�
 * xref:0049-research-slides-boundary.adoc[ADR 0049: 研究スライドの構成と数式・引用処理の分担]
 * xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[ADR 0051: 開発環境をrust-toolchain.tomlとdevShellだけのflakeで提供する]
 * xref:0053-consumer-integration.adoc[ADR 0053: 利用環境での検査と公開条件の分担]
+* xref:0054-slide-images.adoc[ADR 0054: スライドの配布形式と画像の埋め込み]
 
 == 一部有効
 

@@ -64,7 +64,7 @@ use adocweave_core::{
     text::{TextRange, TextSize},
 };
 use helper::{
-    HostResult, Prepared, Selection,
+    HostResult, Prepared,
     protocol::{self, Scope},
 };
 use std::collections::BTreeSet;
@@ -74,14 +74,10 @@ fn range(start: usize, end: usize) -> TextRange {
 }
 fn prepare(
     analysis: &adocweave_core::Analysis,
-    body: &Selection,
-    notes: &Selection,
-    include_notes: bool,
-    macros: Option<Vec<protocol::Macro>>,
     csl: Option<protocol::Csl>,
 ) -> HostResult<Prepared> {
-    let selected = helper::selected_content(analysis, body, notes, include_notes)?;
-    helper::prepare(analysis, selected, &[], macros, csl)
+    let selected = helper::selected_content(analysis, |_| Some(Scope::Body))?;
+    helper::prepare(analysis, selected, &[], None, csl)
 }
 fn fixture() -> Prepared {
     let request: protocol::Request =
@@ -226,18 +222,7 @@ fn bibliography_ids_and_math_targets_are_request_relative() {
 #[test]
 fn public_preparation_drops_notes_and_note_only_library_items() {
     let analysis=Engine::new(AnalysisOptions::default()).analyze("= Deck\n:eqnums:\n\nBody latexmath:[x] cite:[public].\n\nNotes latexmath:[y] cite:[private].\n").unwrap();
-    let equations = formulas(&analysis);
-    let citations = analysis.citations();
-    let body = Selection {
-        equations: vec![equations[0].source_range],
-        citations: vec![citations[0].range],
-        footnotes: Vec::new(),
-    };
-    let notes = Selection {
-        equations: vec![equations[1].source_range],
-        citations: vec![citations[1].range],
-        footnotes: Vec::new(),
-    };
+    let notes_start = analysis.source().find("Notes").unwrap();
     let csl = protocol::Csl {
         items: vec![
             serde_json::json!({"id":"public"}),
@@ -246,7 +231,11 @@ fn public_preparation_drops_notes_and_note_only_library_items() {
         style: "style".into(),
         locale: "locale".into(),
     };
-    let prepared = prepare(&analysis, &body, &notes, false, None, Some(csl)).unwrap();
+    let selected = helper::selected_content(&analysis, |range| {
+        ((range.start().to_u32() as usize) < notes_start).then_some(Scope::Body)
+    })
+    .unwrap();
+    let prepared = helper::prepare(&analysis, selected, &[], None, Some(csl)).unwrap();
     assert!(prepared.request().scopes.notes.equations.is_empty());
     assert!(prepared.request().scopes.notes.citations.is_empty());
     assert!(matches!(prepared.request().eqnums, protocol::Eqnums::Ams));
@@ -267,12 +256,7 @@ fn preparation_sends_configured_extensions_in_fixed_order_without_deduplicating(
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze("= Deck\n\nlatexmath:[x]\n")
         .unwrap();
-    let body = Selection {
-        equations: vec![formulas(&analysis)[0].source_range],
-        ..Selection::default()
-    };
-    let select =
-        || helper::selected_content(&analysis, &body, &Selection::default(), false).unwrap();
+    let select = || helper::selected_content(&analysis, |_| Some(Scope::Body)).unwrap();
     let prepared =
         helper::prepare(&analysis, select(), &[Mathtools, Color, Cancel], None, None).unwrap();
     assert_eq!(prepared.request().extensions, [Color, Cancel, Mathtools]);
@@ -287,20 +271,7 @@ fn unsupported_notation_is_diagnosed_at_the_source_and_explicit_latex_still_runs
         )
         .unwrap();
     let equations = formulas(&analysis);
-    let selection = Selection {
-        equations: equations.iter().rev().map(|e| e.source_range).collect(),
-        citations: Vec::new(),
-        footnotes: Vec::new(),
-    };
-    let prepared = prepare(
-        &analysis,
-        &selection,
-        &Selection::default(),
-        true,
-        None,
-        None,
-    )
-    .unwrap();
+    let prepared = prepare(&analysis, None).unwrap();
     assert_eq!(prepared.diagnostics.len(), 2);
     assert!(prepared.diagnostics[0].message.contains("stem=strange"));
     assert!(!prepared.diagnostics[1].message.contains("stem="));
@@ -323,15 +294,7 @@ fn numbering_defaults_and_invalid_values_are_explicit() {
         let analysis = Engine::new(AnalysisOptions::default())
             .analyze(&format!("= Deck\n{attribute}\nlatexmath:[x]\n"))
             .unwrap();
-        let prepared = prepare(
-            &analysis,
-            &Selection::default(),
-            &Selection::default(),
-            false,
-            None,
-            None,
-        )
-        .unwrap();
+        let prepared = prepare(&analysis, None).unwrap();
         assert_eq!(
             serde_json::to_value(prepared.request().eqnums).unwrap(),
             expected
@@ -341,16 +304,7 @@ fn numbering_defaults_and_invalid_values_are_explicit() {
         .analyze("= Deck\n:eqnums: broken\n\nlatexmath:[x]\n")
         .unwrap();
     assert_eq!(
-        prepare(
-            &analysis,
-            &Selection::default(),
-            &Selection::default(),
-            false,
-            None,
-            None
-        )
-        .unwrap_err()
-        .code,
+        prepare(&analysis, None).unwrap_err().code,
         "slides-eqnums-invalid"
     );
 }
@@ -373,15 +327,7 @@ async fn no_math_or_citations_requires_no_executable() {
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze("Hello.\n")
         .unwrap();
-    let prepared = prepare(
-        &analysis,
-        &Selection::default(),
-        &Selection::default(),
-        false,
-        None,
-        None,
-    )
-    .unwrap();
+    let prepared = prepare(&analysis, None).unwrap();
     let results = helper::execute(
         &prepared,
         Some(std::path::Path::new("/missing/helper")),
@@ -792,33 +738,12 @@ fn helper_sources_remain_projectable_to_included_files() {
                 PreprocessInputs::default(),
             )
             .unwrap();
-    let selection = Selection {
-        equations: formulas(&processed.analysis)
-            .iter()
-            .map(|f| f.source_range)
-            .collect(),
-        citations: processed
-            .analysis
-            .citations()
-            .iter()
-            .map(|c| c.range)
-            .collect(),
-        footnotes: Vec::new(),
-    };
     let csl = protocol::Csl {
         items: vec![serde_json::json!({"id":"paper"})],
         style: "style".into(),
         locale: "locale".into(),
     };
-    let prepared = prepare(
-        &processed.analysis,
-        &selection,
-        &Selection::default(),
-        false,
-        None,
-        Some(csl),
-    )
-    .unwrap();
+    let prepared = prepare(&processed.analysis, Some(csl)).unwrap();
     for range in prepared.sources.values() {
         let origins = processed
             .document
@@ -896,7 +821,7 @@ fn notices_are_required_bounded_text_and_match_the_included_dependencies() {
 
 #[test]
 fn footnote_stem_uses_the_definition_attribute_position_and_explicit_notation_wins() {
-    use adocweave_core::semantic::{MathLanguage, StandardMacroKind};
+    use adocweave_core::semantic::MathLanguage;
     for (attribute, language) in [
         ("", MathLanguage::AsciiMath),
         (":stem:\n", MathLanguage::AsciiMath),
@@ -907,29 +832,11 @@ fn footnote_stem_uses_the_definition_attribute_position_and_explicit_notation_wi
         (":stem: unknown\n", MathLanguage::AsciiMath),
     ] {
         let analysis = Engine::new(AnalysisOptions::default()).analyze(&format!("= Deck\n{attribute}\nFirst footnote:shared[stem:[x] latexmath:[y]].\n\n:stem: asciimath\n\nAgain footnote:shared[].\n")).unwrap();
-        let selection = Selection {
-            footnotes: analysis
-                .macros()
-                .iter()
-                .filter(|node| node.kind == StandardMacroKind::Footnote)
-                .map(|node| node.range)
-                .collect(),
-            ..Default::default()
-        };
-        let selected =
-            helper::selected_content(&analysis, &selection, &Selection::default(), false).unwrap();
+        let selected = helper::selected_content(&analysis, |_| Some(Scope::Body)).unwrap();
         assert_eq!(selected.body.equations.len(), 2);
         assert_eq!(selected.body.equations[0].language, language, "{attribute}");
         assert_eq!(selected.body.equations[1].language, MathLanguage::Latex);
-        let prepared = prepare(
-            &analysis,
-            &selection,
-            &Selection::default(),
-            false,
-            None,
-            None,
-        )
-        .unwrap();
+        let prepared = helper::prepare(&analysis, selected, &[], None, None).unwrap();
         assert_eq!(
             prepared.diagnostics.len(),
             usize::from(language != MathLanguage::Latex)
@@ -987,42 +894,30 @@ fn footnote_definitions_cannot_be_reused_across_scopes() {
         .filter(|node| node.kind == StandardMacroKind::Footnote)
         .map(|node| node.range)
         .collect::<Vec<_>>();
-    let body = Selection {
-        footnotes: vec![occurrences[0]],
-        ..Default::default()
-    };
-    let notes = Selection {
-        footnotes: vec![occurrences[1]],
-        ..Default::default()
-    };
-    let csl = protocol::Csl {
-        items: vec![serde_json::json!({"id":"paper"})],
-        style: "style".into(),
-        locale: "locale".into(),
-    };
-    let error = prepare(&processed.analysis, &body, &notes, true, None, Some(csl)).unwrap_err();
+    let error = helper::selected_content(&processed.analysis, |range| {
+        Some(if range == occurrences[1] {
+            Scope::Notes
+        } else {
+            Scope::Body
+        })
+    })
+    .unwrap_err();
     assert_eq!(error.code, "slides-footnote-outside-scope");
-    assert!(helper::selected_content(&processed.analysis, &body, &body, true).is_err());
-    let public = prepare(&processed.analysis, &body, &notes, false, None, None).unwrap();
+    assert_eq!(error.range, Some(occurrences[1]));
+    let selected = helper::selected_content(&processed.analysis, |range| {
+        (range != occurrences[1]).then_some(Scope::Body)
+    })
+    .unwrap();
+    let public = helper::prepare(&processed.analysis, selected, &[], None, None).unwrap();
     assert!(public.request().scopes.notes.equations.is_empty());
     assert!(public.request().scopes.notes.citations.is_empty());
 }
 
 #[test]
 fn footnote_stem_unsetting_does_not_change_an_earlier_shared_definition() {
-    use adocweave_core::semantic::{MathLanguage, StandardMacroKind};
+    use adocweave_core::semantic::MathLanguage;
     let analysis = Engine::new(AnalysisOptions::default()).analyze("= Deck\n:stem: tex\n\nFirst footnote:shared[stem:[x]].\n\n:stem!:\n\nSecond footnote:[stem:[y]].\n\n:stem: unknown\n\nThird footnote:[stem:[z]].\n\nAgain footnote:shared[].\n").unwrap();
-    let selection = Selection {
-        footnotes: analysis
-            .macros()
-            .iter()
-            .filter(|node| node.kind == StandardMacroKind::Footnote)
-            .map(|node| node.range)
-            .collect(),
-        ..Default::default()
-    };
-    let selected =
-        helper::selected_content(&analysis, &selection, &Selection::default(), false).unwrap();
+    let selected = helper::selected_content(&analysis, |_| Some(Scope::Body)).unwrap();
     assert_eq!(
         selected
             .body
@@ -1036,15 +931,7 @@ fn footnote_stem_unsetting_does_not_change_an_earlier_shared_definition() {
             MathLanguage::AsciiMath
         ]
     );
-    let prepared = prepare(
-        &analysis,
-        &selection,
-        &Selection::default(),
-        false,
-        None,
-        None,
-    )
-    .unwrap();
+    let prepared = helper::prepare(&analysis, selected, &[], None, None).unwrap();
     assert_eq!(prepared.request().scopes.body.equations.len(), 1);
     assert_eq!(prepared.diagnostics.len(), 2);
     assert!(!prepared.diagnostics[0].message.contains("stem="));
@@ -1056,23 +943,7 @@ fn absence_of_external_csl_never_sends_manual_citations_to_the_helper() {
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze("cite:[manual].\n\n[bibliography]\n== References\n\n* [[[manual]]] Entry.\n")
         .unwrap();
-    let selection = Selection {
-        citations: analysis
-            .citations()
-            .iter()
-            .map(|citation| citation.range)
-            .collect(),
-        ..Default::default()
-    };
-    let prepared = prepare(
-        &analysis,
-        &selection,
-        &Selection::default(),
-        false,
-        None,
-        None,
-    )
-    .unwrap();
+    let prepared = prepare(&analysis, None).unwrap();
     assert!(prepared.request().scopes.body.citations.is_empty());
     let output = helper::execute_sync(
         &prepared,

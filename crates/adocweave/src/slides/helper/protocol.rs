@@ -48,6 +48,12 @@ impl<T> Scopes<T> {
             Scope::Notes => &self.notes,
         }
     }
+    pub fn get_mut(&mut self, scope: Scope) -> &mut T {
+        match scope {
+            Scope::Body => &mut self.body,
+            Scope::Notes => &mut self.notes,
+        }
+    }
     pub fn iter(&self) -> [(Scope, &T); 2] {
         [(Scope::Body, &self.body), (Scope::Notes, &self.notes)]
     }

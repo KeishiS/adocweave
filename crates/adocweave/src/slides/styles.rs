@@ -15,7 +15,6 @@ use crate::cli_error::CliError;
 
 pub(super) struct Styles {
     pub(super) files: Vec<BundleFile>,
-    pub(super) links: Vec<String>,
     pub(super) resources: Vec<ProjectBinaryResource>,
     pub(super) remaining: ProjectResourceLimits,
 }
@@ -80,7 +79,6 @@ pub(super) fn load(
         }
     }
     let mut files = Vec::new();
-    let mut links = Vec::new();
     let mut seen = BTreeSet::new();
     for bytes in sources {
         if bytes.len() > policy.max_inline_bytes as usize {
@@ -95,7 +93,6 @@ pub(super) fn load(
             .collect::<String>();
         let path = format!("assets/{hash}.css");
         if seen.insert(path.clone()) {
-            links.push(path.clone());
             files.push(BundleFile {
                 path,
                 media_type: BundleMediaType::Css,
@@ -111,7 +108,6 @@ pub(super) fn load(
         .sum::<u64>();
     Ok(Styles {
         files,
-        links,
         remaining: ProjectResourceLimits {
             max_files: limits.max_files.saturating_sub(resources.len()),
             max_total_bytes: limits.max_total_bytes.saturating_sub(bytes),
