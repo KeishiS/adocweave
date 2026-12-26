@@ -20,6 +20,25 @@ const { html } = await analyze({
 console.log(html);
 ```
 
+## 診断の行と列
+
+診断の `range` はUTF-8のバイト位置です。解析に渡した文字列から一度だけ `SourceIndex` を作り、診断ごとに使い回します。原稿を編集したら作り直してください。
+
+```javascript
+import { analyze, SourceIndex } from "@adocweave/wasm/direct";
+
+const text = "= T\n\nあ😀 <<missing>>\n";
+const index = new SourceIndex(text);
+const { diagnostics } = await analyze({ source: { text }, products: { diagnostics: true } });
+for (const { range } of diagnostics) {
+  console.log(index.positionAt(range.start));
+}
+```
+
+`missing` の先頭は0始まりで行2、列6です。列は既定でJavaScriptと同じUTF-16単位です。`positionAt(15, "utf-8")` なら列10になります。文字やCRLFの途中、範囲外の位置では `RangeError` が発生します。
+
+ブラウザーでは `@adocweave/wasm` から同じクラスを読み込めます。取り込んだ別ファイルの位置にはそのファイルの原稿を使ってください。
+
 ## ブラウザーで原稿を解析する
 
 編集画面では、画面操作とは別に処理を進められる Web Worker を使います。パッケージの `worker/` と `wasm/` を同じ親ディレクトリにコピーし、両方を同じオリジンから配信します。

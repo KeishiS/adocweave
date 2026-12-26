@@ -13,3 +13,5 @@ export function defaultAssetUrls(baseUrl) {
     wasmUrl: new URL("../wasm/adocweave_wasm_bg.wasm", baseUrl),
   };
 }
+
+export { SourceIndex } from "./positions.mjs";

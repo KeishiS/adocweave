@@ -26,3 +26,5 @@ export declare function createDirectAnalyzer(assets?: DirectAssetUrls): Promise<
 
 /** 既定の位置で初期化したanalyzerを使い回して解析します。 */
 export declare function analyze(request: AnalyzeRequest): Promise<AnalyzeResult>;
+
+export { SourceIndex } from "./positions.mjs";

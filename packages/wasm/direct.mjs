@@ -69,3 +69,5 @@ function runAnalysis(analyze, request) {
     });
   }
 }
+
+export { SourceIndex } from "./positions.mjs";

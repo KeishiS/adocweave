@@ -99,6 +99,7 @@ test("public entry exposes the current module interface", async () => {
     "AdocWeaveClient",
     "AdocWeaveError",
     "PROTOCOL_SCHEMA_VERSION",
+    "SourceIndex",
     "defaultAssetUrls",
     "isAdocWeaveLifecycleError",
   ]);
