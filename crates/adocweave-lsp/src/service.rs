@@ -28,8 +28,9 @@ use crate::position::{PositionEncoding, lsp_position_to_core, negotiate_encoding
 use crate::presentation;
 use crate::state::DocumentStore;
 use crate::state::{
-    AdoptedAnalysis, Adoption, DocumentSnapshot, ExpandedDocumentAnalysis, PreparedProjectRequest,
-    ProjectAnalysisSnapshot, ProjectProblem, ProjectSourceIndex, ProjectSourceState,
+    AdoptedAnalysis, Adoption, DocumentAnalysisInput, DocumentSnapshot, ExpandedDocumentAnalysis,
+    PreparedProjectRequest, ProjectAnalysisSnapshot, ProjectProblem, ProjectSourceIndex,
+    ProjectSourceState,
 };
 use crate::{SERVER_NAME, VERSION};
 
@@ -602,52 +603,36 @@ impl Session {
 
         let mut project_sources = Vec::new();
         let mut source_index = ProjectSourceIndex::default();
-        let primary_id = SourceId::new("lsp:source:0");
-        project_sources.push(ProjectSource::new(
-            primary_id.clone(),
-            primary_path,
-            snapshot.document_input.source.clone(),
-        ));
-        source_index.insert(
-            primary_id.clone(),
-            ProjectSourceState {
-                uri: snapshot.uri.clone(),
-                text: snapshot.document_input.source.clone(),
-                version: Some(snapshot.document_input.revision.version),
-                generation: Some(snapshot.document_input.revision.generation),
-            },
-        );
-
-        let mut next_source = 1usize;
-        for (uri, revision, source) in self.documents.open_project_sources() {
+        let mut add_source = |uri: &str, path: PathBuf, input: &DocumentAnalysisInput| {
+            let source_id = SourceId::new(format!("lsp:source:{}", project_sources.len()));
+            project_sources.push(ProjectSource::new(
+                source_id.clone(),
+                path,
+                Arc::clone(&input.source),
+            ));
+            source_index.insert(
+                source_id.clone(),
+                ProjectSourceState {
+                    uri: uri.to_owned(),
+                    text: Arc::clone(&input.source),
+                    version: Some(input.revision.version),
+                    generation: Some(input.revision.generation),
+                },
+            );
+            source_id
+        };
+        let primary_id = add_source(&snapshot.uri, primary_path, &snapshot.document_input);
+        for (uri, input) in self.documents.open_inputs() {
             if uri == snapshot.uri {
                 continue;
             }
-            let Ok(parsed_uri) = lsp::Url::parse(&uri) else {
-                continue;
-            };
-            if parsed_uri.scheme() != "file" {
-                continue;
+            if let Ok(parsed) = lsp::Url::parse(uri)
+                && parsed.scheme() == "file"
+                && let Ok(path) = parsed.to_file_path()
+                && path.starts_with(&overlay_scope)
+            {
+                add_source(uri, path, input);
             }
-            let Ok(path) = parsed_uri.to_file_path() else {
-                continue;
-            };
-            if !path.starts_with(&overlay_scope) {
-                continue;
-            }
-            let source_id = SourceId::new(format!("lsp:source:{next_source}"));
-            next_source += 1;
-            let source: Arc<str> = Arc::from(source);
-            project_sources.push(ProjectSource::new(source_id.clone(), path, source.clone()));
-            source_index.insert(
-                source_id,
-                ProjectSourceState {
-                    uri,
-                    text: source,
-                    version: Some(revision.version),
-                    generation: Some(revision.generation),
-                },
-            );
         }
         let overrides = ProjectConfigOverrides {
             enable_lint_rules: self
@@ -884,7 +869,7 @@ impl Session {
         let Some(mut job) = self.documents.begin_change(
             params.text_document.uri.as_str(),
             params.text_document.version,
-            source.clone(),
+            source,
         ) else {
             return Ok(Vec::new());
         };
@@ -994,9 +979,8 @@ impl Session {
     fn reconfigure_open_documents(&mut self) -> Vec<ProjectAnalysisSnapshot> {
         let uris = self
             .documents
-            .open_sources()
-            .into_iter()
-            .map(|(uri, _, _)| uri)
+            .open_inputs()
+            .map(|(uri, _)| uri.to_owned())
             .collect();
         self.reconfigure_documents(&uris)
     }
