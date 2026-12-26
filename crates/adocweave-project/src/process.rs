@@ -123,7 +123,6 @@ struct Processor<'request> {
 struct MemorySource {
     source_id: SourceId,
     source: Arc<str>,
-    exposed_path: Option<PathBuf>,
     base: PathBuf,
 }
 
@@ -152,25 +151,12 @@ struct PreparedSource {
     analysis: Analysis,
 }
 
-struct FinishTargetInput {
-    source_id: SourceId,
-    path: PathBuf,
-    replacement_source: Option<Arc<str>>,
-    config: Option<Arc<LoadedProjectConfig>>,
-    resolved_config: Arc<ProjectConfig>,
-    resources: Vec<ProjectResourceResult>,
-    outcome: Result<ProjectAnalysis, ProjectTargetError>,
-}
-
-struct TargetResultParts {
+struct Target {
     source_id: SourceId,
     path: Option<PathBuf>,
-    source: Option<Arc<str>>,
-    replacement_source: Option<Arc<str>>,
-    write: Option<crate::ProjectWriteCapability>,
-    config: Arc<ProjectConfigSnapshot>,
+    scope: PathBuf,
+    config_snapshot: Arc<ProjectConfigSnapshot>,
     resources: Vec<ProjectResourceResult>,
-    outcome: Result<ProjectAnalysis, ProjectTargetError>,
 }
 
 enum ExpandedAnalysisFailure {
@@ -316,7 +302,6 @@ impl<'request> Processor<'request> {
             let memory = MemorySource {
                 source_id: source_id.clone(),
                 source: source.source,
-                exposed_path: exposed_path.clone(),
                 base,
             };
             reserved_source_ids.insert(source_id.clone(), exposed_path.clone());
@@ -460,7 +445,7 @@ impl<'request> Processor<'request> {
             }
             processed.insert(path.clone());
             let no_symlinks = self.no_symlink_targets.contains(&path);
-            let target = self.process_target(path, no_symlinks)?;
+            let target = self.process_file_target(path, no_symlinks)?;
             if self.cancellation.is_cancelled() {
                 return Err(ProjectError::Cancelled);
             }
@@ -477,7 +462,7 @@ impl<'request> Processor<'request> {
                 .expect("validated source target remains reserved")
             {
                 if processed.insert(path.clone()) {
-                    let target = self.process_target(path, false)?;
+                    let target = self.process_file_target(path, false)?;
                     if self.cancellation.is_cancelled() {
                         return Err(ProjectError::Cancelled);
                     }
@@ -537,331 +522,211 @@ impl<'request> Processor<'request> {
         ))
     }
 
-    fn process_target(
+    fn start_target(
+        &mut self,
+        source_id: SourceId,
+        path: Option<PathBuf>,
+        config: TargetConfig,
+    ) -> Target {
+        let key = config
+            .snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.path.clone());
+        let scope = key.clone().unwrap_or_else(|| self.project_root.clone());
+        self.request_state
+            .ensure_scope(scope.clone(), config.resolved.resources.limits);
+        let published = if let Some(published) = self.published_configs.get(&key) {
+            Arc::clone(published)
+        } else {
+            let config_id = key
+                .as_deref()
+                .and_then(|path| self.filesystem_source_id_for_path(path).ok());
+            let published = Arc::new(ProjectConfigSnapshot::from_loaded(
+                config.snapshot.as_deref(),
+                &config.resolved,
+                config_id,
+            ));
+            self.published_configs.insert(key, Arc::clone(&published));
+            published
+        };
+        Target {
+            source_id,
+            path,
+            scope,
+            config_snapshot: published,
+            resources: config.resource.into_iter().collect(),
+        }
+    }
+
+    fn process_file_target(
         &mut self,
         path: PathBuf,
         no_symlinks: bool,
     ) -> Result<ProjectTargetResult, ProjectError> {
-        let (config_target, target_is_directory) = self.memory_sources.get(&path).map_or_else(
-            || (path.clone(), false),
-            |source| {
-                source
-                    .exposed_path
-                    .clone()
-                    .map_or_else(|| (source.base.clone(), true), |path| (path, false))
-            },
-        );
-        let TargetConfig {
-            snapshot: config_snapshot,
-            resolved: config,
-            resource: config_resource,
-        } = self.resolve_config_at(&config_target, target_is_directory)?;
-        let scope = config_snapshot.as_ref().map_or_else(
-            || self.project_root.clone(),
-            |snapshot| snapshot.path.clone(),
-        );
-        self.request_state
-            .ensure_scope(scope.clone(), config.resources.limits);
+        let config = self.resolve_config_at(&path, false)?;
         let source_id = self.source_id_for_path(&path)?;
+        let mut target = self.start_target(source_id, Some(path.clone()), config);
         let primary_authority = self.filesystem.authority_for_path(&path).cloned();
         let _ = self.request_state.reserve_inspection_scope(
-            &scope,
-            &source_id,
+            &target.scope,
+            &target.source_id,
             primary_authority.as_ref(),
         );
-        let primary =
-            self.read_document_fixed_scoped(&scope, source_id.clone(), path.clone(), no_symlinks);
-        let mut resources = config_resource.into_iter().collect::<Vec<_>>();
-        let pathless_primary = self
-            .memory_sources
-            .get(&path)
-            .is_some_and(|source| source.exposed_path.is_none());
-        if !pathless_primary {
-            resources.push(primary.result(ProjectResourceKind::Primary, None, None));
-        }
-        let source = match &primary.outcome {
-            ProjectResourceOutcome::Loaded { source } => Arc::clone(source),
+        let primary = self.read_document_fixed_scoped(
+            &target.scope,
+            target.source_id.clone(),
+            path.clone(),
+            no_symlinks,
+        );
+        target
+            .resources
+            .push(primary.result(ProjectResourceKind::Primary, None, None));
+        let source = match primary.outcome {
+            ProjectResourceOutcome::Loaded { source } => Ok(source),
             ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit)) => {
-                return Ok(self.finish_target(FinishTargetInput {
-                    source_id,
-                    path,
-                    replacement_source: None,
-                    config: config_snapshot,
-                    resolved_config: config,
-                    resources,
-                    outcome: Err(ProjectTargetError::Incomplete(*limit)),
-                }));
+                Err(ProjectTargetError::Incomplete(limit))
             }
             ProjectResourceOutcome::Missing => {
-                return Ok(self.finish_target(FinishTargetInput {
-                    source_id,
-                    path: path.clone(),
-                    replacement_source: None,
-                    config: config_snapshot,
-                    resolved_config: config,
-                    resources,
-                    outcome: Err(project_target_read(FilesystemError::Missing(path))),
-                }));
+                Err(project_target_read(FilesystemError::Missing(path.clone())))
             }
             ProjectResourceOutcome::Failed(failure) => {
-                return Ok(self.finish_target(FinishTargetInput {
-                    source_id,
-                    path,
-                    replacement_source: None,
-                    config: config_snapshot,
-                    resolved_config: config,
-                    resources,
-                    outcome: Err(project_target_read(failure.error().clone())),
-                }));
+                Err(project_target_read(failure.error().clone()))
             }
             ProjectResourceOutcome::Present => unreachable!("a primary document is read"),
             ProjectResourceOutcome::LoadedOmitted { .. } => {
                 unreachable!("fixed primary resources retain acquired content")
             }
         };
-        let PreparedSource {
-            source,
-            replacement: replacement_source,
-            analysis: source_analysis,
-        } = match self.prepare_source(&source_id, source, config.as_ref()) {
-            Ok(prepared) => prepared,
-            Err(PreparedSourceFailure::Cancelled) => return Err(ProjectError::Cancelled),
-            Err(PreparedSourceFailure::Error(error)) => {
-                return Ok(self.finish_target(FinishTargetInput {
-                    source_id,
-                    path,
-                    replacement_source: None,
-                    config: config_snapshot,
-                    resolved_config: config,
-                    resources,
-                    outcome: Err(error),
-                }));
-            }
+        let source = match source {
+            Ok(source) => source,
+            Err(error) => return Ok(self.finish_target(target, None, None, Err(error))),
         };
-        let mut bases = BTreeMap::from([(
-            source_id.as_str().to_owned(),
-            primary
-                .base
-                .clone()
-                .unwrap_or_else(|| self.project_root.clone()),
-        )]);
-        let mut include_bases = bases.clone();
-        let mut lookup_bases = BTreeMap::from([(
-            "__adocweave_base__".to_owned(),
-            primary
-                .base
-                .clone()
-                .unwrap_or_else(|| self.project_root.clone()),
-        )]);
-        let base = primary.base.as_deref().unwrap_or(&path);
+
+        let config = &target.config_snapshot.config;
+        let include_root = primary.base.as_deref().unwrap_or(&path);
         let allowed_roots = if config.resources.include {
             include_roots(
-                base,
+                include_root,
                 (self.resource_selection.local_targets && config.local_targets.enabled)
                     .then_some(config.local_targets.project_root.as_deref())
                     .flatten(),
-                &config,
+                config,
             )
         } else {
-            vec![base.to_owned()]
+            vec![include_root.to_owned()]
         };
-        let mut include_filesystem = match self.confined_authority(&allowed_roots) {
-            Ok(filesystem) => filesystem,
-            Err(error) => {
-                return Ok(self.finish_target(FinishTargetInput {
-                    source_id,
-                    path,
-                    replacement_source: None,
-                    config: config_snapshot,
-                    resolved_config: config,
-                    resources,
-                    outcome: Ok(ProjectAnalysis {
-                        primary: source_analysis,
-                        expanded: Err(project_expansion_read(error)),
-                    }),
-                }));
-            }
-        };
-        let expanded = match self.analyze_target(TargetAnalysisContext {
-            source_id: &source_id,
-            source: &source,
-            config: config.as_ref(),
-            allowed_roots: &allowed_roots,
-            scope: &scope,
-            bases: &mut bases,
-            include_bases: &mut include_bases,
-            lookup_bases: &mut lookup_bases,
-            resources: &mut resources,
-            filesystem: &mut include_filesystem,
-        }) {
-            Ok(analysis) => Ok(analysis),
-            Err(ExpandedAnalysisFailure::Error(error)) => Err(error),
-            Err(ExpandedAnalysisFailure::Cancelled) => return Err(ProjectError::Cancelled),
-        };
-        let mut outcome = Ok(ProjectAnalysis {
-            primary: source_analysis,
-            expanded,
-        });
-        if self.resource_selection.local_targets
-            && let Ok(analysis) = &mut outcome
-            && let Ok(expanded) = &mut analysis.expanded
-        {
-            self.collect_local_targets(
-                expanded,
-                config.as_ref(),
-                &scope,
-                &bases,
-                &include_bases,
-                &mut resources,
-            );
-        }
-        if self.resource_selection.stylesheets {
-            self.collect_stylesheets(&source_id, config.as_ref(), &scope, &mut resources);
-        }
-        if let Some(limit) = resources
-            .iter()
-            .find_map(|resource| match &resource.outcome {
-                ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit))
-                    if resource.kind == ProjectResourceKind::Include =>
-                {
-                    Some(*limit)
-                }
-                _ => None,
-            })
-            && let Ok(analysis) = &mut outcome
-        {
-            analysis.expanded = Err(ProjectExpansionError::Incomplete(limit));
-        }
-        Ok(self.finish_target(FinishTargetInput {
-            source_id,
-            path,
-            replacement_source,
-            config: config_snapshot,
-            resolved_config: config,
-            resources,
-            outcome,
-        }))
+        let base = primary.base.unwrap_or_else(|| self.project_root.clone());
+        self.process_source(target, source, base.clone(), base, allowed_roots)
     }
 
     fn process_pathless_target(
         &mut self,
         input: MemorySource,
     ) -> Result<ProjectTargetResult, ProjectError> {
-        let TargetConfig {
-            snapshot,
-            resolved: config,
-            resource,
-        } = self.resolve_config_at(&input.base, true)?;
-        let scope = snapshot.as_ref().map_or_else(
-            || self.project_root.clone(),
-            |snapshot| snapshot.path.clone(),
-        );
-        self.request_state
-            .ensure_scope(scope.clone(), config.resources.limits);
-        let mut resources = resource.into_iter().collect::<Vec<_>>();
+        let config = self.resolve_config_at(&input.base, true)?;
+        let target = self.start_target(input.source_id, None, config);
         if let Err(limit) = self
-            .reserve_scope(&scope, &input.source_id, None)
+            .reserve_scope(&target.scope, &target.source_id, None)
             .and_then(|_| {
-                self.charge_scope_body(&scope, &input.source_id, None, input.source.len())
+                self.charge_scope_body(&target.scope, &target.source_id, None, input.source.len())
             })
         {
-            return Ok(self.finish_pathless_target(
-                input,
+            return Ok(self.finish_target(
+                target,
+                Some(input.source),
                 None,
-                snapshot,
-                config,
-                resources,
                 Err(ProjectTargetError::Incomplete(limit)),
             ));
         }
-        let PreparedSource {
-            source,
-            replacement: replacement_source,
-            analysis: source_analysis,
-        } = match self.prepare_source(&input.source_id, Arc::clone(&input.source), config.as_ref())
-        {
-            Ok(prepared) => prepared,
-            Err(PreparedSourceFailure::Cancelled) => return Err(ProjectError::Cancelled),
-            Err(PreparedSourceFailure::Error(error)) => {
-                return Ok(self.finish_pathless_target(
-                    input,
-                    None,
-                    snapshot,
-                    config,
-                    resources,
-                    Err(error),
-                ));
-            }
-        };
-        let source_base = config
+
+        let config = &target.config_snapshot.config;
+        let local_base = config
             .local_targets
             .project_root
             .clone()
             .filter(|_| self.resource_selection.local_targets && config.local_targets.enabled)
             .unwrap_or_else(|| input.base.clone());
-        let mut bases = BTreeMap::from([(input.source_id.as_str().to_owned(), source_base)]);
-        let mut include_bases =
-            BTreeMap::from([(input.source_id.as_str().to_owned(), input.base.clone())]);
-        let mut lookup_bases =
-            BTreeMap::from([("__adocweave_base__".to_owned(), input.base.clone())]);
         let allowed_roots = if config.resources.include {
-            include_roots(&input.base, None, &config)
+            include_roots(&input.base, None, config)
         } else {
             vec![input.base.clone()]
         };
-        let mut include_filesystem = match self.confined_authority(&allowed_roots) {
+        self.process_source(target, input.source, local_base, input.base, allowed_roots)
+    }
+
+    fn process_source(
+        &mut self,
+        mut target: Target,
+        original: Arc<str>,
+        local_base: PathBuf,
+        include_base: PathBuf,
+        allowed_roots: Vec<PathBuf>,
+    ) -> Result<ProjectTargetResult, ProjectError> {
+        let source_id = &target.source_id;
+        let config = &target.config_snapshot.config;
+        let scope = &target.scope;
+        let PreparedSource {
+            source,
+            replacement,
+            analysis: primary,
+        } = match self.prepare_source(source_id, Arc::clone(&original), config) {
+            Ok(prepared) => prepared,
+            Err(PreparedSourceFailure::Cancelled) => return Err(ProjectError::Cancelled),
+            Err(PreparedSourceFailure::Error(error)) => {
+                return Ok(self.finish_target(target, Some(original), None, Err(error)));
+            }
+        };
+        let mut bases = BTreeMap::from([(source_id.as_str().to_owned(), local_base)]);
+        let mut include_bases =
+            BTreeMap::from([(source_id.as_str().to_owned(), include_base.clone())]);
+        let mut lookup_bases = BTreeMap::from([("__adocweave_base__".to_owned(), include_base)]);
+        let mut filesystem = match self.confined_authority(&allowed_roots) {
             Ok(filesystem) => filesystem,
             Err(error) => {
-                return Ok(self.finish_pathless_target(
-                    input,
+                return Ok(self.finish_target(
+                    target,
+                    Some(original),
                     None,
-                    snapshot,
-                    config,
-                    resources,
                     Ok(ProjectAnalysis {
-                        primary: source_analysis,
+                        primary,
                         expanded: Err(project_expansion_read(error)),
                     }),
                 ));
             }
         };
-        let expanded = match self.analyze_target(TargetAnalysisContext {
-            source_id: &input.source_id,
+        let mut expanded = match self.analyze_target(TargetAnalysisContext {
+            source_id,
             source: &source,
-            config: config.as_ref(),
+            config,
             allowed_roots: &allowed_roots,
-            scope: &scope,
+            scope,
             bases: &mut bases,
             include_bases: &mut include_bases,
             lookup_bases: &mut lookup_bases,
-            resources: &mut resources,
-            filesystem: &mut include_filesystem,
+            resources: &mut target.resources,
+            filesystem: &mut filesystem,
         }) {
             Ok(analysis) => Ok(analysis),
             Err(ExpandedAnalysisFailure::Error(error)) => Err(error),
             Err(ExpandedAnalysisFailure::Cancelled) => return Err(ProjectError::Cancelled),
         };
-        let mut outcome = Ok(ProjectAnalysis {
-            primary: source_analysis,
-            expanded,
-        });
         if self.resource_selection.local_targets
-            && let Ok(analysis) = &mut outcome
-            && let Ok(expanded) = &mut analysis.expanded
+            && let Ok(analysis) = &mut expanded
         {
             self.collect_local_targets(
-                expanded,
-                config.as_ref(),
-                &scope,
+                analysis,
+                config,
+                scope,
                 &bases,
                 &include_bases,
-                &mut resources,
+                &mut target.resources,
             );
         }
         if self.resource_selection.stylesheets {
-            self.collect_stylesheets(&input.source_id, config.as_ref(), &scope, &mut resources);
+            self.collect_stylesheets(source_id, config, scope, &mut target.resources);
         }
-        if let Some(limit) = resources
+        if let Some(limit) = target
+            .resources
             .iter()
             .find_map(|resource| match &resource.outcome {
                 ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit))
@@ -871,101 +736,31 @@ impl<'request> Processor<'request> {
                 }
                 _ => None,
             })
-            && let Ok(analysis) = &mut outcome
         {
-            analysis.expanded = Err(ProjectExpansionError::Incomplete(limit));
+            expanded = Err(ProjectExpansionError::Incomplete(limit));
         }
-        Ok(self.finish_pathless_target(
-            input,
-            replacement_source,
-            snapshot,
-            config,
-            resources,
-            outcome,
+        Ok(self.finish_target(
+            target,
+            Some(original),
+            replacement,
+            Ok(ProjectAnalysis { primary, expanded }),
         ))
     }
 
-    fn finish_pathless_target(
+    fn finish_target(
         &mut self,
-        input: MemorySource,
-        replacement_source: Option<Arc<str>>,
-        config: Option<Arc<LoadedProjectConfig>>,
-        resolved_config: Arc<ProjectConfig>,
-        mut resources: Vec<ProjectResourceResult>,
-        mut outcome: Result<ProjectAnalysis, ProjectTargetError>,
+        target: Target,
+        original: Option<Arc<str>>,
+        replacement: Option<Arc<str>>,
+        mut analysis: Result<ProjectAnalysis, ProjectTargetError>,
     ) -> ProjectTargetResult {
-        resources.sort_by(|left, right| {
-            left.source_id
-                .cmp(&right.source_id)
-                .then_with(|| left.path.cmp(&right.path))
-                .then_with(|| resource_kind_order(left.kind).cmp(&resource_kind_order(right.kind)))
-                .then_with(|| left.requested_at.cmp(&right.requested_at))
-        });
-        let primary_bytes = input
-            .source
-            .len()
-            .saturating_add(replacement_source.as_ref().map_or(0, |source| source.len()));
-        let returned_bytes = primary_bytes
-            .saturating_add(expanded_document_bytes(&outcome))
-            .saturating_add(returned_resource_bytes(&resources));
-        let total = add_output_bytes(self.output_bytes, returned_bytes);
-        if total > u64::from(self.limits.max_output_bytes) {
-            let limit = ProjectLimit::OutputBytes {
-                limit: self.limits.max_output_bytes,
-            };
-            omit_loaded_resources(&mut resources, limit);
-            let primary_total = add_output_bytes(self.output_bytes, primary_bytes);
-            if primary_total <= u64::from(self.limits.max_output_bytes)
-                && let Ok(analysis) = &mut outcome
-            {
-                analysis.expanded = Err(ProjectExpansionError::Incomplete(limit));
-                self.output_bytes = primary_total;
-            } else {
-                outcome = Err(ProjectTargetError::Incomplete(limit));
-            }
-        } else {
-            self.output_bytes = total;
-        }
-        let key = config.as_ref().map(|snapshot| snapshot.path.clone());
-        let published = if let Some(config) = self.published_configs.get(&key) {
-            Arc::clone(config)
-        } else {
-            let source_id = config
-                .as_ref()
-                .and_then(|snapshot| self.filesystem_source_id_for_path(&snapshot.path).ok())
-                .map(|value| SourceId::new(value.as_str()));
-            let published = Arc::new(ProjectConfigSnapshot::from_loaded(
-                config.as_deref(),
-                resolved_config.as_ref(),
-                source_id,
-            ));
-            self.published_configs.insert(key, Arc::clone(&published));
-            published
-        };
-        let source = outcome.is_ok().then_some(input.source);
-        let replacement_source = outcome.is_ok().then_some(replacement_source).flatten();
-        target_result(TargetResultParts {
-            source_id: input.source_id,
-            path: None,
-            source,
-            replacement_source,
-            write: None,
-            config: published,
-            resources,
-            outcome,
-        })
-    }
-
-    fn finish_target(&mut self, input: FinishTargetInput) -> ProjectTargetResult {
-        let FinishTargetInput {
+        let Target {
             source_id,
             path,
-            replacement_source,
-            config,
-            resolved_config,
+            config_snapshot: config,
             mut resources,
-            mut outcome,
-        } = input;
+            ..
+        } = target;
         resources.sort_by(|left, right| {
             left.source_id
                 .cmp(&right.source_id)
@@ -973,26 +768,14 @@ impl<'request> Processor<'request> {
                 .then_with(|| resource_kind_order(left.kind).cmp(&resource_kind_order(right.kind)))
                 .then_with(|| left.requested_at.cmp(&right.requested_at))
         });
-        let memory_source = self.memory_sources.get(&path);
-        let original_source = memory_source
-            .map(|source| Arc::clone(&source.source))
-            .or_else(|| {
-                resources
-                    .iter()
-                    .find_map(|resource| match (&resource.kind, &resource.outcome) {
-                        (
-                            ProjectResourceKind::Primary,
-                            ProjectResourceOutcome::Loaded { source },
-                        ) => Some(Arc::clone(source)),
-                        _ => None,
-                    })
-            })
-            .unwrap_or_else(|| Arc::from(""));
-        let primary_bytes = original_source
-            .len()
-            .saturating_add(replacement_source.as_ref().map_or(0, |source| source.len()));
-        let returned_bytes = expanded_document_bytes(&outcome)
-            .saturating_add(replacement_source.as_ref().map_or(0, |source| source.len()))
+        // File-backed inputs also appear in resources. Count the original here
+        // for both input kinds, excluding primary resources from the sum below.
+        let primary_bytes = original
+            .as_ref()
+            .map_or(0, |source| source.len())
+            .saturating_add(replacement.as_ref().map_or(0, |source| source.len()));
+        let returned_bytes = primary_bytes
+            .saturating_add(expanded_document_bytes(&analysis))
             .saturating_add(returned_resource_bytes(&resources));
         let total = add_output_bytes(self.output_bytes, returned_bytes);
         if total > u64::from(self.limits.max_output_bytes) {
@@ -1002,65 +785,41 @@ impl<'request> Processor<'request> {
             omit_loaded_resources(&mut resources, limit);
             let primary_total = add_output_bytes(self.output_bytes, primary_bytes);
             if primary_total <= u64::from(self.limits.max_output_bytes)
-                && let Ok(analysis) = &mut outcome
+                && let Ok(result) = &mut analysis
             {
-                analysis.expanded = Err(ProjectExpansionError::Incomplete(limit));
+                result.expanded = Err(ProjectExpansionError::Incomplete(limit));
                 self.output_bytes = primary_total;
             } else {
-                outcome = Err(ProjectTargetError::Incomplete(limit));
+                analysis = Err(ProjectTargetError::Incomplete(limit));
             }
         } else {
             self.output_bytes = total;
         }
-        let config_key = config.as_ref().map(|snapshot| snapshot.path.clone());
-        let published_config = if let Some(config) = self.published_configs.get(&config_key) {
-            Arc::clone(config)
-        } else {
-            let config_source_id = config
-                .as_ref()
-                .and_then(|snapshot| self.filesystem_source_id_for_path(&snapshot.path).ok())
-                .map(|value| SourceId::new(value.as_str()));
-            let published = Arc::new(ProjectConfigSnapshot::from_loaded(
-                config.as_deref(),
-                resolved_config.as_ref(),
-                config_source_id,
-            ));
-            self.published_configs
-                .insert(config_key, Arc::clone(&published));
-            published
-        };
-        let exposed_path =
-            memory_source.map_or_else(|| Some(path), |source| source.exposed_path.clone());
-        let write = outcome
+        let write = if analysis
             .as_ref()
-            .is_ok_and(|analysis| analysis.expanded.is_ok())
-            .then_some(())
-            .and(exposed_path.as_ref())
-            .and_then(|path| {
-                self.request_state
-                    .write_authority(&source_id, path)
-                    .and_then(|policy| {
-                        policy.inspect_candidate_no_symlinks(path).ok().map(|_| {
-                            crate::ProjectWriteCapability::new(
-                                path.clone(),
-                                policy,
-                                Arc::clone(&original_source),
-                            )
-                        })
-                    })
-            });
-        let source = outcome.is_ok().then_some(original_source);
-        let replacement_source = outcome.is_ok().then_some(replacement_source).flatten();
-        target_result(TargetResultParts {
+            .is_ok_and(|result| result.expanded.is_ok())
+            && let (Some(path), Some(original)) = (&path, &original)
+            && let Some(policy) = self.request_state.write_authority(&source_id, path)
+            && policy.inspect_candidate_no_symlinks(path).is_ok()
+        {
+            Some(crate::ProjectWriteCapability::new(
+                path.clone(),
+                policy,
+                Arc::clone(original),
+            ))
+        } else {
+            None
+        };
+        ProjectTargetResult {
             source_id,
-            path: exposed_path,
-            source,
-            replacement_source,
+            path,
+            source: if analysis.is_ok() { original } else { None },
+            replacement_source: if analysis.is_ok() { replacement } else { None },
             write,
-            config: published_config,
+            config,
             resources,
-            outcome,
-        })
+            analysis,
+        }
     }
 
     fn resolve_config_at(
@@ -2455,7 +2214,10 @@ fn returned_resource_bytes(resources: &[ProjectResourceResult]) -> usize {
         .iter()
         .map(|resource| match &resource.outcome {
             ProjectResourceOutcome::Loaded { source }
-                if resource.kind != ProjectResourceKind::Config =>
+                if !matches!(
+                    resource.kind,
+                    ProjectResourceKind::Config | ProjectResourceKind::Primary
+                ) =>
             {
                 source.len()
             }
@@ -2473,29 +2235,6 @@ fn omit_loaded_resources(resources: &mut [ProjectResourceResult], limit: Project
         if matches!(resource.outcome, ProjectResourceOutcome::Loaded { .. }) {
             resource.outcome = ProjectResourceOutcome::LoadedOmitted { limit };
         }
-    }
-}
-
-fn target_result(parts: TargetResultParts) -> ProjectTargetResult {
-    let TargetResultParts {
-        source_id,
-        path,
-        source,
-        replacement_source,
-        write,
-        config,
-        resources,
-        outcome,
-    } = parts;
-    ProjectTargetResult {
-        source_id: SourceId::new(source_id.as_str()),
-        path,
-        source,
-        replacement_source,
-        write,
-        config,
-        resources,
-        analysis: outcome,
     }
 }
 
