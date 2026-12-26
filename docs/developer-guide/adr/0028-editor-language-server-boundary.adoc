@@ -12,7 +12,7 @@ archiveとhashの検証、展開、cache、排他制御および障害からの�
 editor API上で保守する必要があり、Language Serverの配布仕様を変えるたびに両拡張の変更と検証が必要でした。
 
 ADR 0027は、六製品のrelease trainを分ける一方で、``lspApiVersion``と``managedLspVersion``によって拡張が
-特定のLanguage Serverを管理することを決めました。この仕組みは版番号の完全一致を避けますが、拡張が
+特定のLanguage Serverを管理することを決めました。この仕組みはバージョン番号の完全一致を避けますが、拡張が
 Language Serverを配布・更新する責務と、独自の互換性判定を残します。LSPには初期化時にclientとserverが
 対応機能を交換する標準のcapabilityがあります。
 
@@ -27,9 +27,10 @@ Language Server、VS Code拡張およびZed拡張は、引き続き異なる製�
 ``adocweave-lsp``を探します。利用者が導入した実行ファイルを常に優先し、自動取得は最後の手段とします。
 自動取得した実行ファイルの導入先は拡張が所有し、利用者が導入したものへ影響しません。
 
-自動取得は、公開済みGitHub Releaseのうちtagが``adocweave-lsp/v``で始まるものから最新版を選びます。
-拡張はLanguage Serverの版を固定せず、``managedLspVersion``のような対応版の宣言を持ちません。取得済みの版は
-残し、同じ版を取得し直しません。対応するplatformの成果物がない場合は自動取得へ進まず、対応するOSと
+自動取得は、公開済みGitHub Releaseのうちtagが``adocweave-lsp/v``で始まるものから最新のバージョンを選びます。
+拡張はLanguage Serverのバージョンを固定せず、``managedLspVersion``のような対応バージョンの宣言を持ちません。
+取得済みのバージョンは保持し、取得し直しません。
+対応するplatformの成果物がない場合は自動取得へ進まず、対応するOSと
 architectureを示して失敗します。
 
 === 取得したarchiveの検証
@@ -52,7 +53,7 @@ VS CodeとZedが提供する標準LSP client APIへ委ねます。拡張独自�
 
 === 互換性の判定範囲
 
-拡張とLanguage Serverの製品バージョン、``lspApiVersion``または固定した対応版の一覧を互換条件にしません。
+拡張とLanguage Serverの製品バージョン、``lspApiVersion``または固定した対応バージョンの一覧を互換条件にしません。
 LSPの``initialize``で交換する標準capabilityを、利用できる機能の判定基準とします。editorのLSP clientはLanguage Serverが宣言した
 capabilityに対応する機能だけを有効にします。拡張は起動前の独自検査を追加せず、標準の初期化に失敗した場合だけ
 起動失敗として理由を利用者へ示します。
@@ -70,8 +71,8 @@ AdocWeave固有のrequest、responseまたは通知を将来追加する場合�
 **Language Serverを拡張へ同梱して同時に公開する。** 組み合わせは固定できますが、Language Serverだけの修正でも
 両拡張の再公開が必要になり、ADR 0027で分けたrelease trainを再び結合します。
 
-**拡張が対応するLanguage Serverの版を宣言する。** 取得先は決まりますが、Language Serverを更新するたびに拡張の
-再公開が必要になり、release trainを分けた意味が薄れます。公開済みreleaseから最新版を選びます。
+**拡張が対応するLanguage Serverのバージョンを宣言する。** 取得先は決まりますが、Language Serverを更新するたびに拡張の
+再公開が必要になり、release trainを分けた意味が薄れます。公開済みのリリースから最新のバージョンを選びます。
 
 **製品バージョンまたは``lspApiVersion``を事前に検査する。** 実際に利用できるLSP機能を間接的な番号から推測する
 検査処理が増えます。標準の初期化処理で交換するcapabilityを直接確認します。
@@ -87,9 +88,9 @@ archiveを展開しません。Zed拡張は照合できないため、完全性�
 package registryから導入し、その実行ファイルを設定または``PATH``で指定します。
 
 Language Serverの更新時期を利用者が選ぶ場合は、自動取得ではなく明示的な導入を使います。自動取得は、拡張が
-公開済みreleaseの最新版を選びます。
+公開済みのリリースから最新のバージョンを選びます。
 
-managed downloadを提供していた旧拡張のcacheは更新だけでは削除されません。旧版の削除機能または共通導入文書の
+managed downloadを提供していた旧拡張のcacheは更新だけでは削除されません。以前のバージョンの削除機能または共通導入文書の
 手動手順で一度だけ削除します。
 
 ADR 0013とADR 0023にある拡張とLanguage Serverを同時に配布して完全一致を要求する決定、およびADR 0027にある

@@ -26,7 +26,7 @@ classになるかを文書ではなく利用側が決める必要があります
 ``unknown``を``Diagnostic``にすると未許可のroleを診断として報告します。``lead`` roleは従来どおり
 固定class``lead``のままです。
 
-接頭辞``role-``を付けるのは、AdocWeave自身が使う固定class（`quote`、`title`など）や将来追加する固定classと
+接頭辞``role-``を付けるのは、AdocWeave自身が使う固定class（``quote``、``title``など）や将来追加する固定classと
 roleが衝突しないようにし、stylesheet側が``[class^="role-"]``のように一族として扱えるようにするためです。
 
 この方針はsource blockの言語class（``SourceLanguagePolicy``で許可した言語だけ``language-*``を出す）と同じ形です。

@@ -1,388 +1,204 @@
 = コマンドライン
 
-``adocweave``はAsciiDoc文書の変換、確認、整形およびプレビューを行います。
-入力ファイルを省略すると、標準入力を読み、結果を標準出力へ書きます。
-help、診断、要約およびエラーは英語で表示します。
-利用できるコマンドは``adocweave --help``、各コマンドのオプションは
-``adocweave <COMMAND> --help``で確認できます。
-
-== よく使うコマンド
-
-[cols="1,3",options="header"]
-|===
-|コマンド |用途
-
-|`adocweave convert manual.adoc`
-|HTMLへ変換します。
-
-|`adocweave view manual.adoc`
-|端末で読める形に整形して表示します。
-
-|`adocweave preview manual.adoc`
-|ローカルプレビューを起動します。
-
-|`adocweave serve dist/talk`
-|生成済みスライドをローカルで配信します。
-
-|`adocweave check manual.adoc`
-|文書の問題を確認します。
-
-|`adocweave format manual.adoc`
-|整形後の内容を標準出力へ書きます。
-
-|`adocweave symbols manual.adoc`
-|見出しなどの文書構造をJSONで出力します。
-
-|`adocweave rules`
-|利用できる診断規則を表示します。
-|===
-
-``-``から始まるファイル名は、``--``より後ろへ指定します。
-
-[source,console]
-----
-adocweave check -- -manual.adoc
-----
-
-== HTML変換
-
-``convert``はHTMLを標準出力へ書き、描画時の診断を標準エラー出力へ書きます。
-診断には元ファイル、行番号、UTF-8のバイト数による列番号、重要度およびcodeを表示します。
-include先の診断も、その元ファイルの位置を示します。HTMLには診断を混在させません。
-
-描画時のerrorがある場合は終了コード1、warning、informationおよびhintだけの場合は0を返します。
-読み書き、引数、stylesheetおよび上限の失敗は、それぞれの終了コードを返します。
-安全に描画できたHTMLは、描画時の診断がある場合も標準出力へ書きます。
-
-``.notes``は通常HTMLでは汎用roleです。本文は保持し、``html.roles``で許可した場合だけ
-CSS用の``role-notes`` classを付けます。``.notes``を非公開の指定として扱いません。
+原稿を検査し、差分を確かめてから修正し、ブラウザーで開けるHTMLを作ります。
+以下の例では、新しいディレクトリで `adocweave` を実行します。
+導入手順は xref:release-installation.adoc[インストールと更新]にあります。
 
 [#diagnostics]
-== 診断
+== 原稿の検査と修正
 
-``check``は問題の位置、重要度、codeおよびmessageを表示します。自動処理では、変更される可能性がある
-messageではなくcodeを使用してください。
+次の原稿を `manual.adoc` として保存します。3行目では、診断の読み方を試すために見出しの空白を省いています。
 
-出力形式は``--format human|json|github|sarif``で選びます。
+[source,asciidoc]
+----
+= 観察記録
 
-[cols="1,3",options="header"]
-|===
-|形式
-|用途と出力内容
+==朝の気温
 
-|``human``
-|端末で読むための既定形式です。問題ごとに情報を1行で表示します。
-
-|``json``
-|プログラムで処理するためのJSON配列です。問題ごとに情報をオブジェクトとして出力します。
-
-|``github``
-|GitHub Actionsが解釈できる形式です。問題を対象ファイルの該当箇所へ注釈として表示します。
-
-|``sarif``
-|静的解析結果をほかのツールへ渡すためのSARIF 2.1.0形式です。1回の実行結果をJSON文書として出力します。
-|===
-
-include先の問題も、元ファイルのパス、行番号および行内の位置で表示します。
+午前8時の気温は *18度* でした。
+----
 
 [source,console]
 ----
-adocweave check --fail-on warning --format json --summary docs
-adocweave check --fail-on warning --format github docs
-adocweave check --fail-on warning --format sarif docs > adocweave.sarif
+adocweave check manual.adoc
 ----
 
-``--summary``は重要度別の件数を標準エラー出力へ書きます。診断本体の出力には影響しません。
+3行目で、見出し記号の後に空白が必要だと報告されます。
 
-=== 診断規則
+[source,text]
+----
+manual.adoc:3:3: warning[heading-marker-space]: heading marker must be followed by a space
+----
 
-主な規則は次のとおりです。
+`3:3` は3行目の3列目、`warning` は警告、`heading-marker-space` は診断コードです。
+列は行頭を1としてUTF-8のバイト数で数えるので、日本語の後では画面の桁とずれることがあります。
+別のファイルから読み込んだ箇所の診断には、元ファイルの位置が出ます。
 
-[cols="2,4",options="header"]
-|===
-|code |内容
-
-|``asciidoc-file-link``
-|AsciiDoc文書を``link``で参照した場合に``xref``を提案します。
-
-|``non-asciidoc-xref``
-|AsciiDoc以外のファイルを``xref``で参照した場合に``link``を提案します。
-
-|``macro-boundary``
-|inline macroの直前に空白が必要な場合に報告します。既定では無効です。
-
-|``monospace-boundary``
-|単一バッククォートによる等幅表記の開始または終了条件に問題がある場合に報告します。
-|===
-
-既定で無効な規則は``--enable-rule CODE``で有効にできます。利用可能な規則は次のコマンドで確認できます。
+次の順に実行します。最初のコマンドは修正案を差分で表示します。
+`==朝の気温` が `== 朝の気温` に変わることを確かめてから、2つ目のコマンドで書き換えます。
 
 [source,console]
 ----
-adocweave rules
-adocweave rules --format json
-adocweave check --enable-rule macro-boundary document.adoc
+adocweave check --fix --diff manual.adoc
+adocweave check --fix manual.adoc
+adocweave check manual.adoc
 ----
 
-[#check-exit-status]
-=== 終了状態
+最後の検査で何も表示されなければ、警告は解消しています。
+`--fix` は安全に適用できると判定した修正だけを行います。
+修正範囲が重なったファイルは書き換えず、エラーを報告します。
 
-``--fail-on error``はerrorがある場合、``--fail-on warning``はerrorまたはwarningがある場合に終了コード1を返します。
-既定値は``error``です。``--fail-on never``では、診断の重要度を終了コードへ反映しません。
-
-[cols="1,4",options="header"]
-|===
-|コード |意味
-
-|0
-|処理が完了し、指定した重要度以上の診断がありません。
-
-|1
-|指定した重要度以上の診断があります。
-
-|2
-|引数またはオプションに問題があります。
-
-|3
-|ファイル、ストリームまたはリソースの読み書きに失敗しました。
-
-|4
-|入力サイズまたはリソースの上限を超えました。
-|===
-
-=== ローカル参照の確認
-
-通常の``check``は、参照先が実在するかを確認しません。相対リンク、文書間参照、画像およびinclude先を
-確認する場合は、``--project-root``で確認を許可するディレクトリを指定します。
+[#html-css]
+== ブラウザーで開くHTMLの作成
 
 [source,console]
 ----
-adocweave check --project-root . docs/manual.adoc
+adocweave convert --complete manual.adoc > manual.html
 ----
 
-参照先は記述元ファイルの親ディレクトリを基準に解決し、
-``--project-root``で指定したディレクトリの外側へ移動する参照を拒否します。
-標準入力から読み込んだ文書の相対参照は、``--project-root``で指定したディレクトリを基準に解決します。
-絶対パス、外部URL、文書内アンカーおよびscheme付き参照は確認対象外です。
+`manual.html` をブラウザーで開くと、「観察記録」と「朝の気温」が見出しになり、「18度」が太字になります。
+出力先に原稿と同じ名前を指定すると、シェルが読み取り前に原稿を空にしてしまうため、別の名前にします。
 
-一意な参照先の確認件数は``resources.max-files``までです。
-上限を超えると``local-target-limit-exceeded``を報告します。
-macOSとWindowsで信頼できない文書を確認する場合は、
-書換え不能なワークスペースへコピーしてから実行してください。
+既存のページに埋め込むときは `--complete` を外します。既定では本文のHTMLだけを出力します。
+タイトルや節の見出しも含むので、埋め込み先の見出しとの重複に注意してください。
+
+見た目を変えるには `theme.css` を用意し、`--complete` と一緒に指定します。
+
+[source,css]
+----
+body { max-width: 42rem; margin: 2rem auto; line-height: 1.8; }
+----
+
+[source,console]
+----
+adocweave convert --complete --css theme.css manual.adoc > manual.html
+----
+
+`--css` はファイルの内容を埋め込みます。`--css-url` はブラウザーから参照するURLを指定します。
+設定ファイルと合わせて16件まで、埋め込むCSSはUTF-8で1件1 MiBまでです。
+シンボリックリンクのCSS、安全でない内容や許可されていないURLは拒否します。
+
+診断は標準エラー出力に書き出すので、保存したHTMLには混ざりません。
+描画時にエラーがあった場合は、生成できた部分を出力して終了コード1を返します。
+配布前には終了コードを確認してください。通常のHTMLには発表者ノートの本文も含まれます。
+
+=== 編集中のプレビュー
+
+[source,console]
+----
+adocweave preview --port 0 --css theme.css manual.adoc
+----
+
+表示されたURLを開き、原稿を編集して保存します。読み込んだファイル、CSSや設定の変更も画面に反映されます。
+`--port 0` は空いているポートを選びます。終了するには端末で kbd:[Ctrl+C]を押します。
+
+プレビューには実ファイルを指定します。標準入力とシンボリックリンクは使えません。
+既定では同じコンピューターからだけ接続できます。外部からの接続には `--bind` と `--allow-external` が必要です。
+認証と暗号化の機能がないため、信頼できないネットワークへ公開しないでください。
+
+[#terminal-view]
+== 端末での閲覧
+
+[source,console]
+----
+adocweave view --width 80 --pager never manual.adoc
+adocweave symbols manual.adoc
+----
+
+`view` は、見出しの下に罫線を引き、本文を指定の幅で折り返します。
+画像や動画は説明、数式は原文、脚注は番号と一覧で示します。幅に収まらない表は指定の桁数を超えることがあります。
+見出しなどの名前と原稿内の位置をプログラムで使うには、`symbols` が出力するJSONを使います。
+
+幅を省くと、環境変数 `COLUMNS`、端末の幅、80桁の順に使用します。
+長い文書を端末で読むときは、既定で `PAGER` が指すプログラムか `less` が起動します。
+`--pager never` を付けるとそのまま出力します。
+
+色を消すには `--color never` を指定します。環境変数 `NO_COLOR` が空でない場合も、既定では色を付けません。
+リンクを開けない端末では `--hyperlinks never` を指定すると、リンク先を文字で確認できます。
+配色の変更は xref:project-configuration.adoc#terminal-colors[端末表示の配色]を参照してください。
 
 [#formatting]
-== 整形
+== 原稿の整形
 
-``format``は整形結果を標準出力へ書き、入力ファイルを変更しません。
-複数入力では``--check``、`--diff`または``--write``のいずれかを指定します。
-
-[source,console]
-----
-adocweave format --check docs
-adocweave format --diff --glob 'docs/**/*.adoc'
-adocweave format --write docs README.adoc
-----
-
-ディレクトリを指定すると``.adoc``ファイルを再帰的に処理します。symlinkはたどりません。
-``--write``は書換え直前に元ファイルが変更されていないことを確認し、ファイル単位で置換します。
-
-整形するのは、安全に意味を保てる段落、空行、行末空白および改行です。
-sourceブロック、数式、macro、インライン書式、見出し、属性、アンカー、リスト
-および不完全な構文は元の内容を保ちます。
-
-== 安全な自動修正
-
-``check --fix``は、常に安全と判定された修正だけを適用します。
-修正範囲が重なる場合は、そのファイルを変更せずエラーにします。
-変更内容を確認するには``--diff``を併用します。この場合はファイルを書き換えません。
+`format` は段落、連続した空行、行末の空白や改行を整えます。
+ソースコードや数式は原文を保ちます。見出し記号の後の空白など、診断に基づく修正には <<diagnostics,検査と修正>>で紹介した `check --fix` を使います。
 
 [source,console]
 ----
-adocweave check --fix docs
-adocweave check --fix --diff --summary docs
+adocweave format manual.adoc
+adocweave format --diff manual.adoc
+adocweave format --write manual.adoc
 ----
+
+最初は整形結果、次は変更箇所だけを表示し、最後のコマンドでファイルを更新します。
+整形が必要かだけを調べるには `format --check` を使います。差分があれば終了コード1を返します。
 
 [#multi-file-updates]
-== 複数ファイルの書換え
+=== 複数ファイルの書き換え
 
-``format --write``と``check --fix``は、すべての変更内容を確定してから、ファイルごとに一時ファイルへ
-書き込み、元ファイルを置き換えます。一つのファイルに不完全な内容は残しません。
-
-複数ファイル全体の一括更新は保証しません。途中の置換に失敗しても、それまでに更新したファイルを
-元へ戻しません。実行結果と終了コードを確認してください。
-
-== 色とshell completion
-
-``--color auto|always|never``で、``human``形式の診断結果、差分および``view``の出力に色を付ける条件を
-指定します。既定の``auto``は、標準出力がterminalで、かつ環境変数``NO_COLOR``が空でない値に設定されて
-いない場合だけ色を付けます。``--color always``は``NO_COLOR``より優先します。
-JSON、GitHub Actions annotationおよびSARIFには色を付けません。
-
-completion scriptは標準出力からshellの設定へ保存します。
+複数の原稿を `docs` に置いた例です。指定したディレクトリと、その下のすべてのディレクトリで
+`.adoc` ファイルを探します。シンボリックリンクはたどりません。
+複数の原稿を整形する場合は `--diff`、`--check`、`--write` のいずれかが必要です。
 
 [source,console]
 ----
-adocweave completion bash
-adocweave completion zsh
-adocweave completion fish
-adocweave completion powershell
+adocweave format --diff docs
+adocweave format --write docs
 ----
 
-== プロジェクト設定
+`format --write` と `check --fix` は、書き換えの直前に原稿の変更を確認し、ファイルごとに置き換えます。
+途中で失敗しても、すでに更新したファイルは元に戻りません。差分を確認し、失敗の原因を取り除いてから再実行します。
 
-``.adocweave.toml``、`--config`、``--no-config``および``config show``については、
-xref:project-configuration.adoc[プロジェクト設定]を参照してください。
+== 別ファイルの読み込みと参照先の検査
 
-== ローカルファイルの展開
-
-``convert``、``view``、`check`および``symbols``は、``include::``で指定したローカルファイルを既定で
-展開します。
-展開しない場合は``--no-include``を指定します。設定で無効にした展開を一度だけ有効にする場合は``--include``を
-指定します。
+原稿を分割した場合を試します。`docs/parts/birds.adoc` に「鳥を観察しました。」と書き、
+`docs/manual.adoc` に `include::parts/birds.adoc[]` の1行だけを書きます。
 
 [source,console]
 ----
 adocweave convert docs/manual.adoc
-adocweave convert --no-include docs/manual.adoc
+adocweave convert --stdin-base docs - < docs/manual.adoc
+adocweave check --project-root . docs/manual.adoc
 ----
 
-ファイル入力では、root文書の親ディレクトリを基準にinclude先を解決します。標準入力では``--stdin-base``が必要です。
-許可するディレクトリを追加する場合は``--allow-root``を複数回指定できます。相対パスは現在のディレクトリを
-基準に解決します。``..``がファイルシステムのrootを越える指定は、意図より広いディレクトリを許可することに
-なるため拒否します。
+最初の2つは `<p>鳥を観察しました。</p>` を出力します。`-` は標準入力を表します。
+ファイルでは記述元のディレクトリ、標準入力では `--stdin-base` が相対パスの基準です。
+ファイル入力では既定で読み込みます。設定にかかわらず有効にするには `--include`、止めるには `--no-include` を使います。
+`format` は読み込んだ先を書き換えません。
+
+最後のコマンドでは、相対リンクや画像などの参照先が指定したディレクトリ内に存在するかも調べます。
+外部URLには接続しません。標準入力の相対リンクは `--project-root` を基準に検査します。
+macOSやWindowsで信頼できない原稿を調べる場合は、書き換えができない環境で検査します。
+読み込みと検査の許可範囲は xref:project-configuration.adoc#resource-paths[ファイルの読み込み範囲]を参照してください。
+
+[#check-exit-status]
+== 自動検査と終了コード
 
 [source,console]
 ----
-adocweave convert --include --stdin-base docs --allow-root docs - < root.adoc
+adocweave check --fail-on warning --format github --summary docs
 ----
 
-絶対パス、`..`、scheme付きtarget、制御文字および許可したディレクトリの外側を指すsymlinkは拒否します。
-ネットワーク上のリソースは取得しません。
+GitHub Actionsで実行すると、該当行に問題を表示し、警告があれば検査に失敗します。
+`--summary` の件数は標準エラー出力に出ます。プログラムで読み取る場合は `--format json` を選び、
+診断コードで問題を識別します。診断の種類と既定値は `adocweave rules` で確認できます。
 
-個別のリソースは10 MiB、全体は50 MiB、ファイル数は10,000件までです。循環、includeの深さ、展開後の要素数と
-バイト数にも上限があります。``format``はroot文書だけを整形し、include先へ書き戻しません。
+[cols="1,4",options="header"]
+|===
+|終了コード |`check` での意味
+|0 |指定した条件での検査成功
+|1 |既定では `error`、`--fail-on warning` では `warning` 以上の診断
+|2 |引数の誤り
+|3 |ファイルなどの読み書きの失敗
+|4 |入力サイズや読み込み件数などの上限超過
+|===
 
-[#terminal-view]
-== 端末表示
-
-``view``は、文書を端末の幅に合わせて整形し、標準出力へ書きます。見出し、段落、リスト、表、admonition、
-引用およびソースブロックは、字下げ、行頭の記号および罫線で区別します。装飾がなくても構造が読めるため、
-パイプやリダイレクトでもそのまま利用できます。
-
-[source,console]
-----
-adocweave view manual.adoc
-adocweave view --width 100 docs/README.adoc
-cat manual.adoc | adocweave view -
-----
-
-折返しの桁数は次の順で決まります。
-
-. ``--width``で指定した桁数
-. 環境変数``COLUMNS``
-. 標準出力が端末の場合はその幅
-. 既定の80桁
-
-``--width``が受け付けるのは20桁から1000桁までです。字下げが深い場合でも、本文は20桁を下回らず、
-必要ならその行だけが指定した桁数を超えます。読めない幅へ押し込めないためです。
-
-色は``--color``で指定します。既定の``auto``では、標準出力が端末で、かつ環境変数``NO_COLOR``が
-空でない値に設定されていない場合だけ色を付けます。``--color always``は``NO_COLOR``より優先します。
-
-端末で表現できない要素は、内容が失われたと分かる形に置き換えます。
-
-* 画像、動画および音声は``[Image: 説明]``のように、そこに何があるかを示す1行にします。
-* 数式は評価も描画もせず、原文をそのまま表示します。
-* ソースブロックは、言語の指定がある場合に色分けします。行番号の指定がある場合は行番号を添えます。
-* 表で縦に結合したセルは、先頭の行に内容を置き、続く行を空欄にします。端末に縦の結合を描く手段がないためです。
-* 表が指定した桁数に収まらない場合は列の幅を詰めます。それでも収まらない場合は、列を3桁より狭くせず、
-  表が幅を超えることを許します。
-* リンクは表示文字列を出します。辿れる形にできない場合は、URLを後ろへ併記します。
-* 脚注は本文中へ``[1]``のような番号を置き、文書の所定の位置へ番号と本文の一覧を出します。
-* 目次は移動できないため、リンクにはせず字下げで階層を示します。
-
-出力先が先に閉じた場合は、失敗ではなく正常終了として扱います。
-``adocweave view manual.adoc | head``のように先頭だけを読む使い方のためです。
-
-画面に収まらない長さの文書は、環境変数``PAGER``が指すプログラムへ渡します。``PAGER``が未設定の場合は
-``less``を使い、色をそのまま通す指定と、1画面に収まる場合はそのまま表示する指定を与えます。
-
-[source,console]
-----
-adocweave view --pager never manual.adoc
-adocweave view --pager always manual.adoc
-PAGER='less -S' adocweave view manual.adoc
-----
-
-既定の``auto``は、標準出力が端末で、かつ組み立てた行数が画面の高さを超える場合だけpagerを起動します。
-``PAGER``を空文字列に設定した場合と、pagerを起動できなかった場合は標準出力へ書きます。pagerへ渡す場合も
-読むのは人であるため、色を付ける条件は端末へ書く場合と同じです。
-
-対応した端末では、リンクを文字列のまま辿れる形で出力します。``--hyperlinks``で条件を変えられます。
-
-[source,console]
-----
-adocweave view --hyperlinks never manual.adoc
-----
-
-既定の``auto``は、出力が端末に届き、かつ環境変数``TERM``が``dumb``でない場合に辿れる形にします。この
-形式を知らない端末は何も表示しません。辿れる形にできるURLは本文へ併記せず、``http``と``https``以外の
-URLのように辿れる形にできないものだけを併記します。読み手が見ることも辿ることもできないURLを残さない
-ためです。辿れることと色が付くことは別の条件で決まります。
-
-配色は、読む端末の背景に合わせて選べます。既定の``dark``は暗い背景、``light``は明るい背景を前提に
-した色です。
-
-[source,console]
-----
-adocweave view --theme light manual.adoc
-----
-
-``.adocweave.toml``の``[terminal]``でも指定でき、``--theme``はその指定より優先します。見出しやリンク
-などの役割ごとに色を選ぶこともできます。設定の書き方は
-xref:project-configuration.adoc#terminal-colors[プロジェクト設定]を参照してください。
-
-``[source,rust]``のように言語を指定したソースブロックは、コメント、文字列、数値、キーワード、呼び出す
-名前および定義する名前を色分けします。色はthemeに合わせて変わります。対応していない言語と、言語の指定が
-ないブロックは、ブロック全体を1色で表示します。色を付けない場合は色分けも行いません。
-
-== ローカルプレビュー
-
-通常の``preview``は完全なHTML文書をプレビュー用の画面内で表示し、既定では``127.0.0.1:4000``で配信します。表示されたURLをブラウザーで
-開いてください。終了するには kbd:[Ctrl+C]を押します。
-
-[source,console]
-----
-adocweave preview manual.adoc
-adocweave preview --port 8080 --css theme.css manual.adoc
-----
-
-ポートを自動選択する場合は``--port 0``を指定します。起点文書、include先、CSSおよびプロジェクト設定の変更は自動的に反映されます。
-連続した変更をまとめる待ち時間は``--debounce-ms``で指定できます。
-
-既定では同じ端末からだけ接続できます。ほかの端末から接続できるようにするには
-``--bind ADDRESS --allow-external``を指定します。プレビューには利用者認証とTLSによる暗号化がないため、
-信頼できないネットワークへ公開しないでください。
-
-[#html-css]
-== 完全なHTML文書とCSS
-
-``convert``は既定でHTML fragmentを出力します。完全なHTML文書を生成するには``--complete``を指定します。
-``--css``と``--css-url``は``--complete``と併用し、複数回指定できます。
-
-[source,console]
-----
-adocweave convert --complete --css theme.css --css-url https://example.com/print.css manual.adoc
-----
-
-CSSの指定はプロジェクト設定と合わせて16件までです。CSSファイルはUTF-8で、1件あたり1 MiBまでです。
-symlinkのCSSファイル、安全でない内容、許可されていないURLおよび上限を超えたCSSは拒否します。
+`--fail-on never` は診断の重要度を終了コードに反映しません。読み書きの失敗などは引き続き検出できます。
+ほかの指定方法は `adocweave check --help` のように、各コマンドのヘルプで確認できます。
 
 [#revealjs-slides]
 == reveal.jsスライド
 
-``preview``と``convert``へ``--to revealjs``を指定すると、AsciiDocの原稿をスライドとして表示・生成できます。
-``preview``は編集内容を反映し、``convert``は配布用のディレクトリまたは単一HTMLを生成します。
-保存済みのスライドは``serve``で配信できます。
-原稿の書き方、数式と引用、CSS、発表者ノート、HTMLの配布およびPDF保存は、
+原稿をスライドにするには `preview` や `convert` に `--to revealjs` を指定します。
+共有用の出力では発表者ノートを除きます。原稿の分け方、数式や引用の扱い、配布方法は
 xref:slides.adoc[スライドの作成]を参照してください。

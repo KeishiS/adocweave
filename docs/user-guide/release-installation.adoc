@@ -1,425 +1,196 @@
 = インストールと更新
 
-この文書では、native実行ファイル、WebAssemblyライブラリ、
-エディタ拡張、textlint用Processorおよびスライド用補助パッケージの導入、更新、ロールバックおよび削除を説明します。
+端末で文書を検査・変換するには、<<cli-installation,実行ファイル>>を使います。
+<<editor-language-server,エディタ>>には拡張を、Node.jsのプロジェクトには
+<<wasm-npm-installation,WebAssembly>> または <<textlint-plugin-installation,textlintのプラグイン>>を導入します。
+スライドで数式や文献を扱う場合は、<<slides-helper-installation,スライド用の補助プログラム>>も必要です。
+
+[#cli-installation]
+== 端末で使う実行ファイル
+
+https://github.com/KeishiS/adocweave/releases/latest[GitHub Releases] から自分の環境に合うZIPと、
+同じリリースの ``sha256.sum`` を空のディレクトリに保存します。
+ZIPに含まれる ``adocweave`` は、端末のコマンドとエディタの言語サーバーを兼ねます。
 
 [cols="2,3",options="header"]
 |===
-|目的
-|参照する節
-
-|CLIまたはLanguage Serverを使用
-|「配布物の選択」「取得したファイルの検証」「native実行ファイルの導入」
-
-|Webアプリへの組込み
-|xref:#wasm-npm-installation[WebAssemblyパッケージの導入]、
-xref:#wasm-library-deployment[WebAssemblyライブラリの配備]
-
-|ZedまたはVS Codeで使用
-|xref:#editor-language-server[エディタからLanguage Serverを使う]
-
-|AsciiDoc文書をtextlintで検査
-|xref:#textlint-plugin-installation[textlint用Processorの導入]
-
-|スライドのLaTeX数式とCSL引用を事前処理
-|xref:#slides-helper-installation[スライド用補助パッケージの導入]
+|環境 |ZIPのファイル名
+|Linux（Intel・AMDの64ビット） |``adocweave-x86_64-unknown-linux-musl.zip``
+|Linux（ARM64） |``adocweave-aarch64-unknown-linux-musl.zip``
+|macOS 14以降（Appleシリコン） |``adocweave-aarch64-apple-darwin.zip``
+|Windows 10 バージョン1809以降（x64） |``adocweave-x86_64-pc-windows-msvc.zip``
 |===
 
-GitHub Releaseから取得する場合は、導入前にチェックサムとArtifact Attestationを確認してください。
+=== 展開前の確認
 
-[#slides-helper-installation]
-== スライド用補助パッケージの導入
+ファイルが壊れていないか、ZIPのSHA-256と ``sha256.sum`` の該当行を照合します。
+ダウンロード先で、自分の環境に対応するコマンドを実行します。
 
-LaTeX数式またはCSLで整形する引用を含むスライドには、CLIに加えてNode.jsと
-``@adocweave/slides-helper``が必要です。数式のない本文と手書きの書誌定義だけで生成する場合は不要です。
-生成したスライドを閲覧する側にはNode.jsは必要ありません。
+* Linux　``sha256sum --check --ignore-missing sha256.sum`` で対象のZIPに ``OK`` が出ることを確認します。
+* macOS　``shasum -a 256 *.zip`` で計算した値を照合します。
+* Windows　PowerShellの ``Get-FileHash -Algorithm SHA256 *.zip`` で計算した値を照合します。
 
-npm Registryの配布版は、版を指定して導入します。必要なNode.jsの版はパッケージの
-link:../../packages/slides-helper/package.json[``engines.node``]を確認してください。
-
-[source,console]
-----
-npm install --global --ignore-scripts @adocweave/slides-helper@X.Y.Z
-----
-
-パッケージには監査した実行時の依存一式を同梱し、導入時に依存の版を再選択しません。
-更新またはロールバックでは、同じコマンドへ取得したい版を指定します。削除する場合は次のコマンドを使います。
+次に、GitHub CLI（``gh``）で、両方のファイルがこのリポジトリの公開処理から作られたことを確認します。
+例のZIPの名前は、取得したものに置き換えてください。
 
 [source,console]
 ----
-npm uninstall --global @adocweave/slides-helper
-----
-
-ソースから使う場合は、使用するcommitを固定したcheckoutの直下で依存を導入し、
-``bin.mjs``の絶対pathをCLIへ渡します。Windowsでも``PATH``上のNode.jsでこの入口を起動できます。
-
-[source,console]
-----
-npm ci --ignore-scripts --prefix packages/slides-helper
-adocweave convert talk.adoc --to revealjs --output dist/talk \
-  --slides-helper /absolute/path/to/adocweave/packages/slides-helper/bin.mjs
-----
-
-CLIは``--slides-helper``、環境変数``ADOCWEAVE_SLIDES_HELPER``、``PATH``上の既知の実行名の順で選びます。
-原稿のディレクトリや``node_modules/.bin``を自動探索せず、暗黙にnpmから取得しません。
-補助へ渡す``PATH``は絶対pathの要素だけとし、``NODE_OPTIONS``や``NODE_PATH``など``NODE_``で始まる環境変数は渡しません。
-作業ディレクトリは選択した入口が置かれたディレクトリです。Unixのnpm入口が``bin.mjs``へのリンクならリンク先を
-確定し、絶対pathの``PATH``から選んだNode.jsで直接起動します。
-明示的に指定したnative実行ファイルやscriptは、利用者が信頼した入口として直接起動します。
-補助は自身の``engines.node``を起動時に検査し、必要なバージョンを満たさない場合は、
-検出したバージョンと導入案内を返します。
-数式・引用・CSSと公開用／発表者用の指定は xref:slides.adoc[スライドの作成]を参照してください。
-
-== 配布物の選択
-
-ネイティブ実行ファイルは、``vX.Y.Z``タグのGitHub Releaseから取得します。
-現在のNixのflakeは開発用のシェルだけを提供します。Nixを使う場合も、CLIの導入には同じZIPを使用してください。
-
-[cols="2,2,2,2",options="header"]
-|===
-|用途
-|Linux
-|macOS
-|Windows
-
-|CLIとLanguage Server
-|``adocweave-<target>.zip``
-|``adocweave-<target>.zip``
-|``adocweave-x86_64-pc-windows-msvc.zip``
-
-|===
-
-``<target>``には次のいずれかを指定します。
-
-* Linux ARM64: ``aarch64-unknown-linux-musl``
-* Linux x86-64: ``x86_64-unknown-linux-musl``
-* macOS ARM64: ``aarch64-apple-darwin``
-* Windows x86-64: ``x86_64-pc-windows-msvc``
-
-32-bit環境、Windows ARM64およびIntel macOS向けの実行ファイルは配布しません。
-macOSは14.0以降、WindowsはWindows 10 version 1809以降を対象とします。
-
-macOSとWindowsの実行ファイルにはOSのコード署名を行っていないため、実行時に警告が表示される場合があります。
-macOSでGatekeeperに拒否された場合は、後述する検証を完了してから、信頼すると判断した実行ファイルだけの
-quarantine属性を削除してください。親ディレクトリへ再帰的に適用しないでください。
-
-[source,console]
-----
-xattr -d com.apple.quarantine "$ROOT/bin/adocweave"
-----
-
-== 取得したファイルの検証
-
-バージョンと配布ファイルを決め、そのバージョンのReleaseにある``sha256.sum``と一緒に
-空のディレクトリへダウンロードします。次の例では``VERSION``と``ASSET``を置き換えてください。
-
-[source,console]
-----
-VERSION=X.Y.Z
-ASSET=adocweave-x86_64-unknown-linux-musl.zip
-mkdir "adocweave-$VERSION"
-gh release download "v$VERSION" \
-  --repo KeishiS/adocweave \
-  --pattern "$ASSET" \
-  --pattern sha256.sum \
-  --dir "adocweave-$VERSION"
-cd "adocweave-$VERSION"
-sha256sum --check --ignore-missing sha256.sum
-----
-
-続いて、配布ファイルと``sha256.sum``のArtifact Attestationを確認します。
-
-[source,console]
-----
-gh attestation verify "$ASSET" --repo KeishiS/adocweave
+gh attestation verify adocweave-x86_64-unknown-linux-musl.zip --repo KeishiS/adocweave
 gh attestation verify sha256.sum --repo KeishiS/adocweave
 ----
 
-チェックサムでファイルの内容を、Artifact Attestationで配布元を確認できます。
+値が一致しない場合や出所を確認できない場合は、実行を控えて取得元を確認してください。
+macOSとWindowsでは、OS向けのコード署名がないため、起動時に警告が出ることがあります。
 
-Release画面から手動で保存した場合は、配布ファイルを正常に展開できることも確認してください。
+=== 展開と起動
 
-== native実行ファイルの導入
-
-=== LinuxとmacOS
-
-次の例ではバージョン別のディレクトリへ配置し、``current``シンボリックリンクで使用するバージョンを選びます。
-
-[source,console]
-----
-VERSION=X.Y.Z
-TARGET=x86_64-unknown-linux-musl
-PREFIX="$HOME/.local"
-ROOT="$PREFIX/lib/adocweave/$VERSION"
-
-mkdir -p "$ROOT/bin" "$PREFIX/bin"
-mkdir "native-$VERSION"
-unzip "adocweave-$TARGET.zip" -d "native-$VERSION"
-install -m 0755 "native-$VERSION/adocweave" "$ROOT/bin/adocweave"
-
-ln -sfn "$ROOT" "$PREFIX/lib/adocweave/current"
-ln -sfn "$PREFIX/lib/adocweave/current/bin/adocweave" "$PREFIX/bin/adocweave"
-----
-
-``$HOME/.local/bin``が``PATH``に含まれていない場合は、シェルの起動ファイルへ追加します。導入後は次を確認します。
+. ZIPをバージョンごとに別のディレクトリへ展開します。
+. 実行ファイルのあるディレクトリを開き、LinuxとmacOSでは ``./adocweave --version``、
+  Windowsでは ``.\adocweave.exe --version`` を実行します。
+. どのディレクトリからも起動できるように、実行ファイルのあるディレクトリを
+  コマンドの検索先（``PATH``）に加えます。端末を開き直し、次の2つを実行します。
 
 [source,console]
 ----
-command -v adocweave
 adocweave --version --json
 adocweave lsp --help
 ----
 
-補完用ファイルは xref:command-line.adoc[コマンドライン]の``adocweave completion``で生成できます。
+別のバージョンが表示されたら、LinuxとmacOSでは ``command -v adocweave``、
+Windowsでは ``Get-Command adocweave.exe`` で起動先を確認します。
+正しく起動できたら、 xref:../../README.adoc[最初の文書]を試してください。
 
-複数の利用者が使用する端末では、``$PREFIX``を``/opt/adocweave``、
-実行ファイルへのシンボリックリンクを``/usr/local/bin``へ配置します。
-検証と展開は通常利用者で行い、配置だけを管理者権限で実行してください。
+=== 更新、以前のバージョンへの復旧、削除
 
-=== Windows
+更新時も新しいZIPを検証し、別の場所へ展開します。動作を確認してから ``PATH`` と
+エディタで指定したパスを切り替えます。以前のディレクトリを残しておけば、パスを戻すだけで復旧できます。
+削除時は自分で追加したパスを外し、不要になった専用ディレクトリだけを削除します。
 
-検証済みZIPをバージョン別のディレクトリへ展開し、
-実行ファイルのディレクトリを利用者の``PATH``へ追加します。
+[#build-cli]
+== リポジトリの機能を試す場合
 
-[source,powershell]
-----
-$Version = "X.Y.Z"
-$Target = "x86_64-pc-windows-msvc"
-$Root = Join-Path $env:LOCALAPPDATA "AdocWeave\$Version"
-New-Item -ItemType Directory -Force $Root | Out-Null
-Expand-Archive "adocweave-$Target.zip" $Root
-& (Join-Path $Root "adocweave.exe") --version --json
-& (Join-Path $Root "adocweave.exe") lsp --help
+このガイドは ``main`` に対応します。使いたい機能が導入済みの ``adocweave --help`` や
+``adocweave convert --help`` にない場合は、その機能を含むリリースを選ぶか、ソースから構築します。
 
-$ManagedRoot = [Regex]::Escape((Join-Path $env:LOCALAPPDATA "AdocWeave\"))
-$Previous = [Environment]::GetEnvironmentVariable("Path", "User") -split ";" |
-  Where-Object { $_ -and $_ -notmatch "^$ManagedRoot" }
-$Next = @($Root) + $Previous
-[Environment]::SetEnvironmentVariable("Path", ($Next -join ";"), "User")
-$env:Path = $Next -join ";"
-Get-Command adocweave.exe
-----
-
-更新時は別のバージョン別ディレクトリへ展開し、動作確認後に``PATH``を切り替えます。
-ロールバックする場合は、以前の``$Version``を指定して``PATH``の更新部分を再実行します。
-
-== 更新とロールバック
-
-新しいバージョンは既存のディレクトリへ上書きせず、別のディレクトリへ展開して検証します。
-LinuxとmacOSでは``current``、Windowsでは``PATH``を切り替えた後に``--version --json``を確認してください。
-ロールバックの確認が終わるまで、以前のディレクトリは削除しません。
-
-WebAssemblyパッケージ、textlint用Processor、VS Code拡張およびZed拡張は、それぞれ独立したバージョンを持ちます。
-native実行ファイルは``vX.Y.Z``タグ、npmパッケージとエディタ拡張は各導入元に表示されるバージョンを使用します。
-エディタ拡張は起動時に実行ファイルのバージョンを比較せず、LSPの初期化で利用できる機能を判断します。
-
-[#textlint-plugin-installation]
-== textlint用Processorの導入
-
-``@adocweave/textlint-plugin-asciidoc``はnpm registryから導入します。
-対応環境はNode.js 24.19.0以上とtextlint 15.8系です。
+Rustを用意し、取得したリポジトリの直下で次を実行します。
+必要なRustのバージョンは link:../../rust-toolchain.toml[rust-toolchain.toml]で確認できます。
+Linuxでは xref:../../CONTRIBUTING.adoc#development-environment[Nixの開発環境]も使えます。
+このリポジトリのNix設定は開発用です。
 
 [source,console]
 ----
-npm install --save-dev textlint@15.8.0 \
-  @adocweave/textlint-plugin-asciidoc@X.Y.Z
+cargo build --locked -p adocweave
+./target/debug/adocweave --version
 ----
 
-``.textlintrc.json``ではProcessorと文章規則を別々に指定します。
-文章規則のパッケージも開発用依存へ追加してください。
-
-..textlintrc.json
-[source,json]
-----
-{
-  "plugins": ["@adocweave/asciidoc"],
-  "rules": {
-    "preset-ja-technical-writing": true
-  }
-}
-----
-
-既定では``.adoc``、``.asciidoc``および``.asc``を認識します。
-
-[source,console]
-----
-npx textlint "docs/**/*.{adoc,asciidoc,asc}"
-----
-
-includeの展開と自動修正には対応しません。
-
-更新時は``package.json``のバージョンを変更し、``npm install``を実行します。
-ロールバックする場合は以前のバージョンを指定するか、``package-lock.json``を戻して``npm ci``を実行します。
-削除は次のコマンドで行います。
-
-[source,console]
-----
-npm uninstall --save-dev @adocweave/textlint-plugin-asciidoc
-----
-
-[#wasm-npm-installation]
-== WebAssemblyパッケージの導入
-
-npmから導入する場合は、使用するバージョンを指定します。
-
-[source,console]
-----
-npm install @adocweave/wasm@X.Y.Z
-----
-
-ブラウザでは``@adocweave/wasm``を、Node.jsでは``@adocweave/wasm/direct``をimportします。
-APIの詳細は xref:../developer-guide/core-profile.adoc#wasm-api[WebAssembly API]を参照してください。
-
-更新する場合はバージョンを変更して``npm install``を実行します。削除は次のコマンドで行います。
-
-[source,console]
-----
-npm uninstall @adocweave/wasm
-----
-
-[#wasm-library-deployment]
-== WebAssemblyライブラリの配備
-
-npmで導入した``@adocweave/wasm``の``worker``と``wasm``ディレクトリを、相対位置を保って静的配信します。
-公開APIは``worker/index.mjs``、TypeScriptの型定義は``worker/index.d.mts``です。
-
-[source,javascript]
-----
-import { AdocWeaveClient, defaultAssetUrls } from "./worker/index.mjs";
-
-const entryUrl = new URL("./worker/index.mjs", import.meta.url);
-const client = new AdocWeaveClient(defaultAssetUrls(entryUrl));
-const result = await client.analyze({
-  source: { text: "= Title\n\nText\n" },
-  products: {
-    html: { documentMode: "fragment" },
-    diagnostics: true,
-  },
-});
-console.log(result.html, result.diagnostics);
-----
-
-Viteでアプリを構築する場合は、導入したパッケージの``worker``と``wasm``をアプリの``public``の下へ
-ディレクトリごとコピーします。Viteはこの2つを、構築先の``dist``に同じ名前で配置します。
-パッケージを更新したら両方をコピーし直します。
-
-同じオリジンの``/reader/``で公開する例では、``vite build --base /reader/``で構築します。
-次のように公開先のパスを使うと、ブラウザーは``/reader/worker/``からWeb Workerを、
-``/reader/wasm/``からWebAssemblyを読み込みます。
-
-[source,typescript]
-----
-import { AdocWeaveClient, defaultAssetUrls } from "@adocweave/wasm";
-
-const entry = new URL(`${import.meta.env.BASE_URL}worker/index.mjs`, location.origin);
-const client = new AdocWeaveClient(defaultAssetUrls(entry));
-----
-
-APIの詳細は xref:../developer-guide/core-profile.adoc#wasm-api[WebAssembly API]を参照してください。
-
-[cols="2,3",options="header"]
-|===
-|拡張子
-|Content-Type
-
-|``.mjs``、``.js``
-|``text/javascript``
-
-|``.wasm``
-|``application/wasm``
-
-|``.html``
-|``text/html; charset=utf-8``
-|===
-
-これらのファイルは同じオリジンから配信します。CSPでは少なくとも
-``script-src 'self' 'wasm-unsafe-eval'``、``worker-src 'self'``および``connect-src 'self'``を許可します。
-HTML結果をDOMへ挿入する場合は、利用側で内容を検証し、表示用sandboxを適用してください。
-プレビューを``iframe``の``srcdoc``に表示する場合、目次のリンクを押すと、既定では親ページのURLを基準に
-移動します。HTML断片の先頭に``<base href="about:srcdoc">``を置くと、同じプレビュー内の節へ移動できます。
+以降の例では、``adocweave`` を構築した実行ファイルのパスに置き換えます。
+Windowsでの既定のパスは ``.\target\debug\adocweave.exe`` です。
 
 [#editor-language-server]
-== エディタからLanguage Serverを使う
+== エディタで使う場合
 
-VS Code拡張とZed拡張は、必要なLanguage Serverを自動取得します。VS Code拡張は取得時にチェックサムを
-確認しますが、Zed拡張は確認しません。Artifact Attestationはどちらも確認しません。
+言語サーバーは、開いている原稿を解析して、問題のある位置や参照先をエディタに返すプログラムです。
+どちらの拡張もAdocWeave 0.51.0以降の実行ファイルを使います。
+設定した絶対パス、エディタ側の ``PATH``、GitHub Releasesからの自動取得の順で
+``adocweave`` を探します。拡張と実行ファイルのバージョンを揃える必要はありません。
 
-自分で検証した版や特定の版を使用する場合は、この文書の手順で``adocweave``を導入し、エディタの設定へ
-その実行ファイルの絶対パスを指定してください。``PATH``上にある``adocweave``も自動取得より優先されます。
-Language Serverの起動コマンドは``adocweave lsp``です。
-
-[#zed-installation]
-=== Zedへの導入
-
-ZedのExtensions画面から、言語認識と構文強調を提供する``AsciiDoc``拡張を導入します。続いてこのリポジトリを取得し、
-``Install Dev Extension``または``zed: install dev extension``から``editors/zed``を選択します。
-この開発用拡張がLanguage Serverとの接続を提供します。
-
-Zedで実行ファイルを指定すると、拡張が通常渡す引数が省かれることがあります。
-``lsp.adocweave.binary.path``に絶対パスを、``lsp.adocweave.binary.arguments``に``["lsp"]``を設定します。
-指定がなければ``PATH``を確認し、見つからない場合は最新の安定版GitHub Releaseから対応するネイティブ実行ファイルを
-取得します。拡張とネイティブ実行ファイルのバージョンは一致していなくても構いません。
+自動取得時にVS Code拡張はチェックサムを確認し、Zed拡張は確認しません。
+どちらもGitHubの出所証明は確認しません。出所を確認したものを使うには、
+<<cli-installation,検証済みの実行ファイル>>を次の設定で指定します。
 
 [#vscode-installation]
-=== VS Codeへの導入
+=== VS CodeとVSCodium
 
-``adocweave.adocweave``はOpen VSX RegistryとVisual Studio Marketplaceから導入できます。
-発行者は``adocweave``です。使用するエディタに対応するコマンドを実行します。
+VS Codeでは次を実行します。VSCodiumでは ``code`` を ``codium`` に置き換えます。
 
 [source,console]
 ----
-codium --install-extension adocweave.adocweave
 code --install-extension adocweave.adocweave
 ----
 
-拡張は``adocweave lsp``を使用するため、native実行ファイルは0.51.0以降が必要です。拡張の版と
-native実行ファイルの版を一致させる必要はありません。利用できる機能は、Language Serverが初期化時に示す
-LSP capabilityに基づいて決まります。capabilityは、Language Serverが対応している機能をエディタへ伝える情報です。
+拡張の発行者は ``adocweave`` です。ワークスペースが制限モードのときは拡張が起動しません。
+実行ファイルを指定するには、マシンの設定で
+``adocweave.server.path`` に絶対パスを入れ、``AdocWeave: Restart Language Server`` を実行します。
+更新、以前のバージョンの選択、削除は拡張の管理画面から行えます。
 
-特定の拡張版を導入する場合は、拡張IDの後ろに版を指定します。
+[#zed-installation]
+=== Zed
 
-[source,console]
-----
-code --install-extension "adocweave.adocweave@X.Y.Z"
-----
+. 拡張画面で ``AsciiDoc`` を導入します。言語の認識と構文強調を担当します。
+. ``zed: install dev extension`` を実行し、取得したリポジトリの ``editors/zed`` を選びます。
+  これで言語サーバーに接続できます。
+. 実行ファイルを指定する場合は、``lsp.adocweave.binary.path`` に絶対パスを、
+  ``lsp.adocweave.binary.arguments`` に ``["lsp"]`` を設定します。
 
-Language Serverの場所を指定する場合は、machine scopeの``adocweave.server.path``へ絶対パスを設定します。
-設定の変更後は``AdocWeave: Restart Language Server``で再起動してください。
+更新・削除は拡張画面から行います。動かない場合は
+xref:../developer-guide/zed-development.adoc#zed-development-install[設定例と動作確認]を参照してください。
 
-レジストリから導入した拡張の更新には、エディタの拡張管理機能を使用します。以前の版へ戻す場合は、
-拡張画面から版を選ぶか、上のコマンドで版を指定します。
+[#textlint-plugin-installation]
+== textlintで文章を検査する場合
 
-== 削除
-
-Zedではdev extensionを、VS Codeでは拡張画面または次のコマンドで拡張を削除します。
-
-[source,console]
-----
-code --uninstall-extension adocweave.adocweave
-----
-
-LinuxとmacOSでは、導入したバージョンとAdocWeaveが管理するシンボリックリンクだけを削除します。
+Node.jsのプロジェクトで次を実行します。既存のプロジェクトでは、利用中のtextlintが
+プラグインの link:../../packages/textlint-plugin-asciidoc/package.json[対応範囲]に入るか先に確認してください。
+別途、文章のどこを指摘するかを決める規則を選びます。
 
 [source,console]
 ----
-VERSION=X.Y.Z
-PREFIX="$HOME/.local"
-rm "$PREFIX/bin/adocweave"
-rm "$PREFIX/lib/adocweave/current"
-rm -rf "$PREFIX/lib/adocweave/$VERSION"
-rmdir --ignore-fail-on-non-empty "$PREFIX/lib/adocweave"
+npm install --save-dev textlint@^15.8.0 @adocweave/textlint-plugin-asciidoc
 ----
 
-``$PREFIX/bin``やエディタの保存領域全体を再帰的に削除しないでください。別のバージョンを残す場合は、先に
-``current``をそのバージョンへ切り替えます。
+link:../../packages/textlint-plugin-asciidoc/README.md[規則の指定と実行例]に従って設定します。
+プラグインは ``include`` を展開しません。``--fix`` を付けても原稿は書き換えません。
 
-Windowsでは利用者の``PATH``からAdocWeaveのディレクトリだけを除き、対象バージョンのディレクトリを削除します。
+[#wasm-npm-installation]
+== WebアプリやNode.jsで使う場合
+
+プロジェクトのディレクトリで次を実行します。CLIのインストールは不要です。
+
+[source,console]
+----
+npm install @adocweave/wasm
+----
+
+Node.jsでは ``@adocweave/wasm/direct`` を使います。ブラウザーでは
+``@adocweave/wasm`` を使い、画面の操作とは別の処理で原稿を解析します。
+
+[#wasm-library-deployment]
+=== ブラウザーへの配備
+
+導入したパッケージの ``worker`` と ``wasm`` を同じ親ディレクトリに置き、同じサイトから配信します。
+更新時は両方を一緒に入れ替えてください。配信の設定、Viteの例、解析の取り消しは
+link:../../packages/wasm/README.md[WebAssemblyの使い方]を参照してください。
+利用できる項目は導入したバージョンの型定義で確認できます。
+
+=== npmパッケージの更新と削除
+
+CLIとnpmパッケージは別々にバージョンを管理します。更新や復旧には、導入時のコマンドで
+パッケージ名の後ろに ``@X.Y.Z`` を付け、必要なバージョンを指定します。
+使わなくなった場合は ``npm uninstall`` に対象のパッケージ名を渡します。
+
+[#slides-helper-installation]
+== 数式と引用を含むスライドを作る場合
+
+LaTeX数式や外部の文献データを使う場合は、作成する側にNode.jsと
+``@adocweave/slides-helper`` が必要です。閲覧する側には不要です。
+
+ソースから試すときは、<<build-cli,CLIと同じリポジトリ>>の直下で次を実行します。
+後の例で使う ``ADOCWEAVE_SLIDES_HELPER`` は、この端末で有効です。
+
+[source,console]
+----
+npm ci --ignore-scripts --prefix packages/slides-helper
+export ADOCWEAVE_SLIDES_HELPER="$PWD/packages/slides-helper/bin.mjs"
+----
+
+PowerShellでは2行目を次のように置き換えます。
 
 [source,powershell]
 ----
-$ManagedRoot = [Regex]::Escape((Join-Path $env:LOCALAPPDATA "AdocWeave\"))
-$Next = [Environment]::GetEnvironmentVariable("Path", "User") -split ";" |
-  Where-Object { $_ -and $_ -notmatch "^$ManagedRoot" }
-[Environment]::SetEnvironmentVariable("Path", ($Next -join ";"), "User")
-Remove-Item -Recurse (Join-Path $env:LOCALAPPDATA "AdocWeave\$Version")
+$env:ADOCWEAVE_SLIDES_HELPER = (Resolve-Path packages/slides-helper/bin.mjs).Path
 ----
+
+Node.jsの条件は link:../../packages/slides-helper/package.json[パッケージの設定]にあります。
+
+対応するバージョンがnpmに公開されている場合の導入と、使うプログラムの選択順は
+link:../../packages/slides-helper/README.md[スライド用補助パッケージの使い方]、
+原稿の例は xref:slides.adoc#slides-math-citations[数式と引用]を参照してください。

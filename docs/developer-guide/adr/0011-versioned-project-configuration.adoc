@@ -8,7 +8,7 @@
 == 背景
 
 CLI、Language Serverおよびエディタadapterは、解析、Lint、include、整形およびHTML出力の設定を
-別々の入力から構築しています。この構造では同じworkspaceで利用側ごとに結果が変わり、設定field、
+別々の入力から構築しています。この構造では同じワークスペースでも利用側ごとに結果が変わり、設定field、
 既定値および検証規則の追加も重複します。
 
 設定ファイルがfilesystem rootやnetwork accessを無条件に許可すると、repositoryを開くだけでhost権限が
@@ -32,11 +32,11 @@ resource、local target、formatterおよびHTMLの責務別sectionを持ち、�
 homeディレクトリの展開、command置換およびremote設定を提供しません。
 
 設定の優先順位は、組み込み既定値、単一のプロジェクト設定、明示的なconsumer overrideの順です。
-CLIは入力ファイルの親から現在のディレクトリまで、Language Serverは文書の親から所属workspace rootまでを
-探索の開始ディレクトリと終了ディレクトリを定めます。終了ディレクトリより上の親設定を探索せず、include先ごとにも再探索しません。明示設定pathは
+CLIは入力ファイルの親から現在のディレクトリまで、Language Serverは文書の親から所属するワークスペースのルートまでを
+設定の探索範囲とします。この範囲より上のディレクトリは探索せず、include先ごとにも再探索しません。明示設定pathは
 自動探索を停止し、設定を無効にする操作も提供します。相対pathは設定ファイルのディレクトリを基準にします。
 
-プロジェクト設定はpolicy入力でありauthorityではありません。設定からworkspace外のroot、network、
+プロジェクト設定はpolicy入力でありauthorityではありません。設定からワークスペース外のルート、ネットワーク、
 組み込み上限を超えるresource budgetまたは任意commandの実行を許可しません。追加authorityはCLI引数、
 editor trustまたは埋込みhost APIから明示的に与えます。外部属性値、CSS本文および文書断片はerrorや
 通常logへ含めず、設定表示でも既定で伏せます。

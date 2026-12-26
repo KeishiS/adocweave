@@ -21,7 +21,7 @@ Zed拡張に、製品ごとに別のバージョン、タグ、GitHub Releaseを
 
 一つのコミット、一つのバージョン、一つの``vX.Y.Z``タグおよび一つのGitHub Releaseを、リポジトリ全体の公開単位と
 します。バージョンの正本は、リポジトリ直下の``Cargo.toml``にある``workspace.package.version``とします。
-Rust workspaceに属する各crateは、Cargo標準の``version.workspace = true``でこの値を継承します。npmパッケージと
+Rustのワークスペースに属する各クレートは、Cargo標準の``version.workspace = true``でこの値を継承します。npmパッケージと
 エディタ拡張を含むその他の設定ファイルにあるバージョン項目も、この値から同期します。製品ごとの正本は持ちません。
 
 次の配布物と公開APIに同じバージョンを設定します。
@@ -37,9 +37,10 @@ Rust crate専用の配布用圧縮ファイルとRelease Notesは廃止します
 Release Notesに``Rust API``の項目を設けて記載します。
 
 複数の配布物または公開APIに変更がある場合は、利用者への影響が最も大きい変更に合わせて一つの更新種別を選びます。
-メジャーバージョンが0の間は、互換性のない変更と互換性を保つ機能追加をminor版、互換性を保つ修正をpatch版とします。
-1.0.0以降は、互換性に応じて版番号を決めるSemantic Versioningに従い、互換性のない変更をmajor版とします。
-最初の統合版には、いずれかの製品で公開済みの最大のバージョンより大きい値を使用します。公開済みの番号を別の内容へ
+メジャーバージョンが0の間は、互換性のない変更と互換性を保つ機能追加でマイナーバージョンを、
+互換性を保つ修正でパッチバージョンを上げます。
+1.0.0以降は、Semantic Versioningに従い、互換性のない変更でメジャーバージョンを上げます。
+統合後の最初のバージョンには、いずれかの製品で公開済みの最大のバージョンより大きい値を使用します。公開済みの番号を別の内容へ
 再利用しません。
 
 === 単一のnative実行ファイル
@@ -71,14 +72,14 @@ VS Code拡張とZed拡張は、設定で指定した絶対パス、``PATH``、�
 xref:0023-publication-boundary.adoc[ADR 0023]を参照してください。以下は置き換え前の判断です。
 ====
 
-一つのGitHub Releaseへ、その版のnative実行ファイルの圧縮ファイル、npmパッケージ、VSIXおよびZed拡張の
+一つのGitHub Releaseへ、そのバージョンのネイティブ実行ファイルの圧縮ファイル、npmパッケージ、VSIXおよびZed拡張の
 配布用圧縮ファイルを添付します。
 Open VSX、Visual Studio Marketplace、npmの二つのパッケージおよびCachixには、機能変更のない配布物も含めて
 毎回新しいバージョンを公開します。Zed拡張はGitHub Releaseへの添付までを対象とし、外部の拡張配布サービスへは
 投稿しません。
 
 すべてを公開することは、OSS全般で一般的な方針ではありません。実行ファイルとエディタ拡張の公開単位はOSSによって
-異なります。AdocWeaveでは、機能変更の有無を判定する処理、公開先の選択およびどの製品版が対応するかを示す表を
+異なります。AdocWeaveでは、機能変更の有無を判定する処理、公開先の選択および製品ごとの対応バージョンを示す表を
 廃止するために、外部サービスへの送信と機能変更のない拡張への更新通知を受け入れます。
 
 GitHub Releaseを一次公開先とするADR 0023の方針を維持します。npmパッケージとVSIXは、GitHub Releaseへ添付して
@@ -117,7 +118,7 @@ OIDCおよび公開先の資格情報はstable tagから実行した各公開job
 == 参考にする標準機能とOSS
 
 バージョンの継承には、
-link:https://doc.rust-lang.org/cargo/reference/workspaces.html#the-package-table[Cargo workspaceの``package``表]を
+link:https://doc.rust-lang.org/cargo/reference/workspaces.html#the-package-table[Cargoのワークスペースの``package``表]を
 使用します。一つの``vX.Y.Z``タグから一つのGitHub Releaseを作る構成は、cargo-distの
 link:https://axodotdev.github.io/cargo-dist/book/reference/concepts.html#announcements-selecting-apps[Announcement]に
 合わせます。native実行ファイルの形は、 link:https://docs.deno.com/runtime/reference/cli/lsp/[Denoの``deno lsp``]や

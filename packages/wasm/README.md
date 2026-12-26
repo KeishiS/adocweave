@@ -1,113 +1,97 @@
-# AdocWeave WebAssembly package
+# @adocweave/wasm
 
-[![npm](https://img.shields.io/npm/v/%40adocweave%2Fwasm?label=npm)](https://www.npmjs.com/package/@adocweave/wasm)
-[![License](https://img.shields.io/npm/l/%40adocweave%2Fwasm)](#ライセンス)
-
-`@adocweave/wasm`は、AsciiDoc文書の解析とHTML変換をブラウザとNode.jsで利用するためのWebAssemblyライブラリです。
-
-## インストール
+ブラウザーとNode.jsでAsciiDocを解析し、HTMLや見出し、診断を取得できます。RustとAdocWeaveの実行ファイルは不要です。
 
 ```console
 npm install @adocweave/wasm
 ```
 
-## 入口の選択
+## Node.jsでHTMLを作る
 
-| 入口 | 用途 | 処理の取り消し |
-|---|---|---|
-| `@adocweave/wasm` | ブラウザのWeb Worker | `AbortSignal`に対応 |
-| `@adocweave/wasm/direct` | Node.jsでの逐次処理 | 非対応 |
-
-ブラウザでは既定の入口を使います。Web Workerで処理するため、文書の編集中も画面操作を続けられます。
-静的サイトの生成など、Node.jsで処理を一つずつ実行する場合は`direct`を使います。
-
-## ブラウザ
-
-```javascript
-import { AdocWeaveClient, defaultAssetUrls } from "@adocweave/wasm";
-
-const entryUrl = new URL("./worker/index.mjs", import.meta.url);
-const client = new AdocWeaveClient(defaultAssetUrls(entryUrl));
-const controller = new AbortController();
-
-const result = await client.analyze({
-  source: { text: "= Title\n\nAsciiDoc text" },
-  products: { html: true },
-}, { signal: controller.signal });
-
-preview.textContent = result.html;
-```
-
-入力が変わり、前の処理が不要になった場合は`controller.abort()`を呼びます。異なる文書を同時に処理する場合は、文書ごとにclientを作成します。
-
-## Node.js
+次の内容を `convert.mjs` に保存し、`node convert.mjs` を実行します。`direct` は同じプロセスで原稿を順に処理します。
 
 ```javascript
 import { analyze } from "@adocweave/wasm/direct";
 
-const result = await analyze({
-  source: { id: "docs/example.adoc", text: source },
+const { html } = await analyze({
+  source: { text: "= 観察記録\n\n朝の気温は *18度* でした。" },
   products: { html: true },
 });
+console.log(html);
 ```
 
-同梱したWebAssemblyは最初の呼び出しで初期化されます。通常はWebAssemblyファイルの場所を指定する必要はありません。
+## ブラウザーで原稿を解析する
 
-## `canonicalAst`を使っていた場合の移行
+編集画面では、画面操作とは別に処理を進められる Web Worker を使います。パッケージの `worker/` と `wasm/` を同じ親ディレクトリにコピーし、両方を同じオリジンから配信します。
 
-Workerと`direct`のどちらでも、`products`から`canonicalAst`を削除します。`false`を指定していた場合も項目ごと削除してください。残っていると、ほかに有効な指定があっても要求全体が`invalid-request`で失敗します。
-
-たとえば見出しを取得するには、`document`を要求して結果を直接参照します。
+次の例では `app.mjs` をその親ディレクトリに置き、HTMLから `<script type="module" src="./app.mjs"></script>` で読み込みます。結果はブラウザーのコンソールに出ます。
 
 ```javascript
-const { document } = await analyze({
-  source: { text: "= 記録\n\n== 本の感想" },
-  products: { document: true },
-});
-console.log(document.structure.headings);
+import { AdocWeaveClient, defaultAssetUrls } from "./worker/index.mjs";
+
+const entry = new URL("./worker/index.mjs", import.meta.url);
+const client = new AdocWeaveClient(defaultAssetUrls(entry));
+const controller = new AbortController();
+try {
+  const result = await client.analyze({
+    source: { text: "= 観察記録\n\n朝の気温" },
+    products: { html: true, diagnostics: true },
+  }, { signal: controller.signal });
+  console.log(result.html, result.diagnostics);
+} finally {
+  client.dispose();
+}
 ```
 
-属性の出現箇所には`attributeOccurrences`を、構文要素とトークンのバイト範囲を確認するには`syntax`を指定します。`syntax`は人が読める文字列です。JSONとして解析することはできません。
+編集中はクライアントを使い回し、不要になった要求を `controller.abort()` で取り消します。新しい要求には新しい `AbortController` を用意し、画面を閉じるときに `dispose()` を呼びます。`direct` では取り消せません。
 
-表のセルやインライン要素を含む文書全体を親子関係に沿ってたどる用途には、WebAssemblyの出力だけで置き換えられる項目がありません。必要な場合は、Rustの`adocweave-core`で`Analysis::document()`からブロックをたどる方法を検討してください。
+### Viteで配信する場合
 
-## 静的サイトへの記事の組み込み
+`public/worker/` と `public/wasm/` に配置します。アプリ側では上の例のインポートと `entry` の定義を次のように変えます。`vite build --base /reader/` で構築すると、ブラウザーは `/reader/worker/` と `/reader/wasm/` から読み込みます。
 
-サイトのテンプレートで記事名を`h1`にする場合は、本文のタイトルを省き、最初の節を`h2`にします。同梱の[記事と目次の例](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/example/article.mjs)をNode.js 24の開発環境で実行すると、1つの原稿から記事のHTMLを生成できます。
+```typescript
+import { AdocWeaveClient, defaultAssetUrls } from "@adocweave/wasm";
+const entry = new URL(`${import.meta.env.BASE_URL}worker/index.mjs`, location.origin);
+```
+
+- `.mjs` と `.js` は `text/javascript`、`.wasm` は `application/wasm` で配信します。更新時は両ディレクトリを一緒に入れ替えます。
+- コンテンツセキュリティポリシー（CSP）では `script-src 'self' 'wasm-unsafe-eval'`、`worker-src 'self'`、`connect-src 'self'` を許可します。
+- 信頼できない原稿の変換結果は、内容を検査して表示領域を隔離します。プレビュー用の `iframe` で `srcdoc` を使う場合は、HTML断片の先頭に `<base href="about:srcdoc">` を置くと目次のリンクがフレーム内を指します。
+
+## 静的サイトに記事を組み込む場合
+
+この節では [記事と目次の例](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/example/article.mjs) を同梱したパッケージを使います。`example/article.mjs` がない場合は、[変更履歴](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/CHANGELOG.md)で必要なバージョンを確認してください。
 
 ```console
 node node_modules/@adocweave/wasm/example/article.mjs > article.html
 ```
 
-例では、次の設定で本文と目次の情報を一緒に取得します。
+サイト側で記事名を `h1` にし、目次と属性を表示する場合は、HTML、文書構造、文書ヘッダの属性をまとめて要求します。
 
 ```javascript
 import { analyze } from "@adocweave/wasm/direct";
 
-const { html, document, headerAttributes } = await analyze({
-  source: { text: source },
-  products: {
-    html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
-    document: true,
-    headerAttributes: true,
-  },
-});
-const category = new Map(headerAttributes).get("category");
-const labels = new Map(document.structure.headings.map(h => [h.id, h.displayTitle]));
+const text = "= 観察記録\n:category: 気象\n\n== 朝の気温\n\n18度でした。";
+const products = {
+  html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
+  document: true,
+  headerAttributes: true,
+};
+const result = await analyze({ source: { text }, products });
+console.log(result.html, result.document.structure.headings);
+console.log(new Map(result.headerAttributes).get("category"));
 ```
 
-`category`には本文中で変更する前の値が入ります。目次の各項目は`labels.get(entry.id)`で表示名を取得します。同じ名前の節が複数あっても、リンク先はIDで区別できます。サイト側で表示する文字列と属性値はHTML用にエスケープしてください。
+本文からは記事名、著者、改訂情報が省かれます。タイトルへの参照には同じIDを使い、タイトル内の脚注は本文に移します。
 
-タイトルを省くと著者と改訂情報も本文には表示されません。この例ではどちらも省略しています。必要ならテンプレートで別途表示します。タイトルを参照するリンクのために、テンプレートの`h1`には元のタイトルと同じIDを付けます。タイトル内の脚注は参照元が消えるため本文へ移してください。
+目次の表示名は `result.document.structure.headings` の `displayTitle` をIDで引きます。本文で上書きされる前の属性は `new Map(result.headerAttributes)` で参照できます。テンプレートに埋め込む文字列はHTML用にエスケープしてください。
 
-## ブラウザへの配備
+## 従来の構文木からの移行
 
-`worker`と`wasm`の相対位置を保ったまま、同じオリジンから配信してください。`defaultAssetUrls`には、配備した`worker/index.mjs`のURLを渡します。
+通信形式19では、`products` から `canonicalAst` を削除します。`false` でも項目が残っていると `invalid-request` になります。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。JSONの木をたどる用途には、Rustの `Analysis::document()` を検討してください。
 
-`.mjs`と`.js`は`text/javascript`、`.wasm`は`application/wasm`として配信します。CSPでは、少なくとも`script-src 'self' 'wasm-unsafe-eval'`、`worker-src 'self'`および`connect-src 'self'`を許可してください。
-
-詳しい配備方法は[WebAssemblyライブラリの配備](https://github.com/KeishiS/adocweave/blob/main/docs/user-guide/release-installation.adoc#wasm-library-deployment)、APIは[WebAssembly API](https://github.com/KeishiS/adocweave/blob/main/docs/developer-guide/core-profile.adoc#wasm-api)を参照してください。
+導入したバージョンの型定義、[WebAssembly API](https://github.com/KeishiS/adocweave/blob/main/docs/developer-guide/core-profile.adoc#wasm-api)、[変更履歴](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/CHANGELOG.md)で対応範囲を確認できます。
 
 ## ライセンス
 
-[MIT License](LICENSE-MIT)または[Apache License 2.0](LICENSE-APACHE)を選択できます。
+[MIT License](https://github.com/KeishiS/adocweave/blob/main/LICENSE-MIT)または[Apache License 2.0](https://github.com/KeishiS/adocweave/blob/main/LICENSE-APACHE)を選べます。

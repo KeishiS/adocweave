@@ -35,7 +35,7 @@ packageをbinary cacheへ送信します。
 
 == 検討した代替案
 
-**各実行ファイルを別のpackageにする。** 導入する実行ファイルを選べますが、Cargo workspaceを二度構築する経路と
+**各実行ファイルを別のpackageにする。** 導入する実行ファイルを選べますが、Cargoのワークスペースを二度構築する経路と
 cache対象が増えます。CLIとLSPは同じsource revisionから提供するため、一つのpackageを維持します。
 
 **すべてのCI toolを一つのshellへ含める。** shell名は減りますが、fuzz検査だけが必要とするnightly Rustと、browser検査

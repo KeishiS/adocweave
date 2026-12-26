@@ -12,18 +12,17 @@ AdocWeave adds AsciiDoc syntax highlighting, diagnostics, navigation, completion
 
 ## Installation
 
-VS Code 1.138.0 or later, or a compatible editor with the same API support, is required.
-
-Install `adocweave.adocweave` from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=adocweave.adocweave) or [Open VSX](https://open-vsx.org/extension/adocweave/adocweave). The official publisher is `adocweave`.
+Use VS Code 1.138.0 or later, or a compatible editor. Install the extension published by `adocweave`. In VSCodium, replace `code` with `codium`.
 
 ```sh
 code --install-extension adocweave.adocweave
-codium --install-extension adocweave.adocweave
 ```
+
+The extension is disabled in Restricted Mode. In a trusted workspace, open a file named `manual.adoc` and type `==Title`. Once the server starts, the editor marks the missing space. Change the line to `== Title` to clear the warning.
 
 ## Language Server
 
-The extension requires AdocWeave 0.51.0 or later. It uses the first available executable from:
+The extension runs `adocweave lsp` (AdocWeave 0.51.0 or later). It looks for the executable in this order.
 
 1. The absolute path in the machine-level `adocweave.server.path` setting.
 2. `adocweave` on the extension host's `PATH`.

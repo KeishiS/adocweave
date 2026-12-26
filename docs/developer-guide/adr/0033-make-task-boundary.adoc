@@ -31,7 +31,7 @@ native配布計画の検査を一つの実行計画へ合成します。独立�
 
 Makefileにはtask間の依存関係、実行するtoolおよび引数だけを置きます。archiveの構築、展開、内容一覧、再構築および
 checksum比較は``tools/``以下の専用scriptへ置きます。Web向けとNode.js向けで共通するWebAssemblyのcompileは一つの
-private taskへ集約し、binding生成だけを分けます。workspace全体のtestに含まれる部分testは上位gateで再実行しません。
+private taskへ集約し、binding生成だけを分けます。ワークスペース全体のテストに含まれる個別のテストは上位gateで再実行しません。
 
 == 検討した代替案
 

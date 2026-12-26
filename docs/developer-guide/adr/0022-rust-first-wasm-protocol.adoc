@@ -24,8 +24,8 @@ Browser向けWASMとJavaScriptがやり取りするJSONの形は、``protocol/pu
 
 この構成には二つの負担があります。第一に、型を追加するときはJSONだけでは足りず、生成器の内部にある
 所有型の一覧を手で更新する必要があります。Issue 580から598の作業では、この更新漏れでCIが繰り返し
-失敗しました。第二に、Rustのserdeが属性として標準で表現できる意味(``#[serde(default)]``、
-``deny_unknown_fields``、``#[serde(tag = "status")]``)を、JSONの語彙と生成器の分岐で再実装しています。
+失敗しました。第二に、Rustのserdeが属性として標準で表現できる意味(``+#[serde(default)]+``、
+``deny_unknown_fields``、``+#[serde(tag = "status")]+``)を、JSONの語彙と生成器の分岐で再実装しています。
 
 リポジトリのほかのtoolは標準toolの薄いwrapperです（HTML5検査はvalidator.nu、依存関係監査は
 cargo-denyとnpm audit、workflow構文検査はactionlint）。
@@ -45,7 +45,7 @@ Rustの型定義を正本とし、ほかの成果物を既製のlibraryで導出
   封筒の中身(requestとresponse)はWebAssembly側のserdeが``deny_unknown_fields``付きで検査するため、
   JavaScript側で同じ検査を持ちません
 
-移行の安全網として、既存の``fixtures/corpus.json``を使うworkspace testのnative corpus検査と
+移行の安全網として、ワークスペースで既存の``fixtures/corpus.json``を使って行うネイティブ側のテストと
 実際のWebAssemblyインターフェイスを通すcorpus検査をそのまま使います。これらは同じ入力に対する
 受理と拒否の結果を固定しているため、置き換えの前後で挙動が変わらないことを確認できます。
 
@@ -66,7 +66,7 @@ Rustの型定義を正本とし、ほかの成果物を既製のlibraryで導出
   リポジトリ全体では生成器の分だけ減ります
 * 型の追加はRustの変更だけで完結します。生成器の所有型一覧という、忘れやすい二重管理がなくなります
 * 公開仕様の正本が``protocol/public-api.json``から生成TypeScript宣言へ変わります。``release-claims``と
-  Release検査の照合先を移し、protocolの版と識別子は``packages/wasm/worker-protocol.mjs``が持ちます。
+  Release検査の照合先を移し、プロトコルのバージョンと識別子は``packages/wasm/worker-protocol.mjs``が持ちます。
   TypeScriptの型名がRustの名前(``WasmRequest``など)になるため、公開仕様の変更としてRelease Notesへ記載します
 * 依存が増えます(``ts-rs``または``tsify``、``schemars``、場合により``ajv``)。いずれもMITまたはApache-2.0で、
   dependency governanceの許可範囲に収まります。配布するWebAssemblyへ入らないよう、schema生成のderiveは

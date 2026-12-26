@@ -18,7 +18,7 @@ Release Notes生成器は、``release/unchanged-contracts.json``に列挙したC
 
 == 決定
 
-Release Notesへ、外部から利用する仕様が前の版から変わっていないという文を自動生成しません。
+Release Notesへ、外部から利用する仕様が前のバージョンから変わっていないという文を自動生成しません。
 ``release/unchanged-contracts.json``と``release-claims``を廃止します。
 
 機械生成する内容は、現在の正本から直接決まる値に限定します。CLI引数、Language Server protocol、設定Schema、

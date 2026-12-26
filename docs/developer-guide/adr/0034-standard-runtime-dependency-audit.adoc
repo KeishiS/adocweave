@@ -33,7 +33,7 @@ license本文を同梱する保守的な対応を採用します。ブラウザ�
 
 同梱するブラウザーライブラリは、上流がbuild用依存へ分類していても配布runtimeです。Reveal資産の取得元と
 digestを記録した``sources.json``からnpm audit用の一時manifestとlockfileを生成します。取得archiveと同梱資産の
-対応、license本文、およびnotes popupのscriptを検査し、監査用の版一覧は恒久保存しません。
+対応、license本文、およびnotes popupのscriptを検査し、監査用のバージョン一覧は恒久保存しません。
 
 ビルド専用npm依存はmanifestとlockfileへ固定し、``npm ci --ignore-scripts``による取得時のintegrity検証に委ねます。
 観測したlicense集合の別目録、lockfileを再掲する依存目録、空の例外一覧およびDependabot設定の完全一致検査は

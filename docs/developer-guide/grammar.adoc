@@ -1,37 +1,15 @@
-= 文法の詳細
+= 文法と不完全な入力の扱い
 
-この文書では、AdocWeaveが受け付けるAsciiDocの文法、置換および回復規則を定義します。
-通常の文書を書くときは xref:../user-guide/syntax-support.adoc[対応しているAsciiDocの書式]を参照してください。
-ここで「〜しなければならない」と書く箇所は、実装とテストが従う規則です。位置はUTF-8のバイト数で表し、先頭を0とします。
+原稿を解析するときは、行単位の命令を処理し、ブロックの範囲を決め、その中の書式や参照を読み取ります。
+ここでは見分け方と、途中までしか書かれていない場合の扱いを説明します。
+原稿を書くときは xref:../user-guide/syntax-support.adoc[書式の例]を参照してください。
 
-== プリプロセッサ
+以下の文法は拡張バッカス・ナウア記法（EBNF）で示します。引用符で囲んだものは原稿に書く文字です。
+角括弧は省略可能な部分、波括弧は0回以上の繰り返し、縦棒は選択肢を表します。
 
-プリプロセッサは文書構造の解析前に、次のdirectiveを行単位で処理します。
+== 行と前処理
 
-* `include::target[]`
-* `ifdef::name[]`
-* `ifndef::name[]`
-* `ifeval::[expression]`
-* `endif::[]`
-
-行頭のbackslashはdirectiveをliteral化します。Include属性は``tag``、`tags`、`lines`、`leveloffset`、
-`indent`、UTF-8の``encoding``および``optional``を扱います。属性listでは引用符内のcommaを区切りとしません。
-
-``optional``は参照先がスナップショットにない場合だけ空展開します。安全でないtarget、循環、不正なencoding、
-構文エラーまたは処理上限の超過は省略しません。ワイルドカード指定と、URIで指定したリソースの
-ネットワーク取得は扱いません。
-
-文書属性のset、unsetおよび再定義は、root文書とinclude文書を展開する読込順に適用します。
-Include targetとconditional directiveは到達時点の属性状態で評価します。選択されなかったブランチと
-区切り付きblock内部の属性操作は状態を変更しません。複数行の属性値全体を一つの操作として扱い、
-継続行がdirectiveの形で始まってもプリプロセッサ命令として解釈しません。文書外から渡した属性は
-固定値とし、文書中の操作では変更しません。本文の``{counter:name}``と``{counter2:name}``参照は、
-属性行と同じ読込順の操作としてその位置で値を次へ進め、属性行の履歴に``Counter``操作として記録します。
-``counter2``は値を表示しません。
-
-== 字句モデル
-
-入力は正しいUTF-8でなければなりません。行を次のように定義します。
+入力はUTF-8です。原文の先頭を0とするバイト位置で範囲を表し、空白、改行、不完全な表記も保持します。
 
 [source,ebnf]
 ----
@@ -39,20 +17,20 @@ line        = content, [ line-ending ] ;
 line-ending = LF | CRLF ;
 ----
 
-単独のCRは内容です。lossless層は全バイトと元の改行を保持しなければなりません。
-別途指定しない限り、ブロックマーカーは列0でのみ認識します。
+単独のCRは本文です。特記がなければブロックの開始記号は行頭でのみ認識します。
 
-数式の内容は不透明な文字列として保持し、AsciiDocの置換を適用しません。明示した``latexmath``はLaTeX、
-``asciimath``はAsciiMathを表します。``stem``はその位置で有効な文書属性``stem``を参照し、
-値が``latexmath``、``latex``または``tex``ならLaTeX、それ以外、空または未設定ならAsciiMathを選びます。
-文書外の固定属性、属性値の展開、本文の再定義および解除には、通常の文書属性と同じ規則を適用します。
-明示記法には文書属性を適用しません。
-``stem``ブロックの2番目の位置属性がある場合は、その値を文書属性より優先して同じ規則で記法を選びます。
+. ``include::target[]``、``ifdef::name[]``、``ifndef::name[]``、``ifeval::[expression]``、``endif::[]``
+  は行ごとに処理します。行頭のバックスラッシュで命令をそのまま表示できます。
+. 取り込みと条件分岐には、その行を読んだ時点の属性値を使います。主文書と取り込んだ文書の属性は
+  読んだ順で設定、再定義、解除します。外部から固定した属性、選ばれなかった分岐、区切りブロック内の
+  属性行では値が変わりません。属性の継続行は命令に見えても属性値の一部です。
+. 本文の ``+{counter:name}+`` と ``+{counter2:name}+`` はその位置で値を一つ進め、属性の履歴に
+  ``Counter`` として残します。``counter2`` は値を表示しません。
 
-数式ブロックのstyleは、ID、roleおよびoptionと同じ属性行にも別の属性行にも記述できます。
-数式の``source_range``はブロックメタデータから終了区切り行まで、``content_range``は数式本文だけを表します。
-各範囲はinclude後の文書の位置を保持し、include元の位置は既存のsource mapから取得します。
-空の数式、閉じていない数式および数式のバイト数上限を超えた内容は保持し、``invalid-stem``を報告します。
+取り込みで使える指定は ``tag``、``tags``、``lines``、``leveloffset``、``indent``、UTF-8の ``encoding``、
+``optional`` です。引用符内のコンマでは区切りません。ワイルドカード指定やネットワーク取得は扱いません。
+``optional`` で省けるのは参照先がない場合だけです。許可範囲外、循環、不正な文字コード、構文エラー、
+上限超過は失敗として扱います。
 
 == 文書とブロック
 
@@ -61,8 +39,10 @@ line-ending = LF | CRLF ;
 document       = [ document-header ], { blank-line | [ block-metadata ],
                    (heading | break | literal-block | literal-paragraph | math-block
                    | delimited-block | list | unsupported | paragraph) } ;
-document-header = document-title, [ author-line ], [ revision-line ],
-                  { document-attribute }, blank-line ;
+document-header = ( document-title, [ author-line ], [ revision-line ],
+                    { document-attribute }
+                  | document-attribute, { document-attribute } ),
+                  [ blank-line ] ;
 blank-line     = { " " | TAB } ;
 paragraph      = paragraph-line, { paragraph-line } ;
 paragraph-line = nonblank content not beginning another recognized block ;
@@ -107,92 +87,107 @@ delimited-block = opening-delimiter, line-ending,
 opening-delimiter = "--" | table-delimiter
                   | four-or-more of "/", "=", "-", ".", "*", "+", or "_" ;
 table-delimiter = table-separator, "===" ;
-table-separator = any single Unicode scalar value except "=" ;
+table-separator = a Unicode scalar other than whitespace, controls or "=" ;
 matching-delimiter = exactly the same bytes as opening-delimiter ;
 ----
 
-``linenums``、``%linenums``および``options=linenums``は同じ行番号表示指定です。``start``は
-``linenums``と同時に指定した1以上の10進整数だけを開始行として採用します。不正な``start``は診断し、
-開始行1へ回復します。``start``を重複指定した場合は最初の値だけを採用し、その値が不正でも後続値へ
-切り替えません。行番号表示指定の重複と属性内の記述順序は意味を変えません。
-未知のsource optionは``invalid-attribute``として診断し、blockはsource blockのままです。
+=== 見出しと文書ヘッダ
 
-source blockは独立した構文ではなく、結合済みblock metadataの先頭positional属性（style）が``source``の
-listing block（``----``）、または``[,LANGUAGE]``のようにstyleが空で2番目のpositional属性が言語である
-listing blockです。2番目のpositional属性を言語、3番目以降と``%option``、``options=``をsource optionとして読み、
-``#id``、``.role``、``%option``の短縮形（``[source#id,rust]``）も先頭positional属性の一部として扱います。
-block title、anchor、属性行の並び順には依存しません。言語のない``[source]``は``missing-source-language``を
-診断します。
+文書の先頭で ``=`` が一つの見出しはタイトルです。直後の著者行と改訂行を保持し、最初の空行で
+ヘッダを終えます。タイトルがない場合も、節見出しや数式ブロックでヘッダは終わります。
+その後の属性行を本文の属性として認識させるには空行が必要です。
 
-文書headerは先頭の連続行だけであり、最初の空行で終了します。文書タイトル直後の著者行と
-改訂行を型付きmetadataとして保持します。``doctype``の既定値は``article``であり、``book``では本文中の
-level-0見出しをpartとします。``[discrete]``または``[float]``付き見出しはsection階層へ入れません。
-header終端から最初のsectionまたはpartまでのblock列をpreambleとし、人工的なblock nodeは作りません。
+``=`` が2〜6個ならレベル1〜5の節です。``doctype`` の既定は ``article`` で、``book`` では本文中の
+レベル0の見出しが部を表します。``discrete`` と ``float`` の見出しは節の階層に含めません。
+ヘッダの後から最初の節または部までのブロックが前文です。前文全体を囲む要素は解析時に作りません。
 
-文書内容より前に現れる最初の1個マーカーの見出しは文書タイトルです。2個から6個の
-マーカーはセクションレベル1から5を表します。それ以外の位置または深さでも、問題情報を
-付与した見出しノードとして保持し、利用側がソースを破棄せず回復できるようにします。
+=== 属性とブロックの結び付け
 
-ブロックmetadata行と``----``の間に空行を許可しません（空行で区切られたmetadataは対象blockのない
-metadata列です）。インデントした属性と区切りは認識しません。文書属性は文書headerおよびrootのblock間で認識します。
+文書属性はヘッダと文書直下のブロック間で認識します。行末が半角空白とバックスラッシュで終わるときだけ
+次の行を取り込み、継続記号、改行、次行の先頭空白を半角空白一つにします。空白、プラス、空白、
+バックスラッシュで終わる場合はプラスを残して改行します。元の各行、字下げ、行末、継続記号の範囲も残します。
 
-文書タイトルがない場合も、節見出しや数式ブロックでヘッダーは終了します。
-その後の属性行には、本文中の属性を認識するための空行が必要です。
+ブロックのタイトル、ID、属性行は空行を挟まず直後のブロックに結び付けます。順番は自由ですが、各行の
+順序と範囲は保持します。字下げした属性や区切りは認識しません。二重引用符内のコンマは区切りません。
+``[source#id,rust]`` のように先頭の値に続く ``#id``、``.role``、``%option`` はスタイルと分けて扱います。
+未知の指定は文字列で保持し、解析時点でHTMLの属性に変換しません。
 
-文書属性値の物理行が正確なspaceとbackslashで終わる場合だけ、次の物理行を同じ値として
-取り込みます。通常の継続marker、改行および次行の先頭空白は1個のspaceへ畳みます。
-space、plus、space、backslashで終わるhard breakは、plusを値へ残して改行へ畳みます。
-source表現、畳み込み後の値、各物理行、indent、内容、行末および継続markerのbyte rangeを
-区別して保持します。
+=== 区切りで決まる本文の扱い
 
-ブロックメタデータ行は空行を挟まず直後のブロックへ結合します。複数行のソース順と
-各値のUTF-8バイト範囲はsyntax treeから復元可能でなければなりません。二重引用符内のcommaは
-属性区切りとしません。先頭のpositional属性は``style``に続けて``#id``、``.role``、``%option``の
-shorthandを書け、styleとshorthandを分けて保持します。未知のstyle、role、optionおよびnamed属性は文字列として保持し、
-Parserが出力バックエンドの属性へ変換してはいけません。example blockの``%collapsible`` option
-（``options=``でも可）は折りたたみのpresentationへ解決し、``%open``は初期状態を展開にします。対象ブロックのないメタデータ列は
-``Unsupported``としてlosslessに回復します。
+開始と終了の区切りはバイト単位で一致する必要があります。同じ種類を入れ子にするときは長さを変えます。
 
-delimiterはcomment、example、listing、literal、open、sidebar、pass、quoteまたはtableの
-container kindへ一意に分類します。example、open、sidebarおよびquoteはcompound、comment、listing、
-literalはverbatim、passはraw、tableはtable content modelです。rawは安全であることを意味せず、
-rendererが必ず明示的に扱う危険な入力型です。同じkindの入れ子には異なる長さのdelimiterを使い、
-閉じdelimiterは開始delimiterとbyte単位で一致しなければなりません。compoundの深さは
-``max_block_depth``で制限します。
+[cols="1,3",options="header"]
+|===
+|種類 |本文の読み方
+|例、オープンブロック、サイドバー、引用
+|子ブロックを解析します。深さは ``max_block_depth`` で制限します。
+|コメント、リスティング、リテラル
+|本文はそのまま保持します。字下げした区切りや長い区切りも本文です。
+|パススルー
+|書式を置換しません。HTML出力時にはエスケープします。
+|表
+|列や結合範囲を確定してから、セルごとの書式で解析します。
+|===
 
-`NOTE:`、`TIP:`、`IMPORTANT:`、``WARNING:``および``CAUTION:``で始まり、colonの後に空白と内容を持つ段落は
-admonition paragraphです。``[NOTE]``等の同じstyleをexampleまたはopen blockへ付けた場合も同じ意味を持ちます。
-``[quote,AUTHOR,CITATION]``または``[verse,AUTHOR,CITATION]``をquote delimiterへ付ける場合、最初の位置付き属性は
-style、二番目と三番目はそれぞれattributionとcitationです。未知styleは汎用metadataとして保持します。
+``NOTE:``、``TIP:``、``IMPORTANT:``、``WARNING:``、``CAUTION:`` の後に空白と内容が続く段落は注意書きです。
+例やオープンブロックに ``[NOTE]`` などを付けても同じです。例では ``%collapsible`` または
+``options=collapsible`` で折りたたみ、``%open`` で初期状態を展開にします。
+引用区切りの ``quote`` と ``verse`` は、2番目の値を著者、3番目を出典として扱います。
 
-``[source,LANGUAGE]``と``[,LANGUAGE]``は同じsource verbatim blockを導きます。文書属性``source-language``が
-有効なlisting blockはその既定言語を用いますが、``[listing]``はこの変換を明示的に抑止します。
+=== ソースと数式
 
-表delimiterの先頭文字はcell separatorです。既定は``|===``であり、AsciiDoc cell内の入れ子表では
-``!===``を使います。delimiterの先頭文字がその表のseparatorとなり、開始・終了delimiterは同じseparatorを
-使わなければなりません。separatorは空白、制御文字および``=``以外の単一Unicode scalarとします。``,``と``:``は
-明示``format``がない場合にそれぞれCSVとDSVを選ぶ短縮delimiterでもあります。
-`header` optionは先頭rowをheaderへ、`noheader` optionは自動推論を抑止してbodyへ確定します。
-両方が指定された場合は``header``を優先します。
-どちらもない場合、開始delimiter直後の最初の物理行が非空で、その直後の物理行が空なら先頭rowを
-headerとして推論します。先頭空白を除いて``//``で始まるline commentは、この2行を選ぶ前に除外します。
-PSVで空行後も先頭cellのAsciiDoc内容が継続する場合と、quote内で改行する区切り形式のrowは自動推論の
-対象にしません。明示``cols``がなく自動推論の候補となる場合は、最初の非comment recordのcell数を
-列数とします。それ以外は最もcell数の多いrecordから列数を推論します。確定したsectionはtable semanticの
-``TableRow``だけが所有します。
+リスティングの ``[source,LANGUAGE]`` と ``[,LANGUAGE]`` は同じ意味です。文書属性 ``source-language`` は
+言語を指定しないリスティングの既定値となり、``[listing]`` で適用を抑止できます。
+言語のない ``[source]`` は ``missing-source-language`` を報告します。
 
-``cols``のcommaで区切った各column specは、空であっても一列として数えます。空のspecは幅、配置および
-styleを指定しない既定列です。したがって``cols=",,"``は既定列を三列定義し、空のspecも列数上限へ
-含めます。属性値全体が空の場合は明示列を持たず、入力から列数を推論します。
+3番目以降の値、``%option``、``options=`` はオプションです。行番号の3通りの表記は重複や順序に関係なく
+同じ意味です。``start`` は行番号付きで1以上の10進整数を指定したときだけ有効です。
+最初の値が不正なら診断して1に戻し、後続の値には切り替えません。未知の指定には ``invalid-attribute`` を
+返し、ソースブロックとして扱い続けます。
 
-表の解析は``ScannedTable``、``ConfiguredTable``、``LaidOutTable``の順に前段の値を消費します。
-scanは入力形式ごとのcell範囲を保持し、configurationは列、表示属性、headerおよびfooterを確定します。
-layoutはspanを物理rowへ一度だけ配置します。cell内容はlayout後に確定済みのstyleを使って解析するため、
-公開``Table``のcellを再配置したり、inline解析済みの内容を別形式へ置き換えたりしません。
-AsciiDoc形式のcellは親Parserの深さとnode budgetを共有して子blockを直接解析します。
+数式内の書式や属性は置換しません。``latexmath`` と ``asciimath`` は記法を直接指定します。
+``stem`` はブロックの2番目の値を優先し、なければその位置の ``stem`` 属性を使います。
+``latexmath``、``latex``、``tex`` はLaTeX、それ以外と空・未設定はAsciiMathです。
+IDや役割はスタイルと別の行にも書けます。``source_range`` は先行する指定から終了区切りまで、
+``content_range`` は式の本文です。取り込み前の位置は xref:server-execution.adoc#source-map[ソースマップ]で求めます。
 
-リテラルおよびソースの内容は不透明です。開始区切りと等しい行がブロックを閉じます。
-より長い行やインデントした区切り状の行は内容として扱います。
+=== 表の区切り、見出し行、列数
+
+区切りの先頭1文字をセルの区切りに使います。通常は ``|===``、AsciiDoc形式のセル内の表では
+``!===`` です。``format`` の指定がなければ、コンマでCSV、コロンでDSVを選べます。
+
+. ``header`` なら先頭行を見出しとし、``noheader`` なら本文とします。併記時は ``header`` を優先します。
+. 指定がなければ先頭空白を除いて ``//`` で始まる行を飛ばし、開始区切りの直後が非空行、続く行が
+  空行なら先頭行を見出しとします。PSVで最初のセルのAsciiDocが空行後も続く場合と、引用符内で改行する
+  レコードは推測の対象外です。
+. ``cols`` をコンマで分けた各指定は空でも一列です。``cols=",,"`` なら幅や配置を指定しない3列で、
+  列数の上限にも数えます。値全体が空なら指定なしです。
+. 列数の指定がなければ、見出しを自動判定する候補では最初のコメント以外のレコード、
+  それ以外では最もセル数の多いレコードから列数を求めます。
+
+見出し、本文、末尾の区分は行に保持します。セルの結合範囲は一度だけ配置します。
+AsciiDoc形式のセルも、親のブロックと共通の深さ・要素数の上限を使います。
+
+== リスト
+
+[source,ebnf]
+----
+unordered-list-item = "*", { "*" }, (" " | "\t"), principal-text ;
+ordered-list-item   = ".", { "." }, (" " | "\t"), principal-text ;
+description-list-item = term, ( "::" | ":::" | "::::" | ";;" ),
+                        ( (" " | "\t"), principal-text
+                        | line-ending, [ principal-text ] ) ;
+principal-text      = inline-sequence,
+                      { line-ending, principal-continuation-line } ;
+principal-continuation-line = { " " | "\t" }, inline-sequence ;
+list-continuation   = "+", line-ending,
+                      { block-metadata }, (literal-block | delimited-block | paragraph) ;
+----
+
+空行を挟まない段落行と字下げした行は同じ項目の本文です。兄弟や子のリスト記号、独立ブロックの開始、
+単独の ``+`` で項目本文を終えます。改行と字下げは解析結果に残し、HTMLでは通常の空白として扱います。
+定義リストの説明は用語と同じ行か次の行から始めます。次の行からなら、その行頭が説明の開始位置です。
+説明のない用語が続くと、後の用語と説明を共有します。
 
 == インライン構文
 
@@ -209,158 +204,84 @@ link             = URL, [ "[", inline-sequence, "]" ] ;
 cross-reference  = "<<", anchor-id, [ ",", inline-sequence ], ">>"
                  | "xref:", reference-destination,
                    "[", inline-sequence, "]" ;
-unordered-list-item = "*", { "*" }, (" " | "\t"), principal-text ;
-ordered-list-item   = ".", { "." }, (" " | "\t"), principal-text ;
-description-list-item = term, ( "::" | ":::" | "::::" | ";;" ),
-                        ( (" " | "\t"), principal-text
-                        | line-ending, [ principal-text ] ) ;
-principal-text      = inline-sequence,
-                      { line-ending, principal-continuation-line } ;
-principal-continuation-line = { " " | "\t" }, inline-sequence ;
-list-continuation   = "+", line-end,
-                      { block-metadata }, (literal-block | delimited-block | paragraph) ;
 inline-math      = ("stem:[" | "latexmath:[" | "asciimath:["), opaque-math, "]" ;
 hard-break       = " +", line-ending ;
 ----
 
-順序なし・順序付き・定義リストの``principal-text``は、空行を挟まない通常段落行とインデント行を一つの
-項目本文として扱います。兄弟・子リストのマーカー、独立ブロックの開始行および単独の``+``は項目本文を
-終了します。改行とインデントは入力範囲を保つため解析結果へ残しますが、HTMLでは通常の段落内空白として
-折り畳みます。
+同じ段落の連続行は改行を保持して一続きに読みます。空行を越えて次の段落や見出しへは進みません。
+先に始まる書式やリンクを選び、同じ位置ならリンクと相互参照を優先します。
 
-定義リストの説明文は``用語::``と同じ行に置くほか、次の行から始められます。マーカー行に本文がない
-場合、項目本文の範囲は最初の継続行の先頭から始まります。本文のない用語行が連続する場合、
-それらの用語は直後の項目と結合し、一つの説明文を共有します。
+=== 書式の開始と終了
 
-EBNFには次の区切り記号条件を追加します。
+* 単一記号は内側に空白や同じ記号が隣接せず、外側に語の一部が隣接しないときに使えます。
+  有効な開始記号と、その後の最初の有効な同種の終了記号を組にします。
+* 語を構成するのはUnicodeの文字と数字です。日本語で使う文字のうち
+  link:../../crates/adocweave-core/src/cjk.rs[日本語の境界判定]に該当するものは語の区切りです。
+* 単一バッククォートでは ``_`` も語の一部です。直前がコロン、セミコロン、``}`` なら開始できません。
+  語中でも等幅にするには二重バッククォートを使います。
+* 二重の星印、アンダースコア、バッククォートは前後の文字に依存しません。連続する記号を左から2文字ずつ
+  分け、最初の同種の組までを囲みます。中身が空なら通常の文字として残します。
+* 強調と斜体の中は再帰的に解析します。等幅の内容は再解析せず、両端に ``+`` があれば表示から除きます。
 
-- 直後に空白でも同一markerでもないUnicode scalarが存在し、直前のscalarが存在しないか
-  marker固有の語構成文字以外である開始記号
-- 直前に空白でも同一markerでもないscalarが存在し、直後のscalarが存在しないか
-  marker固有の語構成文字以外である終了記号
-- 最初の有効な開始記号と、その後の最初の同種の有効な終了記号の選択、および
-  同順位におけるsource順の優先
-- 等幅内容の不透明性、および強調・斜体内容の再帰的な解析
-- 数式内容の不透明性、および属性、書式、linkその他のAsciiDoc置換の非適用
-- 所定のtoken先頭位置に限定したURL、email、`link:`、`xref:`、`stem:`、``latexmath:``、``asciimath:``および
-  標準macroの認識、escape用backslash直前の一つ前の文字による開始位置の判定、ならびに
-  短縮xrefの``<<``に対する開始位置条件の非適用
-- 既定の再帰深さ上限32、および上限到達spanのテキスト化と
-  ``nesting-limit-exceeded``の報告
+=== エスケープ
 
-語構成文字はUnicodeの文字と数字です。ただし、日本語の文で使われる文字のうち、``crate::cjk``が
-判定するものは、隣接する位置を単語の区切りと見なすため、語構成文字から除き、constrained形式の
-開始・終了位置として認めます。これはUnicodeの文字と数字をすべて単語の内部として扱う仕様との意図的な差です。
+書式、属性参照、URL、マクロ、アンカーの直前に奇数個のバックスラッシュがあれば、最後の一つだけを
+表示から除いて認識を抑止します。偶数個ならすべて残して認識します。ただし二重の書式記号の直前にある
+二つのバックスラッシュは両方を除きます。抑止した記号と対になる終了記号も新しい書式を開始しません。
+末尾の単独のバックスラッシュは残します。内容をそのまま保持する範囲ではエスケープを解釈しません。
 
-unconstrained形式はstrongの``**``、emphasisの``__``およびmonospaceの二重バッククォートを
-前後の文字に依存せず認識します。同種markerの連続runは左から2文字ずつpair候補へ分割し、最初の
-開始候補に対する最初の同種候補を終了記号とします。空pairは通常テキストとして保持します。
-単一バッククォートでは語構成文字に``_``を加え、開始記号の直前が
-`:`、``;``または``}``の場合も認識しません。これらの位置では二重バッククォートを使用します。
-二つの単一バッククォートが開始と終了の条件のどちらかを満たさない場合は、
-全体を通常テキストとして保持し、対全体の元範囲に``monospace-boundary``を付与します。
-この診断は二重バッククォートの使用を案内しますが、修正候補は返しません。
-組版用引用符とpassthroughを先に認識し、その不透明な範囲は開始・終了条件の診断対象から除きます。
-この回復は審容modeと厳格modeで共通であり、開始・終了条件の違反だけを理由に文書の意味解析を拒否しません。
-対応する書式、属性参照、URL、macroおよびanchor開始記号の直前にある奇数個の
-連続バックスラッシュは、その最後の一つで認識を抑止し、最後の一つだけを表示値から除きます。
-偶数個の場合は認識を抑止せず、バックスラッシュをそのまま表示します。ただし二重marker
-（unconstrained書式）の直前にある二つのバックスラッシュは、言語仕様のとおり二つともescapeとして
-扱い、両方を表示値から除きます。escapeされたmarkerの対となる終了markerは新しい書式の開始にせず、
-通常テキストとして残します。末尾の単独
-バックスラッシュは通常テキストとして保持します。不透明context内ではescapeを解釈しません。
-等幅の内容が``+``で始まり``+``で終わる場合（`` `+text+` ``、literal monospace）は、両端の``+``を
-passthrough markerとして表示値から除きます。
+=== リンクとマクロ
 
-リンクとxrefのターゲットは不透明な字句として解析し、表示文字列だけを
-``inline-sequence``として再帰解析します。認識優先順位は、ソース上で先に始まる
-リンク・xrefまたは書式spanを優先し、同じ位置ではリンク・xrefを優先します。
+URL、メールアドレス、リンク、相互参照、数式、標準マクロは決められた語の先頭で認識します。
+エスケープした場合はバックスラッシュの前の文字で判断します。短縮相互参照の ``<<`` は例外です。
+リンクと相互参照は表示名だけを再帰解析します。参照先は記述どおりの範囲を残し、属性展開後に判定します。
 
-標準macroは``name:target[attributes]``を共通形とし、mediaのblock formだけ
-``name::target[attributes]``を使用します。footnote、kbd、btn、citeおよびindextermは空targetを許します。
-footnoteだけは``[``と``]``の間を属性listとして分割せず、1つの本文として保持します。本文の終端は
-``[``と``]``の対応を数えて決め、``\]``は終端にしません。対応が取れない場合は最初のescapeされていない``]``を
-終端にします。本文は文書の意味解析の段階で``inline-sequence``として解析し、属性環境を同じ位置で適用します。
-``cite:``は外部の書誌ライブラリーを参照するmacroで、常に空targetです。属性listのうち名前のない値を
-記述順のcitation keyとし、``name=value``形式の属性は引用の補足として保持します。keyを一つも持たない
-citationは``invalid-catalog``として診断します。認識優先順位は他の標準macroと同じで、
-``cite:``という接頭辞に続けて``[``が現れる場合だけmacroとして認識します。
-inline anchorの``[[id]]``とbibliography anchorの``[[[id]]]``は同じmacro modelへ正規化します。
-targetはinline解析せず、属性listはquote内のcommaを除くcommaで分割し、named属性の``name=value``を
-位置付きで保持します。
+標準マクロの形は ``name:target[attributes]`` です。メディアのブロックだけはコロンを二つ使います。
+属性は引用符外のコンマで分け、名前付きの値も位置を保持します。本文中のアンカーと参考文献のアンカーも
+同じ仕組みで扱います。``footnote``、``kbd``、``btn``、``cite``、``indexterm`` は参照先を空にできます。
 
-== 置換規則
+* 脚注は角括弧内を一つの本文とします。括弧の対応を数え、エスケープした閉じ括弧を除きます。
+  対応しなければ最初のエスケープされていない閉じ括弧で終え、その位置の属性を使って本文を解析します。
+* 引用は ``cite:`` の直後に開き角括弧があるときだけ認識します。名前のない値を順番に文献キーとし、
+  名前付きの値は補足に使います。キーがなければ ``invalid-catalog`` を報告します。
 
-置換は出力形式へ変換する前に、意味コンテキストごとの順序付きpipelineとして実行します。出力側は
-元のsourceを再解析せず、属性展開も繰り返しません。
+== 置換の順序
 
-置換は次の順序を基準とします。
+通常の段落、見出し、リスト項目、表のセル、リンクと相互参照の表示名では次の順です。
 
-. ``SpecialCharacters``で出力時に特別な意味を持つ文字を識別します。
-. ``Quotes``で強調、斜体、等幅、highlight、subscript、superscriptおよび組版用引用符を意味nodeへ変換します。
-. ``Attributes``で文書属性を再帰展開します。
-. ``Replacements``で著作権記号、省略記号、矢印および語中apostropheを置換します。
-. ``Macros``でlink、xref、anchor、数式および対応する標準macroを意味nodeへ変換します。
-. ``PostReplacements``で改行など、inline構造の確定後に適用する置換を扱います。
+. 特殊文字を識別します。
+. 強調、斜体、等幅、マーカー、下付き・上付き、組版用の引用符を認識します。
+. その位置で有効な属性を展開します。
+. 著作権記号、省略記号、矢印、語中のアポストロフィを置換します。
+. リンク、相互参照、アンカー、数式、標準マクロを処理します。
+. 改行など、構造の確定が必要な置換を行います。
 
-適用する段階はコンテキストごとに次のとおりです。
+文書ヘッダの属性値は特殊文字と属性展開だけ、等幅、リテラル、ソース、リテラル・詩形式のセルは
+特殊文字だけを扱います。パススルー、数式、未対応部分は置換しません。AsciiDoc形式のセルは子ブロックの
+規則に従います。出力時のエスケープとURL検査は xref:html-contract.adoc[HTMLの規則]に従います。
 
-[cols="1,4",options="header"]
+属性値中の参照は定義時に確定します。後で同じ属性を再定義しても過去の値は変わりません。
+``+\{name}+`` は参照を抑止します。前方参照と解除後の参照には ``undefined-attribute``、循環や展開の深さ・
+バイト数の超過には ``attribute-expansion`` を返し、元の表記を残します。``unused-attribute`` は
+一つ一つの定義を対象とし、再定義だけを理由に重複を報告しません。
+
+== 不完全な入力からの回復
+
+[cols="1,3",options="header"]
 |===
-|コンテキスト |適用規則
-
-|`Normal`
-|全段階の上記順序による適用
-
-|`Header`
-|``SpecialCharacters``と``Attributes``のみの適用
-
-|`Verbatim`
-|``SpecialCharacters``のみの適用と内容の不透明な保持
-
-|`Pass`
-|AsciiDoc置換の非適用
-
-|`None`
-|置換の非適用
+|入力 |残す情報と再開位置
+|見出しの位置や深さが不正 |問題を付けた見出しとして残します。
+|対象のない指定行 |原文の範囲とともに ``Unsupported`` として残します。
+|空、未閉鎖、容量超過の数式 |内容を保持し ``invalid-stem`` を報告します。
+|閉じていないブロック |開始位置に ``unclosed-block`` を報告します。末尾までを内容とし、行頭に見出し候補があればそこから通常の解析に戻ります。
+|インライン書式が深すぎる |既定の深さ32で文字列に戻し、``nesting-limit-exceeded`` を報告します。
+|条件を満たさない単一バッククォートの対
+|元の対に ``monospace-boundary`` を報告し、開始記号の直後から読み続けます。
+  修正候補と重複する ``unclosed-inline`` は返しません。先に認識した組版用引用符とパススルーは除きます。
+|閉じていない書式やリンク
+|原文を残し、書式は ``unclosed-inline``、リンクや相互参照の表示名は専用の診断を付け、後続の解析を続けます。
 |===
 
-段落、通常見出し、list項目、通常のtable cellおよびlink・xrefの表示文字列には``Normal``を使用します。
-文書headerには``Header``、等幅、literal、sourceおよびliteral・verse形式のtable cellには``Verbatim``を
-使用します。数式と未対応構文は``None``として不透明に保持します。AsciiDoc形式のtable cellは子blockごとの
-コンテキストを使用し、cell全体をinlineとして再解析しません。
-
-属性参照は参照位置で有効なbindingに対して再帰評価します。属性値中の参照は定義時点で確定し、後の再定義を
-遡及適用しません。``\{name}``は参照を抑止し、前方参照と解除後の参照は未定義として扱います。循環、
-展開の深さ上限または生成バイト数の上限に達した場合は入力表記を保持して診断を返します。
-Linkと標準macroのtargetは属性展開後の同じ値を検査と出力へ渡します。xref targetはコアで展開しません。
-
-``Pass``はAsciiDoc置換を行わない指定であり、raw HTMLの出力許可ではありません。出力側は通常テキスト、
-不透明な内容、表示文字列および属性値をそれぞれの出力文脈でescapeし、URLはURL policyで再検査します。
-
-== 回復規則
-
-- 開始・終了条件を満たさない単一バッククォート対の通常テキスト化、
-  ``monospace-boundary``の報告、開始記号の直後からの後続inline走査の継続、および
-  ``unclosed-inline``の重複報告の抑止
-- 未閉鎖のinline開始記号のテキスト保持と``unclosed-inline``の報告、およびmarker直後からの
-  走査再開
-- 未閉鎖のlinkまたはxref表示文字列のテキスト保持、専用診断の付与、および後続inline走査の継続
-- 段落内の連続行を一つの列として扱うinline走査、LF/CRLFの内容・source rangeへの保持、
-  および空行を越えた別の段落・見出しへの走査の禁止
-- 未閉鎖の区切りblockに対するfile末尾までの内容化、列0の見出し候補からの回復、
-  候補の通常解析、および開始区切りへの``unclosed-block``の報告
-- 寛容modeにおける未対応構文の明示的な``Unsupported`` node化、および厳格modeにおける
-  同nodeを含む文書の拒否
-- 空入力、不完全入力および不正な見出しに対するpanicの回避と、回復可能なsyntax tree・ASTの返却
-
-== 意味情報への対応
-
-見出し、段落、break、literal、source、listおよび数式は、それぞれ対応するblockの意味情報に
-変換します。通常テキスト、書式、属性参照、link、xrefおよびinline数式は、対応するinlineの
-意味情報に変換します。文書属性とanchorは文書全体の索引へ統合します。
-
-未対応構文は専用の意味情報として元範囲を保持し、対応する構文へ推測変換しません。公開する
-Rust型と構造情報は xref:core-profile.adoc[コアの対応範囲]を基準とします。
-
-新しい出力バックエンドの都合で文法またはsemantic ASTの意味を変更してはいけません。
+空入力や編集中の入力でも、認識した部分と元の表記を残します。未対応部分は ``permissive`` モードで
+``Unsupported`` として保持し、``strict`` モードではその文書を拒否します。等幅の境界違反だけでは拒否しません。
+出力先で意味を決め直さず、 xref:core-profile.adoc[同じ解析結果]から表示に必要な情報を取得します。

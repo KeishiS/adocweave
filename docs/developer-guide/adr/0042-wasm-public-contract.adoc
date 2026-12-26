@@ -70,7 +70,7 @@ xref:../core-profile.adoc#wasm-api[WebAssembly API]を基準とします。
 ``products.html``、include文書と解決済みリソースは``resources``へ移しました。
 
 旧``products.projection``と応答の``projection``は、``products.document``と応答の``document``へ変更しました。
-処理上限を増やす項目には移行先を設けず、packageの固定値を使います。版ごとの変更内容は
+処理上限を増やす項目には移行先を設けず、packageの固定値を使います。バージョンごとの変更内容は
 link:../../../packages/wasm/CHANGELOG.md[WebAssembly packageのChangelog]へ記録します。
 
 == 検討した代替案

@@ -1,224 +1,152 @@
 = プロジェクト設定
 
-AdocWeaveのCLIとLanguage Serverは、共通の設定ファイル``.adocweave.toml``を使用します。
-最小の設定は次のとおりです。
-
-..adocweave.toml
-[source,toml]
-----
-schema-version = 2
-----
-
-[#configuration-selection]
-== 設定ファイルの選択
-
-AdocWeaveは処理対象のディレクトリから親ディレクトリへ設定ファイルを探し、最も近い1件を使用します。
-複数のファイルを処理する場合は、ファイルごとに設定を選びます。
-
-CLIではコマンドを実行したディレクトリ、Language Serverではエディタで開いたワークスペースフォルダまでを
-探索範囲とします。範囲外の設定をCLIで使用する場合は``--config FILE``を指定してください。
-
-設定の継承、環境変数とチルダの展開、外部ファイルの読み込みおよびネットワークアクセスは行いません。
-設定ファイルは1 MiBまでです。不明な項目、未対応の``schema-version``および許容範囲外の値はエラーになります。
-
-設定内の相対パスは、設定ファイルがあるディレクトリを基準にします。パスの区切りには``/``を使用します。
-絶対パス、ドライブ名、``\``および親ディレクトリへ移動する``..``は指定できません。
-
-設定ファイルによって、ワークスペース外のファイルを読み込めるようにはなりません。CLIで外部のファイルを
-使用する場合は、用途に応じて``--allow-root``、``--project-root``または``--css``を指定してください。
+同じ検査規則や書式を複数の原稿に適用するには、`.adocweave.toml` を置きます。
+コマンドラインとエディタの両方から使えます。設定ファイルがなければ、組み込みの設定で動作します。
 
 [#project-configuration-example]
-== 設定例
+== 日本語の脚注の書き間違いを見つける例
+
+新しいディレクトリに次の内容で `.adocweave.toml` を作ります。
+TOMLは、`[ ]` で項目をまとめ、`名前 = 値` の形で設定を書く形式です。
+先頭の `schema-version = 2` は設定の形式を表し、省略できません。
 
 [source,toml]
 ----
 schema-version = 2
-
-[analysis]
-syntax-mode = "strict"
-
-[analysis.attributes.release]
-value = "draft"
-
-[analysis.attributes.private]
-unset = true
 
 [lint.rules.macro-boundary]
 enabled = true
 severity = "error"
+----
 
-[lint]
-max-line-length = 100
-max-consecutive-blank-lines = 1
-max-diagnostics = 1000
+`macro-boundary` は、脚注やリンクなどの記法を本文から区切る空白が必要な箇所を調べる規則です。
+この例では規則を有効にし、問題をエラーにします。
+次の原稿を `manual.adoc` として同じディレクトリに保存します。
 
+[source,asciidoc]
+----
+鳥を数えました。 footnote:[午前8時の記録です。]
+----
+
+句点と `footnote:` の間の空白を消して保存し、検査します。
+
+[source,console]
+----
+adocweave check manual.adoc
+----
+
+`error[macro-boundary]` が出たら、半角空白を戻して再実行します。今度はエラーが消えます。
+空白が必要なほかの例は xref:syntax-support.adoc#inline-macros[脚注と画面操作の表記]にあります。
+利用できる規則と既定の重要度は `adocweave rules` で確認できます。
+
+[#configuration-selection]
+== 使用している設定の確認
+
+[source,console]
+----
+adocweave config show
+adocweave check --no-config manual.adoc
+----
+
+`config show` は実行したディレクトリでの設定をJSONで表示します。
+`source` が設定ファイルのパスです。`null` なら設定ファイルを使っていません。
+2つ目のコマンドで設定ファイルを無視した場合と比較できます。
+
+通常は原稿のディレクトリから親へたどり、最も近い設定ファイルを1件だけ使います。
+例えば `docs/.adocweave.toml` があると、`docs/manual.adoc` の検査にはその設定を使い、
+親ディレクトリの設定は継承しません。複数の原稿をまとめて処理しても、設定は原稿ごとに決まります。
+
+コマンドラインでは実行したディレクトリまで探します。
+`--config FILE` で使用するファイルを指定できます。`--no-config` とは併用できません。
+設定ファイルは組み込みの値より、コマンドラインで指定したオプションは設定ファイルより優先されます。
+
+エディタでは、文書の検査や補完を行うLanguage Serverが、開いたフォルダまで設定を探します。
+対象は開いた文書と、そこから読み込んだり参照したりするファイルです。
+設定ファイルの作成、変更、削除を検知すると、関係する文書を解析し直します。
+エディタで `enabledRules` を指定した場合は、共有の設定に加えてその規則も有効になります。
+
+[#configuration-items]
+== 用途別の設定
+
+以下の例は、必要な部分だけを同じ `.adocweave.toml` に追記できます。
+設定項目、型、指定できる値と上限は
+https://github.com/KeishiS/adocweave/blob/main/config/adocweave.schema.json[設定ファイルのJSON Schema]で確認できます。
+
+=== 原稿によらず属性の値を固定する場合
+
+[source,toml]
+----
+[analysis.attributes.place]
+value = "中央公園"
+
+[analysis.attributes.private]
+unset = true
+----
+
+本文に `{place}` と書くと「中央公園」に置き換わります。`private` は未設定に固定されます。
+どちらも原稿から変更できません。同じ属性に `value` と `unset = true` は同時に指定できません。
+`config show` では設定の有無だけを表示し、値は表示しません。
+
+[#resource-paths]
+=== ファイルの読み込み範囲
+
+原稿と画像をすべて `docs` 以下に置き、その親に設定ファイルを置く例です。
+
+[source,toml]
+----
 [resources]
 include = true
 roots = ["docs"]
-max-files = 1000
-max-total-bytes = 52428800
-max-resource-bytes = 10485760
 
 [local-targets]
 enabled = true
 project-root = "docs"
+----
 
+`resources.roots` は `include::` でほかの原稿を読み込める範囲です。
+`local-targets` は、相対リンクや画像の参照先が実在するかを調べる設定です。
+検査を有効にするときは `project-root` も指定します。ネットワーク上のファイルは取得しません。
+
+設定内の相対パスは設定ファイルの場所を基準にし、区切りには `/` を使います。
+絶対パス、ドライブ名、`\` や親を指す `..` は指定できません。環境変数や `~` も展開しません。
+設定を変えても、実行時に許可されたディレクトリの外にはアクセスできません。
+
+コマンドラインで読み込みを許可する範囲は `--allow-root`、参照先を検査する範囲は `--project-root` で指定します。
+必要なディレクトリだけを指定してください。読み込み元に指定できるディレクトリは128件までです。
+ファイルは1件10 MiB、合計50 MiB、最大10,000件です。`[resources]` で上限を引き下げられます。
+`max-resource-bytes` は `max-total-bytes` 以下にします。
+
+=== 改行と空行をそろえる場合
+
+[source,toml]
+----
 [format]
 newline = "lf"
 final-newline = true
 max-consecutive-blank-lines = 1
-
-[math]
-extensions = ["color", "cancel", "mathtools"]
-
-[html]
-complete = true
-stylesheet-files = ["styles/manual.css"]
-stylesheet-urls = ["https://example.com/manual.css"]
-roles = ["definition", "theorem"]
 ----
 
-[#configuration-items]
-== 主な設定項目
+`adocweave format --diff manual.adoc` で、改行をLFにそろえ、末尾に改行を置き、
+連続する空行を1行にまとめた場合の差分を確認できます。
+`[lint]` は問題を報告する条件、`[format]` は整形後の書式を指定します。
 
-[cols="2,2,3",options="header"]
-|===
-|項目
-|設定できる値
-|用途
-
-|``schema-version``
-|``2``
-|使用する設定形式の版を指定します。省略できません。
-
-|``analysis.syntax-mode``
-|``permissive``または``strict``（既定値は``permissive``）
-|構文の判定方法を指定します。
-
-|``analysis.attributes.<NAME>.value``
-|任意の文字列
-|文書属性``<NAME>``の値を指定します。文書内では上書きできません。
-
-|``analysis.attributes.<NAME>.unset``
-|``true``
-|文書属性``<NAME>``を未設定として扱います。文書内では設定できません。
-
-|``lint.rules.<CODE>.enabled``
-|``true``または``false``（既定値は規則ごとに異なります）
-|診断規則の有効/無効を指定します。``<CODE>``には``adocweave rules --format json``で表示されるcodeを指定します。
-
-|``lint.rules.<CODE>.severity``
-|``error``、``warning``、``information``または``hint``（既定値は規則ごとに異なります）
-|診断規則が報告する問題の重要度を指定します。
-
-|``lint.max-line-length``
-|1以上の整数（既定値: 100）
-|1行の文字数の上限を指定します。
-
-|``lint.max-consecutive-blank-lines``
-|1以上の整数（既定値: 2）
-|連続できる空行の上限を指定します。
-
-|``lint.max-diagnostics``
-|1以上の整数（既定値: 1000）
-|1つの文書で報告する診断件数の上限を指定します。
-
-|``resources.include``
-|``true``または``false``（既定値は``true``）
-|include先を読み込んで展開するかを指定します。
-
-|``resources.roots``
-|相対パスの配列（既定値: 空の配列）
-|include先として読み込めるディレクトリを追加します。
-
-|``resources.max-files``
-|1から10000までの整数（既定値: 10000）
-|読み込むファイルの件数を制限します。
-
-|``resources.max-total-bytes``
-|1から52428800までの整数（既定値: 52428800）
-|1回の処理で読み込むファイルの合計をバイト数で制限します。
-
-|``resources.max-resource-bytes``
-|1から10485760までの整数（既定値: 10485760）
-|1つのファイルから読み込む量をバイト数で制限します。
-
-|``local-targets.enabled``
-|``true``または``false``（既定値は``false``）
-|リンク、文書間参照、画像およびinclude先を確認するかを指定します。
-
-|``local-targets.project-root``
-|相対パス
-|ローカル参照の確認を許可するディレクトリを指定します。``enabled = true``の場合は必須です。
-
-|``format.newline``
-|``lf``または``cr-lf``
-|改行形式を指定します。省略すると入力文書の形式を維持します。
-
-|``format.final-newline``
-|``true``または``false``
-|末尾改行の有無を指定します。省略すると入力文書の状態を維持します。
-
-|``format.max-consecutive-blank-lines``
-|1以上の整数（既定値: 1）
-|整形後に連続できる空行の上限を指定します。
-
-|``math.extensions``
-|``color``、``cancel``、``mathtools``の配列（既定値: 空の配列）
-|スライドのLaTeX数式で使う追加拡張を指定します。重複は指定できません。
-
-|``html.complete``
-|``true``または``false``（既定値は``false``）
-|完全なHTML文書を出力するかを指定します。
-
-|``html.stylesheet-files``
-|相対パスの配列（既定値: 空の配列）
-|HTMLへ埋め込むスタイルシートを指定します。
-
-|``html.stylesheet-urls``
-|``http``または``https``のURLの配列（既定値: 空の配列）
-|HTMLから参照するスタイルシートを指定します。
-
-|``html.roles``
-|role名の配列（既定値: 空の配列）
-|HTML出力へ残すブロックのroleを指定します。
-
-|``terminal.theme``
-|``dark``または``light``（既定値は``dark``）
-|``view``の配色を、読む端末の背景に合わせて指定します。
-
-|``terminal.colors.<ROLE>``
-|端末の基本色の名前または``default``
-|``view``で``<ROLE>``に使う色を指定します。``<ROLE>``には``heading``や``link``のような、文字列の役割を表す名前を指定します。
-|===
-
-[#math-extensions]
-=== スライドの数式拡張
-
-``math.extensions``は、``convert --to revealjs``と``preview --to revealjs``で処理するLaTeX数式へ適用します。
-次の例は、色、取消線、追加の数学記号と配置を有効にします。
+=== HTMLにスタイルを適用する場合
 
 [source,toml]
 ----
-schema-version = 2
-
-[math]
-extensions = ["color", "cancel", "mathtools"]
+[html]
+complete = true
+stylesheet-files = ["theme.css"]
+roles = ["observation"]
 ----
 
-省略または空配列は追加拡張なしです。未知の名前、重複、基本機能の内部名を指定すると、設定のエラーにします。
-``base``、``ams``、``newcommand``、``configmacros``は常に有効で、この配列には指定しません。
-入力順にかかわらず、追加拡張は``color``、``cancel``、``mathtools``の順で有効にします。
-スライドのプレビューでは、設定ファイルの変更も反映します。
-具体的な記法と制約は xref:slides.adoc#slides-math-extensions[数式の色と追加記法]を参照してください。
+設定ファイルの隣に `theme.css` を置くと、変換時にCSSを埋め込みます。
+`[.observation]` を付けた段落には `role-observation` というクラスが付きます。
+HTMLに残せるロールは `roles` に列挙した名前だけです。名前には半角英数字、`-`、`_` を使います。
+CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
 
 [#terminal-colors]
 === 端末表示の配色
-
-``terminal.colors.<ROLE>``の``<ROLE>``は設定値ではなく、色を決める対象を表します。指定できる名前と
-色の一覧は link:../../config/adocweave.schema.json[JSON Schema]にあります。色は端末が元から持つ
-基本色の名前（``black``、``red``、``green``、``yellow``、``blue``、``magenta``、``cyan``、``white``と、
-それぞれに``bright-``を付けた名前）と、端末が使っていた色をそのまま使う``default``です。
 
 [source,toml]
 ----
@@ -230,74 +158,24 @@ heading = "blue"
 link = "cyan"
 ----
 
-``adocweave view --theme NAME``を指定した場合は、設定より優先します。個々のroleに指定した色は、
-どちらのthemeでも使います。
+`adocweave view` で明るい背景向けの配色を使います。
+`--theme dark` を付けると暗い背景向けに切り替わりますが、個別に指定した見出しとリンクの色は残ります。
 
-=== 診断規則の設定
-
-``lint.rules.<CODE>``の``<CODE>``は設定値ではなく、設定する診断規則のcodeを表します。
-例えば``macro-boundary``を有効にし、問題をエラーとして報告する場合は次のように指定します。
+[#math-extensions]
+=== スライドの数式拡張
 
 [source,toml]
 ----
-[lint.rules.macro-boundary]
-enabled = true
-severity = "error"
+[math]
+extensions = ["color", "cancel", "mathtools"]
 ----
 
-``[lint.rules.macro-boundary]``は設定する規則、``enabled``は規則の有効/無効、
-``severity``は問題の重要度を表します。
-``enabled``または``severity``を省略すると、その規則の既定値を使用します。
-指定できるcodeと既定値は次のコマンドで確認できます。
+スライドのLaTeX数式で色や取り消し線などを使えます。
+省略時は追加の拡張を使いません。未知の名前や重複はエラーになります。
+書き方は xref:slides.adoc#slides-math-extensions[色や記号の追加]を参照してください。
 
-[source,console]
-----
-adocweave rules --format json
-----
+== 設定を読み込めないとき
 
-設定例の``analysis.attributes.release``は、文書属性``release``の値を``draft``にします。
-``analysis.attributes.private``は、文書属性``private``を未設定として扱います。
-1つの文書属性に``value``と``unset = true``を同時に指定できません。
-``config show``は属性値を表示せず、設定済みか未設定かだけを表示します。
-
-``html.roles``に指定したroleは、HTMLで``role-<name>``というclass属性の値になります。
-指定していないroleは出力しません。
-名前にはASCIIの英字、数字、``-``および``_``を使用できます。
-
-``resources``の上限は組込み上限以下に設定してください。``roots``、``project-root``およびスタイルシートの
-ファイルは、設定ファイルがあるディレクトリ内の相対パスで指定します。ネットワーク上のinclude先は指定できません。
-一度の処理で読み込み元として扱えるディレクトリは128件までです。多数のディレクトリを許可する場合は、
-それらを含む上位ディレクトリを指定してください。
-
-== JSON Schema
-
-設定のJSON Schemaは link:../../config/adocweave.schema.json[`config/adocweave.schema.json`]です。
-項目名、型、列挙値、既定値および項目ごとの上限を確認できます。
-
-``max-resource-bytes``が``max-total-bytes``以下であることは、設定の読み込み時に確認します。
-
-== CLIでの使用
-
-通常は設定ファイルを自動で探します。設定ファイルを指定する場合は``--config FILE``、
-設定を使用しない場合は``--no-config``を指定します。この2つは同時に指定できません。
-
-[source,console]
-----
-adocweave config show
-adocweave config show --config config/ci.toml
-----
-
-``config show``は、実際に使用する設定を表示します。
-設定の優先順位は、組込み既定値、プロジェクト設定、コマンドラインオプションの順です。
-
-== Language Serverでの使用
-
-Language Serverは文書ごとに最も近い設定ファイルを使用します。
-設定ファイルを作成、変更または削除すると、開いている文書を新しい設定で解析し直します。
-設定に誤りがある場合は、修正されるまで、その設定を使用する文書の診断、整形および問い合わせ結果を返しません。
-
-Language Serverは、開いている文書と、そこからincludeまたはローカル参照で必要になったファイルだけを
-読み込みます。ワークスペースフォルダ内の文書を一括で探す処理は行いません。
-
-エディタの``enabledRules``はプロジェクト設定の後に適用します。共有設定を変えずに、エディタごとに追加の
-診断規則を有効にできます。
+設定ファイルは1 MiBまでです。未知の項目、未対応の `schema-version`、範囲外の値があると処理が止まります。
+エディタで診断や整形が使えなくなった場合も、`adocweave config show --config FILE` で
+設定を確認します。`FILE` を該当の設定ファイルのパスに置き換え、指摘された項目を修正してください。

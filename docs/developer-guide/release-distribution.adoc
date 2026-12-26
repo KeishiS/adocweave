@@ -1,276 +1,262 @@
-= 配布仕様
+= 配布ガイド
 
-この文書は、配布物と安全上の保証の正本です。利用者の導入、更新、checksumおよび
-attestationの確認は xref:../user-guide/release-installation.adoc[インストールと更新]、開発者がReleaseを
-準備する手順は xref:../../CONTRIBUTING.adoc[コントリビューションガイド]を参照してください。
-
-[#distribution-authorities]
-== 配布情報の正本
-
-[cols="2,3",options="header"]
-|===
-|対象 |正本
-
-|ネイティブ実行ファイルのバージョン
-|リポジトリ直下の link:../../Cargo.toml[Cargo workspaceの``package.version``]
-
-|Zed拡張のバージョン
-|link:../../editors/zed/extension.toml[``editors/zed/extension.toml``の``version``]。変更内容は
-link:../../editors/zed/CHANGELOG.md[Zed拡張のChangelog]に記録します。
-
-|WebAssemblyパッケージの版
-|link:../../packages/wasm/package.json[``packages/wasm/package.json``]。変更内容は
-link:../../packages/wasm/CHANGELOG.md[パッケージのChangelog]に記録します。
-
-|VS Code拡張の版
-|link:../../editors/vscode/package.json[``editors/vscode/package.json``]。変更内容は
-link:../../editors/vscode/CHANGELOG.md[拡張のChangelog]に記録します。
-
-|textlint用Processorの版
-|link:../../packages/textlint-plugin-asciidoc/package.json[``packages/textlint-plugin-asciidoc/package.json``]。
-変更内容は link:../../packages/textlint-plugin-asciidoc/CHANGELOG.md[パッケージのChangelog]に記録します。
-
-|スライド用補助パッケージの版
-|link:../../packages/slides-helper/package.json[``packages/slides-helper/package.json``]。
-変更内容は link:../../packages/slides-helper/CHANGELOG.md[パッケージのChangelog]に記録します。
-
-|native成果物、対象環境および公開方法
-|link:../../dist-workspace.toml[cargo-distのworkspace設定]と各配布packageの``dist.toml``
-
-|一回の公開で計画した成果物と処理
-|``dist plan``が生成するcargo-dist標準plan
-
-|構築後の成果物、checksumおよび公開先
-|cargo-distが生成する標準dist-manifest
-
-|rootのワークスペースが必要とするRustとNode.jsの最小バージョン
-|link:../../Cargo.toml[Cargo workspaceの``rust-version``]と、``packages/slides-helper``および
-``packages/textlint-plugin-asciidoc``の``package.json``にある``engines.node``
-
-|Zed拡張が対応する最小Rust版
-|link:../../editors/zed/Cargo.toml[Zed拡張のmanifest]。公式レジストリの構築環境に合わせ、
-rootのワークスペースとは別に管理します。
-
-|ネイティブ版の変更
-|link:../../CHANGELOG.md[Changelog]。cargo-distが対応するバージョンの内容をGitHub Release本文へ取り込みます。
-|===
-
-成果物名、対象環境および個数はcargo-distの設定からplanへ導出します。独自の配布計画や配布manifestを
-別の正本として保守しません。公開処理はplanにない成果物や処理を追加せず、構築後は標準dist-manifestと
-実際のファイルを照合します。
-
-公開処理の正本は、native版が``release.yml``、WebAssemblyパッケージが
-``wasm-publish.yml``、textlint用Processorが``textlint-plugin-publish.yml``、スライド用補助が
-``slides-helper-publish.yml``、VS Code拡張が
-``vscode-publish.yml``です。Zed拡張は公式レジストリへ``editors/zed``を提出します。native版は``main``から
-Release workflowを手動実行し、ほかの配布物は自身のタグから公開します。各workflowは自身のmanifest、
-候補の検査、公開および公開後確認だけを扱います。
+配布担当者は公開するものを選び、候補を検査してからリリース用のPRを作ります。
+初回は<<publication-permissions>>も確認してください。
+公開済みのファイルを使う方は xref:../user-guide/release-installation.adoc[インストールと更新]を参照してください。
 
 [#distribution-boundary]
-== 配布単位
+== 公開するものの選択
 
-ネイティブ実行ファイルは、一つのcommit、一つの``vX.Y.Z``タグおよび一つのGitHub Releaseを公開単位とします。
-WebAssemblyパッケージ、textlint用Processor、スライド用補助、VS Code拡張およびZed拡張は独立した版を持ちます。
-WebAssemblyパッケージ、textlint用ProcessorおよびVS Code拡張は、それぞれ``wasm/vX.Y.Z``、
-``textlint-plugin-asciidoc/vX.Y.Z``および``vscode/vX.Y.Z``タグから標準のレジストリへ直接公開します。
-Zed拡張は、公式Zed拡張レジストリが``editors/zed``のソースを構築して配布します。
-スライド用補助は``slides-helper/vX.Y.Z``タグからnpm Registryへ公開します。
-いずれの配布物も同じバージョン番号を別の内容へ再利用しません。
+配布物ごとにバージョンを決めます。``X.Y.Z``は各配布物のバージョンに置き換えます。
+スライドの数式や引用に使う補助パッケージは、対応するCLIより先に公開し、npmからの導入と動作を確認します。
 
-cargo-distは、OSとCPU architectureごとの``adocweave-<target>.zip``を4件のnative成果物として構築します。
-GitHubが自動生成するsource archiveは検証対象の成果物に含めません。
+[cols="2,3,3",options="header"]
+|===
+|配布物 |バージョンの指定先 |公開の開始方法
 
-WebAssemblyパッケージとtextlint用Processorは、それぞれの専用workflowで一度だけ構築して検査し、その成果物を
-npm Registryへ送ります。VS Code拡張は専用workflowでVSIXを一度だけ構築して検査し、同じ成果物を
-Open VSX RegistryとVisual Studio Marketplaceへ送ります。registry向けに構築し直しません。
-Rust crateはcrates.ioへ公開しません。
+|CLIと言語サーバー
+|link:../../Cargo.toml[Cargo.toml]の``workspace.package.version``
+|``main``の``Release``を手動実行し、``vX.Y.Z``を指定
 
-スライド用補助も専用workflowでnpm archiveを一度だけ構築し、共通の``npm-publish.yml``で公開します。
-候補archiveを別のディレクトリへ導入し、空要求、数式・引用、実行入口と通知を検査します。
-``package-lock.json``から導入した全推移依存をnpmの``bundleDependencies``でarchiveへ収録し、
-導入後の依存が監査対象と一致することを検査します。Nodeの依存をnative archiveやブラウザーへ同梱しません。
+|スライド用補助パッケージ
+|link:../../packages/slides-helper/package.json[packages/slides-helper/package.json]
+|``slides-helper/vX.Y.Z``タグ
 
-Visual Studio Marketplaceは公開後のVSIXへ署名情報を追加するため、取得したVSIX archive全体のbyte列は送信元と
-異なる場合があります。公開後の検査では拡張ID、version、target、署名以外のfile一覧および各fileの内容を照合し、
-Marketplaceが追加したZIP内の標準署名領域（``_xmlsignatures/``と対応するmetadata）だけを比較から除きます。
+|WebAssembly
+|link:../../packages/wasm/package.json[packages/wasm/package.json]
+|``wasm/vX.Y.Z``タグ
 
-WebAssemblyパッケージとtextlint用Processorは、それぞれの専用タグで専用workflowを直接起動します。
-VS Code拡張は``vscode/vX.Y.Z``タグで``vscode-publish.yml``を直接起動します。候補を構築するjobと二つの
-公開jobを一つのworkflow runへ置き、公開済みの内容が候補と一致する場合は送信を省略します。一方の公開jobが
-失敗した場合は、GitHub Actionsの``Re-run failed jobs``でそのjobだけを再実行します。
-この公開単位を選んだ理由は xref:adr/0043-independent-distribution-units.adoc[ADR 0043]、公開先と
-権限の分離は xref:adr/0023-publication-boundary.adoc[ADR 0023]を参照してください。
+|textlintプラグイン
+|link:../../packages/textlint-plugin-asciidoc/package.json[packages/textlint-plugin-asciidoc/package.json]
+|``textlint-plugin-asciidoc/vX.Y.Z``タグ
+
+|VS Code拡張
+|link:../../editors/vscode/package.json[editors/vscode/package.json]
+|``vscode/vX.Y.Z``タグ
+
+|Zed拡張
+|link:../../editors/zed/extension.toml[editors/zed/extension.toml]
+|<<zed-registry-submission>>
+|===
+
+GitHub ReleaseにはCLIの配布物を掲載します。npmパッケージとエディタ拡張は各レジストリへ送ります。
+Rustのクレートはcrates.ioへ公開しません。分ける理由は xref:adr/0043-independent-distribution-units.adoc[ADR 0043]を参照してください。
+
+[#distribution-authorities]
+== バージョンと変更履歴
+
+. 公開済みの最新バージョンからの変更を確認します。未公開の変更は1つの項目にまとめ、
+  互換性と利用者への影響を基に、対象ごとにセマンティックバージョニングを適用します。
+. 表の指定先と同じディレクトリの``CHANGELOG.md``に、変更内容と移行手順を記載します。
+  先頭の見出しは``## [X.Y.Z] - YYYY-MM-DD``とし、同じバージョンを重複させません。
+  Zedだけは日付を付けません。
+. CLIのバージョンを変えるときは``cargo update --workspace``で``Cargo.lock``を更新します。
+  link:../../CHANGELOG.md[変更履歴]には``[X.Y.Z]: URL``の参照定義を1つ置き、URLの末尾をタグにします。
+  利用者の操作は``Migration``、Rust APIの互換性に関わる変更は``Rust API``にまとめます。
+  cargo-distがこの項目をリリースノートに使います。
+
+[#candidate-checks]
+== 公開を伴わない検査
+
+配布候補は実際に導入して試すためのファイルです。
+xref:../../CONTRIBUTING.adoc#development-environment[開発環境]を用意し、リポジトリの直下で
+対象のコマンドだけを実行します。候補は``target/distrib/``に残ります。
+
+[source,console]
+----
+nix develop -c node tools/release/npm.mjs slides-helper
+nix develop -c node tools/release/npm.mjs wasm
+nix develop -c node tools/release/npm.mjs textlint-plugin-asciidoc
+nix develop -c bash tools/release/vscode.sh
+----
+
+GitHub ActionsではnpmとVS Code拡張の公開ワークフローを手動実行すると、候補の検査だけを行います。
+CLIでは``Release``の入力``tag``を``dry-run``のままにします。
+各OS向けにZIPを作って動作を確認し、タグとGitHub Releaseは作成しません。
+Zedは xref:zed-development.adoc#zed-integration[Zed本体での検査]を使います。
 
 [#artifact-contracts]
-== 成果物の保証
+=== 配布候補で確認すること
 
-native archiveは対象OSのnative runnerで構築し、``adocweave``実行ファイル、license、READMEおよび
-第三者依存の通知を収録します。Language Server用の別の実行ファイルは収録せず、``adocweave lsp``で起動します。
-構築対象のarchitecture、link方式、最小OS版、実行権限、CLIの基本操作およびLanguage Serverのstdio lifecycleを
-実際の成果物で確認します。
+* CLIはZIP内の実行ファイル、README、ライセンス、第三者への帰属表示とチェックサムを確認します。
+  各OSでCPUの種類、動的ライブラリへの依存、起動と``adocweave lsp``の通信を検査します。
+  x86_64 Linuxでは同じコミットから作った補助パッケージで数式と引用を含むスライドを生成します。
+* npmでは一時ディレクトリにアーカイブを導入し、<<npm-publication>>の動作を検査します。
+* VS Codeでは同じソースから2回構築したVSIX（拡張の配布ファイル）が一致することを確認します。
+  xref:vscode-development.adoc#vscode-development-checks[導入試験]に加え、言語サーバーの自動取得も確認します。
+  更新に影響する変更では xref:vscode-development.adoc#vscode-upgrade[更新と復旧の確認]も行います。
 
-native実行ファイルへOS code signingは行いません。Artifact Attestationは構築元を示しますが、OS code signingの
-代替ではありません。利用者に表示されるOS警告と確認方法は利用者向け文書に記載します。
-
-WebAssembly packageは公開client、Web WorkerおよびWebAssemblyを一組として配布します。公開APIと内容は
-xref:core-profile.adoc#wasm-api[WebAssembly API]を基準とし、Worker内部のmessage形式は公開互換仕様に
-含めません。完成したアーカイブをNode.jsで読み込み、ブラウザーではcross-origin isolationのない静的配信で
-解析、取消しと再解析を確認します。
-
-ブラウザー向けの入口はWeb Workerで実行し、取消しとWASM trapの分離を提供します。Node.js向けの入口は
-同じprocessで同期的に実行します。どちらも共通の要求と応答の形式を使用し、利用側がpackage内部の配置へ
-直接依存しない公開入口を提供します。
-
-VS Code拡張とZed拡張はLanguage Serverを同梱しません。設定で指定した絶対path、``PATH``、自動取得の順で
-``adocweave``を選び、``lsp``引数を付けて起動します。Zed拡張は最新の安定版GitHub Releaseにある
-``adocweave-<target>.zip``を使用し、拡張版との一致を求めません。現在の選択規則と手動導入方法は利用者向け文書を基準とし、
-この分担の理由は xref:adr/0028-editor-language-server-boundary.adoc[ADR 0028]を参照してください。
-VS Code拡張が起動できる最低ネイティブ版は``0.51.0``です。拡張版とネイティブ版の一致は求めず、利用できる
-機能はLanguage Serverが``initialize``応答で示す標準LSP capabilityから判断します。
-
-textlint用ProcessorはProcessor、TxtAST変換、型定義、Node.js向けWebAssembly、licenseおよび第三者依存の通知を
-同じarchiveへ収録します。install時のscript、実行時npm依存、``node_modules``、source mapおよび機械固有pathを
-収録せず、実行時に追加downloadしません。includeと自動修正は公開範囲に含めません。公開interfaceと利用法は
-link:../../packages/textlint-plugin-asciidoc/README.md[packageのREADME]を基準とします。
-
-第三者依存の通知はlockfileから生成し、成果物へ到達するpackageの名前、versionおよびSPDX licenseを記録します。
-license情報のないpackageは受理しません。SBOMを公開しない判断は
-xref:adr/0036-no-unconsumed-sbom.adoc[ADR 0036]を参照してください。
-
-[#distribution-integrity]
-== 完全性と来歴
-
-cargo-distのplanは、workspaceのバージョン、``vX.Y.Z``タグ、native成果物および実行jobを確定します。
-各構築jobが出力する標準dist-manifestを集約し、公開時に最終的な標準dist-manifestを生成します。planまたは
-dist-manifestにないfile、欠落したfile、異なるバージョンおよび異なるsource commitを受理しません。
-
-``sha256.sum``は4件のnative archiveに対してcargo-distが生成する標準checksum一覧です。archiveごとの
-``.sha256``も公開します。
-
-GitHub Releaseへ添付する成果物、checksumおよび標準dist-manifestにはGitHub Artifact Attestationを付けます。
-credentialや署名fileはarchiveへ埋め込みません。privateリポジトリから取得する場合も、利用者が明示的に与えた
-GitHub認証だけを使用し、credentialをmanifest、log、sourceまたは設定例へ記録しません。
-
-VS Code拡張のworkflowは、``vscode/vX.Y.Z``タグ、``editors/vscode/package.json``の版、タグのcommit、
-checkoutしたcommitおよび``main``への統合を照合します。候補のVSIXはworkflow内のartifactとして公開jobへ渡し、
-GitHub Releaseへ添付しません。
-
-[#publication-permissions]
-== 公開に使用する権限
-
-planの生成、構築および成果物検査はrepositoryの読取り権限だけで実行し、公開先のsecretを参照しません。
-GitHub Releaseへ添付する``host`` jobだけが、``github-release`` environmentでReleaseへの書込みとArtifact Attestationに
-必要なOIDC権限を持ちます。外部actionは完全なcommit SHAへ固定します。
-
-VS Code拡張では、``vscode-publish.yml``の``open-vsx`` jobだけが``open-vsx-publish`` environmentの専用tokenを
-使用します。``marketplace`` jobは``marketplace-publish`` environmentのClient IDとTenant IDを使い、GitHubの
-OIDC tokenでMicrosoft Entra IDへログインします。Visual Studio Marketplaceには、対応するマネージドIDを
-publisherのContributorとして登録します。PAT、client secretおよび証明書は使用しません。二つのjobは候補構築jobが
-保存した同じVSIXだけを使用します。
-
-textlint用Processorでは、``textlint-plugin-publish.yml``から呼び出す共通のnpm公開jobだけが
-GitHub environment``npm-publish``で``id-token``の書込みを持ちます。呼出元と共通workflowの双方で
-``id-token``の書込みを許可します。Trusted Publisherへ登録するworkflow identityは
-``textlint-plugin-publish.yml``、Environment名は``npm-publish``です。呼出元workflowは
-``textlint-plugin-asciidoc/vX.Y.Z``タグ、パッケージの版、commitおよび``main``への統合を照合してから
-構築済みの成果物を共通workflowへ渡します。公開後は別のjobでnpmから導入し直し、署名、provenance、
-固定した利用側および``npx``での動作を確認します。
-
-WebAssemblyパッケージでは、``wasm-publish.yml``から同じnpm公開jobを呼び出します。呼出元と共通workflowの
-双方で``id-token``の書込みを許可します。Trusted Publisherへ登録するworkflow identityは
-``wasm-publish.yml``、Environment名は``npm-publish``です。呼出元workflowは
-``wasm/vX.Y.Z``タグ、``packages/wasm/package.json``の版、commitおよび``main``への統合を照合してから
-構築済みの成果物を共通workflowへ渡します。公開後は別のjobでnpmから導入し直し、
-``npm audit signatures``で署名とprovenanceを検証して、Node.jsと実ブラウザーで同じパッケージを確認します。
-
-スライド用補助も``slides-helper-publish.yml``から共通npm公開jobを呼び出します。Trusted Publisherには
-この呼出元workflowと``npm-publish`` environmentを登録します。``slides-helper/vX.Y.Z``タグ、
-manifestの版、commitおよび``main``への統合を照合し、公開後はnpmから導入した入口で空要求と
-代表的な数式・引用を実行します。``npm audit signatures``でパッケージの署名付きprovenanceを確認します。
-
-最初の自動公開より前に、``github-release``、``marketplace-publish``、``npm-publish``および
-``open-vsx-publish``の各environmentを作成します。VS Code用の二つのenvironmentは``vscode/v*``タグだけを許可します。
-``github-release``は``main``だけ、``npm-publish``は``wasm/v*``と
-``textlint-plugin-asciidoc/v*``と``slides-helper/v*``を許可します。
-Open VSXのtokenはrepository全体ではなく``open-vsx-publish`` environmentへ置きます。
-``marketplace-publish`` environmentには``AZURE_CLIENT_ID``と``AZURE_TENANT_ID``を変数として登録します。
-textlint packageのTrusted Publisherには``textlint-plugin-publish.yml``、WebAssemblyパッケージのTrusted Publisherには
-``wasm-publish.yml``、スライド用補助には``slides-helper-publish.yml``を登録し、
-それぞれ``npm-publish`` environmentと対応させます。
-
-native版のtag pushはRelease workflowを起動しません。``main``からの手動実行とenvironmentの承認で公開を制限します。
-独自のtag rulesetを追加せず、公開前検査とenvironmentで権限を分ける理由は
-xref:adr/0023-publication-boundary.adoc#publication-authority[ADR 0023]を参照してください。
-
-[#publication-failure]
-== 公開と失敗時保証
-
-ネイティブ版の公開は、次の条件を満たすものとします。Release workflowは入力の``tag``に``dry-run``または
-``vX.Y.Z``を受け取り、``dry-run``では4対象プラットフォームのnative成果物を構築して検査するだけで、tagと
-GitHub Releaseを作成しません。``vX.Y.Z``の公開では、指定したtag、workspaceのバージョンおよび実行元が``main``で
-あることを、GitHub Releaseを作成する前に一度だけ確認します。GitHub Releaseとtagは一回の公開で一つずつ作成し、
-同じworkflow runで構築して検査した成果物だけを使います。異なるworkflow runや手元の成果物は混在させません。
-npmパッケージとエディタ拡張はこのRelease workflowへ含めません。
-
-``main``の検査に成功したcommitへ``wasm/vX.Y.Z``または``textlint-plugin-asciidoc/vX.Y.Z``タグを作成すると、
-対応するパッケージ専用workflowが起動します。workflowはタグ、パッケージの版、commitおよび``main``への統合を
-確認し、候補を構築してパッケージに対応する利用側で検査します。検査した同じ成果物をnpmへ公開し、npm上の内容、
-署名およびprovenanceを確認します。
-失敗した場合は同じworkflow runの失敗jobだけを再実行します。公開済みの同じ版は内容を確認して送信を省略し、
-成果物の修正が必要な場合は新しい版とタグを使用します。
-
-``main``の検査に成功したcommitへ``vscode/vX.Y.Z``タグを作成すると、``vscode-publish.yml``が起動します。
-workflowはタグ、拡張の版、commitおよび``main``への統合を確認し、VSIXを一度だけ構築して検査します。同じVSIXを
-二つの公開jobへ渡し、公開後は各レジストリから取得した拡張のID、版および内容を照合します。さらに、取得した
-VSIXを実際のExtension Hostで起動し、``adocweave lsp``との接続を確認します。一方のjobだけが失敗した場合は、
-成功済みのjobを再実行せず、失敗したjobだけを再実行します。
-
-一度作成したstable tagとReleaseは削除、置換または自動的な差戻しを行いません。GitHub Releaseの公開前に
-一時的な原因でworkflowが失敗した場合は、同じtagとcommitに対して再実行します。sourceの修正が必要な場合と、
-公開後の確認で問題が見つかった場合は、新しいcommitとバージョンを使用します。tag、commitおよび一回の公開処理を
-対応付ける理由は
-xref:adr/0032-same-run-release-publication.adoc[ADR 0032]を参照してください。
-
-外部サービスへの送信だけが失敗した場合は、GitHub Releaseを作り直しません。``Re-run failed jobs``で同じ成果物の
-送信だけをやり直します。npmは公開済みversionを上書きしません。npmで問題が見つかった場合は
-``deprecate``で警告を表示し、修正は新しいversionで行います。``unpublish``は安全上必要な場合に限ります。
-一度``unpublish``したversion番号は再利用しません。
+第三者への帰属表示には、同梱する依存関係の名前、バージョン、ライセンスを記録します。
+ライセンスを確認できないものは含めません。
+xref:../../CONTRIBUTING.adoc#dependencies[依存関係の更新]に従い、同梱したブラウザー用資産も確認してください。
 
 [#distribution-verification]
-== 段階ごとの検証
+== 公開前の判定
 
-=== 公開前の判定
+. xref:../../CONTRIBUTING.adoc#build-and-test[通常の検査]と
+  xref:../../CONTRIBUTING.adoc#integration[統合試験]を行い、リリース用のPRを作成します。
+. 担当者がPRを``main``へ統合したら、最新の``main``とタグを取得し、対象コミットをチェックアウトします。
+  追跡中のファイルに変更が残っていないことを確認し、GitHub CLIでログインします。
+. タグの作成前に、対象のコマンドを1つ実行します。Zedはタグを使わず、<<zed-registry-submission>>に進みます。
 
-候補を配布先へ送るには、対象コミットでの検査と、実際に送るファイルの導入検査の両方が必要です。
-先に xref:../../CONTRIBUTING.adoc#tag[タグを作成する前の検査]を実行します。公開ワークフローでも、
-対象のコミットが``main``に含まれ、配布物のバージョン、変更履歴の先頭とタグが一致することを確認します。
+[source,console]
+----
+nix develop -c node tools/release/gate.mjs native vX.Y.Z --before-tag
+nix develop -c node tools/release/gate.mjs slides-helper slides-helper/vX.Y.Z --before-tag
+----
 
-``ci.yml``で対象コミットを``main``へのpushとして検査した最新の実行を調べます。
-通常の検査``source``、導入試験``integration-vscode``と``integration-web``、合否をまとめる``verify``、
-依存関係の監査``audit``、実行全体のすべてが成功した場合だけ先に進めます。
-独立したZed本体の試験は対象外です。
-PRの成功や別のコミットの結果は使用できません。未実行、実行中、取消し、失敗の場合は対象の実行を
-GitHub Actionsで確認し、原因を解消して再実行します。
+ほかの配布物では2か所の``slides-helper``を``wasm``、``textlint-plugin-asciidoc``、
+``vscode``のいずれかに置き換えます。リモート名は``upstream``、なければ``origin``を使います。
 
-=== 候補の導入と公開後の検査
+link:../../tools/release/gate.mjs[判定処理]は対象コミットが``main``に含まれ、タグが未使用で、
+バージョンと変更履歴が一致することを確認します。さらに、そのコミットを``main``へのpushとして検査した
+``ci.yml``の最新の実行を確認します。実行全体と``source``、``integration-vscode``、
+``integration-web``、``verify``、``audit``の全件が成功した場合に限り公開できます。
+PRや別のコミットの結果は使えません。独立したZed本体の検査はこの判定に含めません。
 
-Pull Requestでは、作成者が xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の手順を手元で実行します。
-PRと``main``へのpushでは xref:../../CONTRIBUTING.adoc#integration[利用環境での統合試験]も実行します。
+[#distribution-integrity]
+== 公開と配布物の照合
 
-ネイティブ版のRelease workflowでは固定したtagとcommitに対してplanを再生成し、対象OSでnative成果物を構築します。
-完成成果物は対象OSで検査します。Linuxのx86_64版では数式と引用を含むスライドを作ります。
-``dry-run``では同じコミットから構築した補助の候補を、実際の公開では署名と出所を確認したnpmの公開版を
-導入します。Nixは開発用シェルとして使用し、Cachixへの送信は行いません。
-VS Code拡張は専用のワークフローでVSIXの再現性、導入、Language Serverへの接続と削除を検査します。
-更新時の動作を変更する場合は、以前に配布したVSIXで
-xref:vscode-development.adoc#vscode-upgrade[更新と復旧の確認]を行います。
-textlint用Processorは、それぞれの公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
-WebAssemblyパッケージも専用の公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
+公開時にもコミットとタグを照合し、同じ実行内で構築して導入試験に通ったファイルだけを送信します。
+手元や別の実行で作った候補を混ぜません。
 
-検査の分担は xref:adr/0053-consumer-integration.adoc[ADR 0053]を参照してください。
+=== CLIと言語サーバー
 
-公開後は、WebAssemblyパッケージとtextlint用Processorをnpm Registry、VS Code拡張をVisual Studio Marketplaceと
-Open VSX Registryから取得して確認します。
-外部registryへ公開したpackageと拡張はregistryから導入し直し、署名などregistry固有のmetadataを除く内容、
-基本操作および固定consumerでの動作を確認します。これらの確認は公開済みの成果物に対して行い、公開前の検査と
-役割を分けます。
+公開対象のコミットが``main``の先頭にあることを確認し、GitHub Actionsで``main``を選んで
+``Release``を手動実行します。入力``tag``には``vX.Y.Z``を指定します。
+ワークフローがタグとGitHub Releaseを作成します。手元からCLIのタグを送信しません。
+
+link:../../dist-workspace.toml[配布設定]で指定したcargo-distと
+link:../../rust-toolchain.toml[Rustの設定]を使います。``dist plan --tag=vX.Y.Z --output-format=json``で
+対象OSと``announcement_github_body``の移行説明を確認できます。
+公開時にはnpmから取得した補助パッケージの署名と出所を検査し、CLIが自動検出して使えることも確認します。
+
+配布するZIPとチェックサム（個別の``.sha256``と一覧の``sha256.sum``）を
+cargo-distの計画と構築結果の記録に照らして確認します。添付ファイルの構築元は
+GitHub Artifact Attestationで確認できます。OS向けのコード署名は行いません。
+GitHubが自動生成するソースのアーカイブはこの検査の対象外です。
+
+[#npm-publication]
+=== npmパッケージ
+
+検査したコミットに対象のタグを作成してpushします。呼び出し元のワークフローが
+共通の``npm-publish.yml``を使い、候補のSHA-256とパッケージ名、バージョンを確認してから公開します。
+公開後はnpmから導入し直し、``npm audit signatures``で署名と出所証明を検査します。
+
+* textlintプラグインは、バージョンを固定したtextlintを``npx``で実行して原稿を検査し、
+  ``--fix``でも原稿が変わらないことを確認します。実行時の追加ダウンロードはありません。
+* スライド用補助は、``package-lock.json``で固定した間接依存まで``bundleDependencies``で同梱します。
+  依存と配布通知、処理対象がない場合、数式と引用の結果を確認します。
+
+[#wasm-npm-publication]
+WebAssemblyはクライアント、Worker、WASMを一緒に配布します。Node.jsでの解析と、
+ブラウザーで特別な分離設定を使わずに解析を取り消して再実行できることを確認します。
+公開する範囲は xref:core-profile.adoc#wasm-api[WebAssembly API]を参照してください。
+
+[#vscode-release]
+=== VS Code拡張
+
+検査したコミットに注釈付きタグ``vscode/vX.Y.Z``を作成してpushします。``vscode-publish.yml``が
+同じVSIXをOpen VSX RegistryとVisual Studio Marketplaceに送ります。公開後に両方から取得して、
+候補との一致、導入、言語サーバーへの接続、削除を確認します。
+Marketplaceが追加する署名の領域だけを比較から外し、拡張ID、バージョン、対象環境、ほかのファイルの
+一覧と内容を照合します。
+
+[#zed-registry-submission]
+=== Zed拡張
+
+Zed拡張は公開ブランチ上のコミットを https://github.com/zed-industries/extensions[公式レジストリ]へ
+PRで提出します。専用タグやGitHub Releaseは作成しません。
+
+. ``editors/zed/extension.toml``と``CHANGELOG.md``を同じコミットで更新します。
+  ``Cargo.toml``の``0.0.0``はビルド用の固定値です。
+. https://zed.dev/docs/extensions/publishing/prerequisites[提出条件]に従い、英語のREADME、変更履歴と
+  Rustソース、MITライセンス、128×128のPNGアイコンを確認します。
+  提出するコミットで xref:zed-development.adoc#zed-development-install[手動確認]を行います。
+. https://zed.dev/docs/extensions/publishing/publishing-guide[公式手順]に従い、レジストリ側で
+  AdocWeaveのリポジトリをHTTPSのサブモジュールとして登録します。``extensions.toml``には
+  次の項目を加え、``X.Y.Z``を``extension.toml``のバージョンに置き換えます。
+
+[source,toml]
+----
+[adocweave-lsp]
+submodule = "extensions/adocweave-lsp"
+path = "editors/zed"
+version = "X.Y.Z"
+----
+
+``pnpm sort-extensions``を実行し、この拡張だけを扱うPRを提出します。
+既存のAsciiDoc拡張に言語サーバーの機能を追加することを説明します。
+https://zed.dev/docs/extensions/publishing/updating-and-maintenance[更新時]はサブモジュールのコミットと
+バージョンを一緒に進めます。
+
+[#publication-permissions]
+== 初回の権限設定
+
+管理者は初回の公開前に、GitHubの環境ごとに実行を許可するブランチまたはタグを限定します。
+構築と検査は読み取り権限で実行し、公開に使う認証情報を渡しません。
+外部のアクションはコミットの完全なSHAに固定します。認証情報はソース、配布物、ログに残しません。
+
+[cols="2,3,3",options="header"]
+|===
+|GitHubの環境 |許可する対象 |公開に使う権限
+|``github-release`` |``main``のみ |``host``ジョブだけにリリースへの書き込みと出所証明の作成を許可
+|``npm-publish`` |``wasm/v*``、``textlint-plugin-asciidoc/v*``、``slides-helper/v*`` |npmのTrusted Publisher
+|``open-vsx-publish`` |``vscode/v*`` |<<open-vsx-publication>>
+|``marketplace-publish`` |``vscode/v*`` |<<marketplace-publication>>
+|===
+
+認証には、実行元を証明する短期トークンを使えるOpenID Connect（OIDC）を利用します。
+GitHubの出所証明、npm、Marketplaceで必要なジョブにだけ``id-token: write``を許可します。
+
+[#open-vsx-publication]
+=== Open VSX
+
+環境のシークレット``OPEN_VSX_TOKEN``に専用トークンを登録し、``open-vsx``ジョブの送信時だけ渡します。
+
+[#marketplace-publication]
+=== Visual Studio Marketplace
+
+Azureでユーザー割り当てマネージドIDを作り、フェデレーション資格情報をGitHubの
+``KeishiS/adocweave``と環境``marketplace-publish``に関連付けます。
+発行元``adocweave``のContributorにこのIDを登録し、GitHub環境の変数として
+``AZURE_CLIENT_ID``と``AZURE_TENANT_ID``を保存します。``marketplace``ジョブはOIDCでMicrosoft Entra IDに
+ログインし、``vsce publish --azure-credential``で送信します。個人トークンやクライアントシークレットは使いません。
+
+[#slides-helper-npm-publication]
+=== npmの登録とスライド用補助の初回公開
+
+npmの組織``@adocweave``では二要素認証を必須にします。各パッケージの
+https://docs.npmjs.com/trusted-publishers/[Trusted Publisher]に、リポジトリ``KeishiS/adocweave``、
+環境``npm-publish``と呼び出し元のファイル名を登録し、直接公開を許可します。
+呼び出し元は``slides-helper-publish.yml``、``wasm-publish.yml``、``textlint-plugin-publish.yml``の
+いずれかです。呼び出し元と共通ワークフローの両方で``id-token: write``が必要です。
+
+未登録の補助パッケージには、管理者が対話的にログインして
+https://docs.npmjs.com/staged-publishing/[段階的な公開]を使います。
+<<candidate-checks>>で検査したアーカイブを指定します。
+この操作で仮のバージョン``0.0.0-stage``が公開されます。候補の内容は承認まで公開されません。
+
+[source,console]
+----
+npm stage publish target/distrib/adocweave-slides-helper-X.Y.Z.tgz --access public
+npm stage list @adocweave/slides-helper
+----
+
+登録後にTrusted Publisherを設定し、一覧で対象のIDを照合します。
+この候補は承認せず、``npm stage reject STAGE_ID``で取り消します。
+実際の公開は<<distribution-verification>>を経て<<npm-publication>>の手順で行います。
+
+[#publication-failure]
+== 失敗時の対応
+
+* 公開前の検査が未実行、実行中、失敗、取消しの場合は公開を止めます。
+  対象コミットの結果を確認し、必要に応じて原因を取り除いて再実行します。
+* 一時的な送信失敗は同じ実行の``Re-run failed jobs``で再試行します。VS Codeの片方だけが
+  失敗したときも同じです。公開済みの内容と候補が一致すれば送信を省略し、異なれば停止します。
+* 公開済みのタグ、リリース、ファイルは削除・上書きしません。修正には新しいコミットとバージョンを使います。
+  npmでは必要に応じて``deprecate``で利用者に知らせます。``unpublish``は安全上必要な場合に限り、
+  取り下げたバージョンは再利用しません。
+
+公開後に手動で試す場合は、ソースや``target``を``PATH``に含めず、利用者と同じ配布先から導入します。
+問題はGitHubのIssueに記録してください。
