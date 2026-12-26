@@ -178,6 +178,53 @@ SVGのスクリプト、外部参照、``foreignObject`` などは拒否され�
 脚注は各ページの下に表示されます。本文とノートは別々に番号を付け、脚注の定義は共有しません。
 脚注内の数式は番号のないインライン式に限ります。脚注内にアンカーや文献の定義は置けません。
 
+=== Mermaidで作った図
+
+外部で図をSVGに変換し、原稿から画像として読み込みます。
+たとえば、次の原稿をそれぞれ ``flow.mmd`` と ``sequence.mmd`` に保存します。
+
+[source,text]
+----
+flowchart LR
+    A[執筆] -->|確認| B[校正]
+    B --> C[公開]
+----
+
+[source,text]
+----
+sequenceDiagram
+    participant A as 著者
+    participant B as 編集者
+    A->>B: 原稿を送る
+    B-->>A: 校正
+----
+
+Mermaid CLI の ``mmdc`` と librsvg の ``rsvg-convert``、日本語フォントを用意します。
+ラベルにHTMLを使わず、矢印上のラベルの背景を不透明にするため、次の設定を ``mermaid.json`` に保存します。
+
+[source,json]
+----
+{
+  "htmlLabels": false,
+  "flowchart": { "htmlLabels": false },
+  "themeCSS": ".edgeLabel rect { opacity: 1 !important; }"
+}
+----
+
+[source,console]
+----
+mmdc -i flow.mmd -o flow.raw.svg -c mermaid.json -b transparent
+rsvg-convert --format svg --output flow.svg flow.raw.svg
+----
+
+原稿に ``image::flow.svg[作業の流れ]`` と書きます。時系列の図も ``flow`` を ``sequence`` に置き換えて
+同じ手順で変換します。変換後の文字は輪郭になり、選択や検索ができなくなります。
+
+``preview`` と ``convert`` は同じ検査を行います。``slides-unsafe-svg`` が出たら、原稿の画像指定と、
+診断に示されたSVG内の要素や属性を確認してください。図によっては変換後もマスクやフィルターが残ります。
+その場合は背景や透明度を調整するか、PNGで出力してください。
+日本語が四角い記号になる場合は、変換する環境に日本語フォントを入れて図を作り直してください。
+
 [#slides-math-citations]
 == 数式と引用
 

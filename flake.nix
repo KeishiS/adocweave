@@ -21,7 +21,12 @@
     {
       devShells.${system}.default = pkgs.mkShell {
         PLAYWRIGHT_CORE = "${pkgs.playwright-driver}";
-        BROWSER_FONTS = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+        BROWSER_FONTS = pkgs.makeFontsConf {
+          fontDirectories = [
+            pkgs.dejavu_fonts
+            pkgs.ipaexfont
+          ];
+        };
         CHROMIUM = "${pkgs.chromium}/bin/chromium";
         # The downloaded VS Code executable uses the host loader on NixOS.
         VSCODE_LIBRARIES = pkgs.lib.makeLibraryPath (

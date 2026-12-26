@@ -332,7 +332,7 @@ fn source_base(
 /// may be referenced at several source positions, or in both scopes.
 fn image_asset(
     mut resource: adocweave_project::ProjectBinaryResource,
-) -> Result<BundleFile, (&'static str, &'static str)> {
+) -> Result<BundleFile, (&'static str, String)> {
     let bytes = &resource.bytes;
     let (media_type, extension) = if resource
         .path
@@ -353,7 +353,7 @@ fn image_asset(
     } else {
         return Err((
             "slides-unsupported-image",
-            "image must be a supported SVG or have a PNG, JPEG, GIF or WebP signature",
+            "image must be a supported SVG or have a PNG, JPEG, GIF or WebP signature".into(),
         ));
     };
     Ok(BundleFile {
@@ -756,7 +756,17 @@ pub(crate) fn build(
         let href = match &image_paths[&path] {
             Ok(href) => href,
             Err((code, message)) => {
-                problem(&mut diagnostics, code, message, reference.range());
+                // Show the spelling in the manuscript, not expanded configuration values.
+                let target = analysis
+                    .source_document()
+                    .text(reference.target_range())
+                    .unwrap_or("image");
+                let mut name: String = target.chars().take(160).collect();
+                if name.len() < target.len() {
+                    name.push('…');
+                }
+                let message = format!("{}: {message}", name.escape_debug());
+                problem(&mut diagnostics, code, &message, reference.range());
                 continue;
             }
         };

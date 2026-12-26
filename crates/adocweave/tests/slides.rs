@@ -1091,7 +1091,23 @@ fn body_cannot_link_to_note_only_targets_and_unsafe_svg_cannot_be_saved() {
         &["talk.adoc", "--to", "revealjs", "--output", "dist"],
     );
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("slides-unsafe-svg"));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("slides-unsafe-svg"), "{error}");
+    assert!(error.contains("unsafe.svg: 1:"), "{error}");
+    assert!(error.contains("prohibited element <script>"), "{error}");
+    write(
+        root.path(),
+        "talk.adoc",
+        "= Talk\n:file: unsafe\n\n== Slide\n\nimage::{file}.svg[Plot]\n",
+    );
+    let output = convert(
+        root.path(),
+        &["talk.adoc", "--to", "revealjs", "--single-file"],
+    );
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("{file}.svg: 1:"), "{error}");
+    assert!(!error.contains("unsafe.svg"), "{error}");
     assert!(!root.path().join("dist").exists());
 }
 
