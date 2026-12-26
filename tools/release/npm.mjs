@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { compileWasm } from "../build-wasm.mjs";
@@ -11,7 +10,8 @@ import { notices } from "./notices.mjs";
 const [product, mode, cli] = process.argv.slice(2);
 const { dir, version } = release(product);
 const published = mode === "--published";
-assert.ok(mode === undefined || published || mode === "--pack");
+const integration = product === "wasm" && mode === "--integration";
+assert.ok(mode === undefined || published || mode === "--pack" || integration);
 const name = "@adocweave/" + product;
 const output = resolve("target/distrib");
 const scratch = mkdtempSync(join(tmpdir(), "adocweave-release-"));
@@ -162,29 +162,24 @@ async function checkWasm() {
   const script = 'import { analyze } from "@adocweave/wasm/direct";'
     + 'console.log((await analyze({source:{text:"= Test"},products:{html:true}})).html);';
   assert.match(exec(process.execPath, ["--input-type=module", "-e", script], { cwd: consumer }), /<h1.*Test/);
-  const { withBrowser } = await import("../browser.mjs");
-  const types = { html: "text/html; charset=utf-8", wasm: "application/wasm", js: "text/javascript", mjs: "text/javascript" };
-  const server = createServer((req, res) => {
-    const path = req.url.split("?")[0];
-    if (!/^\/(example|worker|wasm)\/[\w.-]+\.(html|mjs|js|wasm)$/.test(path)) return res.writeHead(404).end();
-    res.writeHead(200, { "Content-Type": types[path.split(".").at(-1)] });
-    res.end(readFileSync(join(installed, path)));
+  const { withStaticSite } = await import("../browser.mjs");
+  await withStaticSite(installed, "/", async (page, base) => {
+    await page.goto(base + "example/index.html?smoke", { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.locator("#preview").filter({ hasText: "Latest browser result" }).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.adocweaveAbortSettled), true);
   });
-  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  try {
-    await withBrowser(async (page) => {
-      await page.goto("http://127.0.0.1:" + server.address().port + "/example/index.html?smoke", { waitUntil: "domcontentloaded", timeout: 30000 });
-      await page.locator("#preview").filter({ hasText: "Latest browser result" }).waitFor();
-      assert.equal(await page.evaluate(() => globalThis.adocweaveAbortSettled), true);
-    });
-  } finally {
-    server.close();
-  }
 }
 
 try {
   mkdirSync(consumer);
-  writeFileSync(join(consumer, "package.json"), '{"private":true}');
+  if (integration) {
+    for (const file of ["package.json", "package-lock.json", "tsconfig.json", "index.html", "main.ts"]) {
+      cpSync(join("tools/web-consumer", file), join(consumer, file));
+    }
+    npm(consumer, "ci", "--include=dev");
+  } else {
+    writeFileSync(join(consumer, "package.json"), '{"private":true}');
+  }
   const source = published ? name + "@" + version : pack();
   const options = [];
   if (product === "textlint-plugin-asciidoc") options.push("textlint@15.8.0", "@textlint/types@15.8.0");
@@ -196,7 +191,10 @@ try {
   assert.ok(read(join(installed, "THIRD_PARTY_NOTICES.adoc")).length);
   if (published) verifySignatures();
   if (product === "slides-helper") checkSlides();
-  else if (product === "wasm") await checkWasm();
+  else if (integration) {
+    const { checkWebApp } = await import("../web-consumer.mjs");
+    await checkWebApp(consumer, installed);
+  } else if (product === "wasm") await checkWasm();
   else checkTextlint();
   console.log("Verified " + source);
 } finally {

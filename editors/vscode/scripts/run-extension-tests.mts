@@ -2,18 +2,20 @@ import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runTests } from "@vscode/test-electron";
-import { unzipSync } from "fflate";
 
 import { type ExtensionManifest, readJson, supportedVSCodeFloor } from "./manifests.mts";
 
@@ -22,44 +24,14 @@ if (process.platform === "linux" && process.env.GITHUB_ACTIONS === "true") {
 }
 
 const extensionRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
-const repositoryRoot = resolve(extensionRoot, "../..");
-const scratch = mkdtempSync(join(tmpdir(), "adocweave-vscode-host-"));
-const userData = join(scratch, "user-data");
+const manifest = readJson<ExtensionManifest>(join(extensionRoot, "package.json"));
 const sourceServer =
   process.env.ADOCWEAVE_TEST_SERVER ??
-  join(
-    repositoryRoot,
-    "target",
-    "debug",
+  resolve(
+    extensionRoot,
+    "../../target/debug",
     process.platform === "win32" ? "adocweave.exe" : "adocweave",
   );
-const server = join(
-  scratch,
-  process.platform === "win32" ? "adocweave-test.exe" : "adocweave-test",
-);
-
-function extensionUnderTest(): string {
-  const vsix = process.env.ADOCWEAVE_TEST_VSIX;
-  if (vsix === undefined) return extensionRoot;
-  const destination = join(scratch, "published-extension");
-  for (const [name, contents] of Object.entries(unzipSync(readFileSync(vsix)))) {
-    if (!name.startsWith("extension/") || name.endsWith("/")) continue;
-    const path = resolve(destination, name.slice("extension/".length));
-    const fromRoot = relative(destination, path);
-    if (fromRoot.startsWith("..") || resolve(destination, fromRoot) !== path) {
-      throw new Error(`The published VSIX contains an unsafe entry path: ${name}`);
-    }
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, contents);
-  }
-  const manifest = JSON.parse(
-    readFileSync(join(destination, "package.json"), "utf8"),
-  ) as ExtensionManifest;
-  if (manifest.name !== "adocweave" || manifest.publisher !== "adocweave") {
-    throw new Error("The published VSIX does not contain adocweave.adocweave");
-  }
-  return destination;
-}
 
 /** Command lines of every running process, one per line. */
 function runningProcesses(): string {
@@ -77,30 +49,95 @@ function runningProcesses(): string {
   return execFileSync("ps", ["-eo", "args="], { encoding: "utf8" });
 }
 
-try {
+// VS Code requires a development path to run tests. Only this empty test
+// extension is loaded that way. AdocWeave must come from the installation.
+function createTestExtension(scratch: string): string {
+  const probe = join(scratch, "probe");
+  mkdirSync(probe);
+  writeFileSync(
+    join(probe, "package.json"),
+    JSON.stringify({
+      name: "installed-extension-test",
+      publisher: "local",
+      version: "0.0.0",
+      engines: manifest.engines,
+    }),
+  );
+  return probe;
+}
+
+function reportHostLogs(userData: string): void {
+  const logs = join(userData, "logs");
+  if (!existsSync(logs)) return;
+  for (const file of readdirSync(logs, { recursive: true, encoding: "utf8" })) {
+    if (/(?:exthost|AdocWeave)\.log$/i.test(file)) {
+      console.error(file, readFileSync(join(logs, file), "utf8").slice(-4000));
+    }
+  }
+}
+
+/** Use exactly the same installation and settings in the CLI and the test host. */
+export function testProfile(scratch: string) {
+  const userData = join(scratch, "user-data");
+  const extensions = join(scratch, "extensions");
+  mkdirSync(extensions);
+  mkdirSync(join(userData, "User"), { recursive: true });
+  return {
+    scratch,
+    userData,
+    extensions,
+    args: ["--extensions-dir", extensions, "--user-data-dir", userData],
+  };
+}
+
+export async function runExtensionTests(
+  profile: ReturnType<typeof testProfile>,
+  installedExecutable?: string,
+): Promise<void> {
+  const { scratch, userData, extensions } = profile;
+  const server = join(
+    scratch,
+    process.platform === "win32" ? "adocweave-test.exe" : "adocweave-test",
+  );
+  const completed = join(scratch, "completed");
   copyFileSync(sourceServer, server);
   if (process.platform !== "win32") chmodSync(server, 0o755);
-  mkdirSync(join(userData, "User"), { recursive: true });
+  // The suite edits the workspace and its documents. Keep these changes local.
+  const fixtures = join(scratch, "fixtures");
+  cpSync(join(extensionRoot, "test", "fixtures"), fixtures, { recursive: true });
   writeFileSync(
     join(userData, "User", "settings.json"),
-    `${JSON.stringify({
+    JSON.stringify({
       "adocweave.server.path": server,
-    })}\n`,
+      "extensions.autoUpdate": false,
+      "extensions.autoCheckUpdates": false,
+    }),
   );
-  await runTests({
-    extensionDevelopmentPath: extensionUnderTest(),
-    extensionTestsPath: join(extensionRoot, "dist-test", "test", "suite", "index.js"),
-    launchArgs: [
-      "--disable-extensions",
-      "--disable-gpu",
-      "--disable-workspace-trust",
-      "--user-data-dir",
-      userData,
-      join(extensionRoot, "test", "fixtures", "adocweave.code-workspace"),
-    ],
-    // 対応範囲として宣言した下限で検査する。engines.vscodeから導く理由はmanifests.mtsを参照。
-    version: supportedVSCodeFloor(readJson<ExtensionManifest>("package.json")),
-  });
+  try {
+    await runTests({
+      vscodeExecutablePath: installedExecutable,
+      extensionDevelopmentPath: installedExecutable ? createTestExtension(scratch) : extensionRoot,
+      extensionTestsPath: join(extensionRoot, "dist-test", "test", "suite", "index.js"),
+      extensionTestsEnv: {
+        ADOCWEAVE_EXPECTED_SERVER: server,
+        ADOCWEAVE_INSTALLED_DIR: installedExecutable ? extensions : "",
+        ADOCWEAVE_EXPECTED_VERSION: manifest.version,
+        ADOCWEAVE_TEST_COMPLETE: completed,
+      },
+      launchArgs: [
+        ...(installedExecutable ? [] : ["--disable-extensions"]),
+        "--disable-gpu",
+        "--disable-telemetry",
+        ...profile.args,
+        join(fixtures, "adocweave.code-workspace"),
+      ],
+      version: supportedVSCodeFloor(manifest),
+    });
+    if (!existsSync(completed)) throw new Error("VS Code exited before the test suite finished");
+  } catch (error) {
+    reportHostLogs(userData);
+    throw error;
+  }
   const serverNeedle = server.toLocaleLowerCase("en-US");
   if (
     runningProcesses()
@@ -109,6 +146,13 @@ try {
   ) {
     throw new Error("A Language Server process is still running after the extension host exited");
   }
-} finally {
-  rmSync(scratch, { force: true, recursive: true });
+}
+
+if (import.meta.main) {
+  const scratch = mkdtempSync(join(tmpdir(), "adocweave-vscode-host-"));
+  try {
+    await runExtensionTests(testProfile(scratch));
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
 }

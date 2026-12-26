@@ -24,9 +24,8 @@ ADRは、複数の機能に影響する長期的な設計判断と、その理�
 * xref:0046-project-owned-local-filesystem.adoc[ADR 0046: ローカルファイル操作をプロジェクト処理へ統合]
 * xref:0048-terminal-rendering-boundary.adoc[ADR 0048: 端末出力の整形とANSI変換の分担]
 * xref:0049-research-slides-boundary.adoc[ADR 0049: 研究スライドの構成と数式・引用処理の分担]
-* xref:0050-minimal-cargo-make-entry-points.adoc[ADR 0050: 検査の入口を少数のcargo-make taskへ限定する]
 * xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[ADR 0051: 開発環境をrust-toolchain.tomlとdevShellだけのflakeで提供する]
-* xref:0052-verification.adoc[ADR 0052: 手元とCIで検査を共用する]
+* xref:0053-consumer-integration.adoc[ADR 0053: 利用環境での検査と公開条件の分担]
 
 == 一部有効
 
@@ -48,6 +47,9 @@ ADRは、複数の機能に影響する長期的な設計判断と、その理�
 * xref:0040-unified-release-and-native-executable.adoc[ADR 0040: 単一バージョン・Release・native実行ファイル]（ADR 0043で一部改訂）
 * xref:0041-cli-and-language-server-project-responsibilities.adoc[ADR 0041: CLIとLanguage Serverのプロジェクト処理責務]
   （ADR 0044で一部改訂）
+
+* xref:0050-minimal-cargo-make-entry-points.adoc[ADR 0050: 検査の入口を少数のcargo-make taskへ限定する]（ADR 0053で一部改訂）
+* xref:0052-verification.adoc[ADR 0052: 手元とCIで検査を共用する]（ADR 0053で一部改訂）
 
 == 置換済み
 
