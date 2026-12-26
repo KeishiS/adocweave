@@ -108,6 +108,7 @@ makers verify
 
 さらに、次の内容も同じコマンドで確認します。
 
+* Zed本体で読み込むための拡張の構築（``wasm32-wasip2``向け）
 * この作業ディレクトリから構築したCLIによる、利用案内と開発者向け文書の検査
 * Rustとnpmの依存関係の取得元とライセンス、同梱するファイルと配布通知の照合
 * 実際に構築したWebAssemblyとRustの解析結果の比較、TypeScriptの型検査
@@ -154,7 +155,7 @@ protocolを変更した場合は、生成し直したファイルを``git add``�
 VS Codeを起動して拡張を動かすExtension host testは``verify``に含まれません。手順は
 xref:docs/developer-guide/vscode-development.adoc#vscode-development-checks[VS Code拡張の開発]を参照してください。
 
-公式レジストリと同じ``wasm32-wasip2``向けのZed拡張の構築は、
+Zed拡張だけを再構築する手順は、
 xref:docs/developer-guide/zed-development.adoc#zed-development-build[Zed拡張の開発]を参照してください。
 
 == 作業の進め方

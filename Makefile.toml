@@ -50,6 +50,7 @@ dependencies = [
   "lint",
   "test-workspace",
   "test-zed",
+  "build-zed",
   "protocol-unchanged",
   "test-slides-helper",
   "test-wasm",
@@ -228,6 +229,18 @@ private = true
 dependencies = ["install-slides-helper"]
 command = "cargo"
 args = ["test", "--workspace", "--all-features", "--locked"]
+
+[tasks.build-zed]
+private = true
+command = "cargo"
+args = [
+  "build",
+  "--locked",
+  "--manifest-path",
+  "editors/zed/Cargo.toml",
+  "--target",
+  "wasm32-wasip2"
+]
 
 [tasks.test-zed]
 private = true
