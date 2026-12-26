@@ -4,7 +4,7 @@ export type ActiveUrlOptions = { allowedSchemes?: Array<string>, allowAuthoredRe
 
 export type AnalyzeRequest = { source: SourceInput, products: ProductRequest, resources?: ResourceInput, };
 
-export type AnalyzeResult = { syntax?: string, canonicalAst?: string, html?: string, attributeOccurrences?: Array<DocumentAttributeOccurrence>, attributeQueries?: AttributeQueryResult, headerAttributes?: Array<[string, string]>, finalAttributes?: Array<[string, string]>, resourceQueries?: Array<ResourceQuery>, diagnostics?: Array<Diagnostic>, symbols?: Array<DocumentSymbol>, document?: DocumentView | null, };
+export type AnalyzeResult = { syntax?: string, html?: string, attributeOccurrences?: Array<DocumentAttributeOccurrence>, attributeQueries?: AttributeQueryResult, headerAttributes?: Array<[string, string]>, finalAttributes?: Array<[string, string]>, resourceQueries?: Array<ResourceQuery>, diagnostics?: Array<Diagnostic>, symbols?: Array<DocumentSymbol>, document?: DocumentView | null, };
 
 export type Applicability = "always" | "maybe";
 
@@ -103,7 +103,7 @@ export type OrderedList = { sourceRange: TextRange, start: number | null, revers
 
 export type OrderedListStyle = "arabic" | "decimal" | "loweralpha" | "upperalpha" | "lowerroman" | "upperroman" | "lowergreek";
 
-export type ProductRequest = { syntax?: true, canonicalAst?: true, html?: true | HtmlOptions, attributeOccurrences?: true, attributeQueries?: true, headerAttributes?: true, finalAttributes?: true, resourceQueries?: true, diagnostics?: true | DiagnosticOptions, symbols?: true, document?: true, };
+export type ProductRequest = { syntax?: true, html?: true | HtmlOptions, attributeOccurrences?: true, attributeQueries?: true, headerAttributes?: true, finalAttributes?: true, resourceQueries?: true, diagnostics?: true | DiagnosticOptions, symbols?: true, document?: true, };
 
 export type ReferenceEdge = { sourceId: string | null, sourceRange: TextRange, target: ReferenceKey, resolution: DocumentResolutionOutcome | null, };
 

@@ -326,12 +326,7 @@ Web Workerを使いませんが、要求、応答およびエラーの項目は�
 |``syntax``
 |``true``
 |``string``
-|元の範囲と回復結果を保持する構文情報です。
-
-|``canonicalAst``
-|``true``
-|``string``
-|正規化したASTのJSON文字列です。
+|構文要素の階層と、各トークンの種類とUTF-8のバイト範囲を示す文字列です。
 
 |``html``
 |``true | HtmlOptions``
@@ -376,7 +371,7 @@ Web Workerを使いませんが、要求、応答およびエラーの項目は�
 |``document``
 |``true``
 |``DocumentView | null``
-|文書全体から得た、利用側アプリ向けの意味情報です。
+|見出し、目次、参照先など、用途別に取り出した文書の情報です。すべてのブロックやインライン要素の親子関係は含みません。
 |===
 
 ``headerAttributes``と``finalAttributes``は、どちらも属性名の順に並びます。JavaScriptの

@@ -40,12 +40,15 @@ async function render(source: string) {
           sectionHeadingLevel: "h2",
         },
         diagnostics: true,
+        syntax: true,
         document: true,
         headerAttributes: true,
         finalAttributes: true,
       },
     });
-    console.log(result.html, result.document?.formulas[0]?.source, result.diagnostics);
+    console.log(result.syntax, result.html, result.document?.formulas[0]?.source, result.diagnostics);
+    // @ts-expect-error The old syntax tree is no longer returned.
+    void result.canonicalAst;
     const attributes = new Map(result.headerAttributes);
     console.log(attributes.get("category"), result.document?.structure.headings[0]?.displayTitle);
   } catch (error) {
@@ -54,6 +57,8 @@ async function render(source: string) {
 }
 
 void render("= Typed");
+// @ts-expect-error A request cannot select the removed syntax tree.
+void client.analyze({ source: { text: "Text" }, products: { syntax: true, canonicalAst: true } });
 const request: AnalyzeRequest = {
   source: { text: "include::part.adoc[]" },
   products: { html: true },

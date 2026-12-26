@@ -59,9 +59,9 @@ const cases = [
     request: {
       source: { text: "= Title\n\n== Section\n\nText *strong*.\n", id: "main.adoc" },
       products: {
-        syntax: true, canonicalAst: true, html: true, attributeOccurrences: true,
+        syntax: true, html: true, attributeOccurrences: true,
         attributeQueries: true, resourceQueries: true, diagnostics: true, symbols: true,
-        document: true,
+        document: true, headerAttributes: true, finalAttributes: true,
       },
     },
   },

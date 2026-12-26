@@ -55,7 +55,7 @@ separate changelogs for the
 
 ### Migration
 
-- Update complete Rust struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading` in `adocweave-wasm`. Use matching WebAssembly, JavaScript and generated types for protocol schema 18.
+- Update complete Rust struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading` in `adocweave-wasm`. Remove the `canonical_ast` field from `ProductRequest` and `AnalyzeResult`. Use matching WebAssembly, JavaScript and generated types for protocol schema 19.
 - Update CSS selectors for titled paragraphs, lists, math, passthrough, and unstyled quote containers: their titles and bodies are grouped in `div.titled-block`. Authored IDs and allowed role classes belong to that wrapper; structural classes such as `lead` and `callout-list` belong to the inner body element. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles now carry explicit IDs and allowed roles on a `div` without a fixed kind class. Account for that wrapper when styling these containers.
 - Source, listing, and literal `figcaption` content now contains rendered inline elements. Consumers must not assume these captions contain only plain text; document-structure title strings remain plain text.
