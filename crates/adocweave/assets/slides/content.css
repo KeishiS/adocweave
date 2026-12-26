@@ -1,10 +1,39 @@
 /* Validated content shared with the independent Reveal speaker window. */
 :root {
+  --adocweave-note: #18568c;
+  --adocweave-tip: #166348;
+  --adocweave-important: #693d98;
+  --adocweave-caution: #814700;
+  --adocweave-warning: #a12536;
   --adocweave-font-family: "Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Hiragino Mincho Pro", "MS PMincho", Georgia, "Times New Roman", serif;
 }
 .speaker-controls-notes { font-family: var(--adocweave-font-family); }
 .reveal .slide-content .title, .speaker-controls-notes .title { margin: .6em 0 .25em; font-weight: 700; }
 .reveal .slide-content .title + *, .speaker-controls-notes .title + * { margin-top: 0; }
+/* The notes popup loads this file without the presentation theme. */
+.admonition-note { --admonition-color: var(--adocweave-note); }
+.admonition-tip { --admonition-color: var(--adocweave-tip); }
+.admonition-important { --admonition-color: var(--adocweave-important); }
+.admonition-caution { --admonition-color: var(--adocweave-caution); }
+.admonition-warning { --admonition-color: var(--adocweave-warning); }
+:is(.reveal .slide-content, .speaker-controls-notes) .admonition {
+  margin: .4em 0;
+  padding: .35em .7em;
+  border-inline-start: .2em solid var(--admonition-color);
+  color: var(--adocweave-foreground, #1c3047);
+  background: color-mix(in srgb, var(--admonition-color) 8%, var(--adocweave-background, #fbfcfd));
+  font-size: .9em;
+  overflow-wrap: anywhere;
+  print-color-adjust: exact;
+}
+:is(.reveal .slide-content, .speaker-controls-notes) .admonition > .title {
+  color: var(--admonition-color);
+  margin: 0 0 .15em;
+  font-size: .85em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+:is(.reveal .slide-content, .speaker-controls-notes) .admonition > :last-child { margin-bottom: 0; }
 .math-source { display: none; }
 .math-rendered svg { max-width: 100%; vertical-align: middle; }
 .math-rendered svg text[font-family="serif"] { font-family: var(--adocweave-font-family); }

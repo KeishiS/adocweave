@@ -123,7 +123,9 @@ adocweave preview talk.adoc --to revealjs --audience public
 ----
 
 原稿や図などの変更後に生成が失敗すると、最後に成功した表示と診断が残ります。
-修正して保存すると、見出しのIDと段階表示の位置をもとに表示が戻ります。
+通常は、見出しのIDと段階表示の位置がURLに記録され、再読み込み後も同じ位置に戻ります。
+埋め込み先などでブラウザーの履歴を更新できない場合も、ページ移動や段階表示、文書内の参照は使えます。
+この場合、原稿の更新や再読み込みの後は最後に表示した位置を復元できません。
 
 発表先で原稿や補助プログラムを使わずに発表するには、ノート付きの一式を保存して配信します。
 
@@ -157,6 +159,23 @@ adocweave serve dist/presenter --port 8080
 移動先を固定するときは見出しの直前に ``[#method]`` を付けます。本文から ``+<<method,手順>>+`` で参照できます。
 自動で付くIDは、ノートに同名の見出しを加えると変わることがあります。
 ノートだけにあるIDは本文から参照できません。``[NOTE.speaker]`` など別のノート記法はエラーになります。
+
+[#slides-cover]
+=== 表紙の著者名と所属
+
+表紙にはタイトルの下に著者名、その下に所属を表示できます。
+文書の先頭から最初の空行までの部分（文書ヘッダ）に属性を指定します。
+
+[source,asciidoc]
+----
+= 朝の気温の調べ方
+:author: 山田 太郎
+:orgname: 東山大学 気象研究室
+----
+
+タイトル直後に著者行を書いた場合は、その行を優先して ``author`` の値は表示しません。
+所属だけを表示することもできます。属性参照を展開し、文書ヘッダの末尾で有効な値を使います。
+空の値や ``:orgname!:`` などで解除した属性は表示しません。本文での再定義は表紙に影響しません。
 
 === 2列の配置と段階表示
 
@@ -341,8 +360,10 @@ adocweave preview examples/slides/math-extensions.adoc --to revealjs --config ex
 :root {
   --adocweave-accent: #245c86;
   --adocweave-font-size: 28px;
+  --adocweave-warning: #92213d;
 }
 
+.reveal .title-slide .orgname { font-size: .8em; }
 .reveal h2 { font-size: 1.4em; }
 .reveal .footnotes { font-size: .7em; }
 .reveal #method .columns { gap: 32px; }
@@ -357,6 +378,11 @@ adocweave preview talk.adoc --to revealjs --css theme.css
 ``--css`` は複数指定でき、後から指定したファイルほど後に読み込まれます。
 印刷用の余白も変える例は link:../../examples/slides/theme.css[テーマの例]と
 xref:../../examples/slides/talk.adoc[対応する原稿]を参照してください。
+
+``NOTE:`` などの注意書きは、種類別のラベル、左の枠と背景で区別します。題名を付けるとラベルの位置に表示します。
+枠とラベルの色は、種類に応じて ``--adocweave-note``、``--adocweave-tip``、``--adocweave-important``、
+``--adocweave-caution``、``--adocweave-warning`` で変えられます。背景には同じ色を薄く混ぜます。
+色を変えたら画面と印刷プレビューで文字が読めることを確認してください。
 
 画像は原稿から指定します。CSSの ``url()`` や ``@import`` が指すファイルは自動で同梱されません。
 閲覧環境にフォントがない場合は改行位置が変わります。

@@ -15,12 +15,23 @@
   }
   const detectedRatio = dimensions[0] / dimensions[1];
   const aspectRatio = dimensions.every(value => value > 0) && detectedRatio >= .25 && detectedRatio <= 4 ? detectedRatio : 16 / 9;
+  // Some embedded documents may read their initial hash but cannot update it.
+  // Probe before Reveal writes the first slide location, preserving the entry.
+  function canUpdateURL() {
+    try {
+      history.replaceState(history.state, "", location.href);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const updateURL = canUpdateURL();
   const deck = new Reveal(document.querySelector(".reveal"), {
     width: 1280,
     height: 1280 / aspectRatio,
     margin: parameters.has("print-pdf") ? 0 : .04,
-    hash: true,
-    fragmentInURL: true,
+    hash: updateURL,
+    fragmentInURL: updateURL,
     pdfSeparateFragments: false,
     history: false,
     center: false,

@@ -72,6 +72,8 @@ html, body, .reveal-viewport { background: var(--adocweave-background); color: v
 }
 .reveal .title-slide .slide-content > h1 { max-width: 16em; margin-bottom: .45em; }
 .reveal .title-slide .slide-content > p { max-width: 34em; color: var(--adocweave-muted); }
+.reveal .title-slide :is(.author, .orgname) { overflow-wrap: anywhere; }
+.reveal .title-slide .orgname { font-size: .85em; }
 .reveal p { margin: .6em 0; }
 .reveal strong { font-weight: 700; }
 .reveal a { color: var(--adocweave-accent); text-decoration: none; text-underline-offset: .15em; }

@@ -121,9 +121,7 @@ Final page
   convert("--audience", "presenter", "--output", "deck");
   const url = await serve(t, dir, "serve", "deck");
   await withBrowser(async page => {
-    await page.addInitScript(() => {
-      window.addEventListener("adocweave-slides-ready", () => { window.deckReady = true; });
-    });
+    await watchSlides(page);
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(file).href);
     await page.waitForFunction(() => window.deckReady);
@@ -149,5 +147,188 @@ Final page
     await page.bringToFront();
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => Reveal.getIndices().h === 2);
+  });
+});
+
+// Register before any embedded script can complete the deck initialization.
+async function watchSlides(page, blockHistory = false) {
+  await page.addInitScript(blocked => {
+    window.addEventListener("adocweave-slides-ready", () => { window.deckReady = true; });
+    if (blocked) {
+      History.prototype.replaceState = () => {
+        throw new DOMException("URL updates disabled", "SecurityError");
+      };
+    }
+  }, blockHistory);
+}
+
+async function openSlides(page, url) {
+  await page.goto(url);
+  await page.waitForFunction(() => window.deckReady);
+}
+
+test("slide navigation works with and without URL updates", async t => {
+  const dir = await manuscript(t, `= Talk
+
+[#method]
+== Method
+
+[%step]
+* First step
+
+[#results]
+== Results
+
+<<method,Back to method>>
+`);
+  const file = join(dir, "navigation.html");
+  await writeFile(file, execFileSync(cli, ["convert", "talk.adoc", "--to", "revealjs", "--single-file"], { cwd: dir }));
+  const url = pathToFileURL(file).href;
+  await withBrowser(async page => {
+    await watchSlides(page);
+    await openSlides(page, url);
+    await page.keyboard.press("ArrowRight");
+    await page.locator("#method.present").waitFor();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => location.hash === "#/method/0");
+    await page.reload();
+    await page.waitForFunction(() => window.deckReady && Reveal.getIndices().f === 0);
+    await page.locator("#method.present .fragment.visible").waitFor();
+
+    const restricted = await page.context().newPage();
+    await watchSlides(restricted, true);
+    await openSlides(restricted, url);
+    assert.equal(await restricted.evaluate(() => Reveal.getConfig().hash), false);
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#method.present").waitFor();
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#method.present .fragment.visible").waitFor();
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#results.present").waitFor();
+    await restricted.getByRole("link", { name: "Back to method" }).click();
+    await restricted.locator("#method.present").waitFor();
+    assert.equal(restricted.url(), url);
+    await openSlides(restricted, url + "?initial#/results");
+    await restricted.locator("#results.present").waitFor();
+  });
+});
+
+// Convert the computed color (including color-mix) to sRGB before measuring.
+async function checkAdmonitions(container) {
+  const styles = await container.locator(".admonition").evaluateAll(elements => {
+    const canvas = document.createElement("canvas").getContext("2d");
+    function luminance(color) {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+      const pixel = canvas.getImageData(0, 0, 1, 1).data;
+      if (pixel[3] !== 255) throw Error("Expected opaque color: " + color);
+      const [r, g, b] = Array.from(pixel, value => {
+        const v = value / 255;
+        return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    return elements.map(element => {
+      const label = element.querySelector(".title");
+      const box = getComputedStyle(element);
+      const title = getComputedStyle(label);
+      const bg = luminance(box.backgroundColor);
+      const contrast = color => (bg + .05) / (luminance(color) + .05);
+      return {
+        label: label.textContent, color: title.color, weight: Number(title.fontWeight),
+        border: box.borderInlineStartColor, width: parseFloat(box.borderInlineStartWidth),
+        titleContrast: contrast(title.color), textContrast: contrast(getComputedStyle(element.querySelector("p")).color),
+      };
+    });
+  });
+  assert.deepEqual(styles.map(item => item.label), ["NOTE", "TIP", "IMPORTANT", "CAUTION", "WARNING"]);
+  assert.equal(new Set(styles.map(item => item.color)).size, 5);
+  for (const item of styles) {
+    assert.equal(item.border, item.color);
+    assert.ok(item.width > 0 && item.weight >= 700, JSON.stringify(item));
+    assert.ok(item.titleContrast >= 4.5 && item.textContrast >= 4.5, JSON.stringify(item));
+  }
+}
+
+test("slide cover and admonitions in shared, presenter, preview and print output", async t => {
+  const notices = ["NOTE", "TIP", "IMPORTANT", "CAUTION", "WARNING"].map(kind => kind + ": 本文").join("\n\n");
+  const organization = "大学 <研究所> & " + "Department".repeat(7);
+  const dir = await manuscript(t, `= 発表
+:author: 山田 太郎
+:orgname: ${organization}
+:slides-aspect-ratio: 16:9
+
+[#types]
+== Notices
+
+${notices}
+
+[.notes]
+--
+${notices}
+--
+
+[#details]
+== Details
+
+.補足
+[TIP]
+====
+${"LongWord".repeat(12)}
+
+Second paragraph
+====
+`);
+  const convert = (...args) => execFileSync(cli, ["convert", "talk.adoc", "--to", "revealjs", ...args],
+    { cwd: dir, timeout: 10_000 });
+  await writeFile(join(dir, "one.html"), convert("--single-file"));
+  await writeFile(join(dir, "colors.css"), ":root { --adocweave-warning: #92213d; }");
+  convert("--output", "shared", "--css", "colors.css");
+  convert("--audience", "presenter", "--output", "presenter");
+  const one = pathToFileURL(join(dir, "one.html")).href;
+  const shared = pathToFileURL(join(dir, "shared/index.html")).href;
+  const presenter = await serve(t, dir, "serve", "presenter");
+  const preview = await serve(t, dir, "preview", "talk.adoc", "--to", "revealjs");
+  await withBrowser(async page => {
+    await watchSlides(page);
+    for (const url of [shared, one, presenter, preview]) {
+      await openSlides(page, url);
+      const cover = page.locator(".title-slide");
+      assert.equal(await cover.locator(".author").textContent(), "山田 太郎");
+      const org = cover.locator(".orgname");
+      assert.equal(await org.textContent(), organization);
+      assert.ok(await org.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)));
+      await page.keyboard.press("ArrowRight");
+      await page.locator("#types.present").waitFor();
+      await checkAdmonitions(page.locator("#types .slide-content"));
+      if (url === shared) {
+        const warning = page.locator("#types .slide-content .admonition-warning > .title");
+        assert.equal(await warning.evaluate(el => getComputedStyle(el).color), "rgb(146, 33, 61)");
+      }
+      await page.keyboard.press("ArrowRight");
+      const details = page.locator("#details.present .admonition");
+      await details.waitFor();
+      assert.equal(await details.locator(".title").textContent(), "補足");
+      assert.equal(await details.locator("p").count(), 2);
+      assert.ok(await details.evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await page.emulateMedia({ media: "print" });
+    await openSlides(page, one + "?print-pdf");
+    await page.locator(".pdf-page #types").waitFor();
+    await checkAdmonitions(page.locator("#types .slide-content"));
+    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+
+    const restricted = await page.context().newPage();
+    await watchSlides(restricted, true);
+    await openSlides(restricted, presenter);
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#types.present").waitFor();
+    const popup = restricted.waitForEvent("popup");
+    await restricted.evaluate(() => { Reveal.getPlugin("notes").open(); });
+    const speaker = await popup;
+    await speaker.waitForFunction(() => Boolean(document.querySelector(".speaker-controls-notes link[rel=stylesheet]")?.sheet));
+    await checkAdmonitions(speaker.locator(".speaker-controls-notes"));
   });
 });

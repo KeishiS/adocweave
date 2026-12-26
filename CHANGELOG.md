@@ -16,6 +16,8 @@ separate changelogs for the
 - Public HTML conformance examples now cover repeated footnote and manual bibliography links, plus figure captions and alternative text.
 - `convert --to revealjs` produces a local reveal.js slide directory. The existing CLI also previews manuscripts and serves generated directories; no separate build command or executable is required.
 - `convert --to revealjs --single-file` writes a self-contained public presentation to standard output. Redirect it to an HTML file to distribute scripts, styles, validated images, and dependency notices together. It excludes presenter notes, supports browser PDF export, and cannot be combined with `--output` or `--audience presenter`.
+- The slide cover uses the document header's `author` when there is no author line and displays `orgname` separately. Body attributes cannot change the cover.
+- The default slide theme and speaker notes distinguish five kinds of admonitions by their labels, borders and colors.
 - Slides support horizontal and vertical groups, two columns, fragments, images, cross-references, and presenter notes. Public output removes notes before collecting resources or processing their equations and citations. Body content and presenter notes have independent equation, footnote, and citation scopes.
 - LaTeX equations render to static SVG with original TeX retained. CSL citations and bibliographies use the independently versioned `@adocweave/slides-helper` 0.2.0 and helper protocol 3. Documents without LaTeX or CSL citations do not start the helper. Browsers do not load MathJax or a citation processor.
 - `math.extensions` selects the bundled `color`, `cancel`, and `mathtools` extensions for slide equations. Omitted or empty settings enable no additional extensions; unknown and duplicate entries are rejected. Named CSS colors and hexadecimal colors remain in validated SVG, while arbitrary CSS functions and external references remain unsupported. Preview reflects configuration changes.
@@ -29,6 +31,7 @@ separate changelogs for the
 ### Fixed
 
 - In documents without a title, a section heading or math block now ends the header. Leave a blank line before a following body attribute.
+- When the browser refuses history updates, slides start without URL synchronization. Navigation, fragments and speaker notes still work. Reloading cannot restore moves made while URL updates were disabled.
 - Updated Rust dependencies used for URL handling, JSON processing and filesystem operations.
 - The native executable requires a Tokio version containing the I/O safety fix for RUSTSEC-2026-0386.
 - HTML and terminal output retain titles on ordinary paragraphs, lists, unstyled quote containers, and other supported content blocks. Slide body and presenter-note titles use the same content rendering rules.

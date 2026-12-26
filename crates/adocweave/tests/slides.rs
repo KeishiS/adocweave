@@ -944,6 +944,80 @@ fn slide_footnotes_are_per_slide_and_notes_do_not_change_body_numbers() {
 }
 
 #[test]
+fn slide_cover_uses_header_attributes_and_prefers_existing_author_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let cover = |header: &str| {
+        write(
+            dir.path(),
+            "cover.adoc",
+            &format!("= 研究発表\n{header}\n== 内容\n\n本文です。\n"),
+        );
+        let output = convert(
+            dir.path(),
+            &[
+                "cover.adoc",
+                "--no-config",
+                "--to",
+                "revealjs",
+                "--single-file",
+            ],
+        );
+        success(&output);
+        let html = String::from_utf8(output.stdout).unwrap();
+        html.split_once("</h1>\n")
+            .unwrap()
+            .1
+            .split_once("</div>")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_eq!(cover(""), "");
+    assert_eq!(cover(":author:\n:orgname:\n"), "");
+    assert_eq!(
+        cover(":author: A\n:author!:\n:orgname: B\n:orgname!:\n"),
+        ""
+    );
+    assert_eq!(
+        cover(":author: 山田 太郎\n"),
+        "<p class=\"author\">山田 太郎</p>\n"
+    );
+    assert_eq!(
+        cover(":orgname: ○○大学 △△研究科\n"),
+        "<p class=\"orgname\">○○大学 △△研究科</p>\n"
+    );
+    let byline = "山田 太郎 <author@example.org>\n";
+    let author = "<p class=\"author\">山田 太郎 &lt;author@example.org&gt;</p>\n";
+    assert_eq!(cover(byline), author);
+    assert_eq!(cover(&format!("{byline}:author: 重複\n")), author);
+    assert_eq!(
+        cover(&format!(
+            "{byline}v1, 2025-01-01\n:author!:\n:orgname: 大学\n"
+        )),
+        format!(
+            "{author}<p class=\"orgname\">大学</p>\n<p class=\"revision\">v1 — 2025-01-01</p>\n"
+        ),
+    );
+
+    let header = concat!(
+        ":author: 最初\n:family: 山田\n:author: {family} & <太郎>\n",
+        ":orgname: 旧所属\n:school: 大学\n:orgname: {school} & <script>\n",
+        "\n:author: 本文\n:orgname: 本文\n"
+    );
+    assert_eq!(
+        cover(header),
+        concat!(
+            "<p class=\"author\">山田 &amp; &lt;太郎&gt;</p>\n",
+            "<p class=\"orgname\">大学 &amp; &lt;script&gt;</p>\n"
+        )
+    );
+    let normal = convert(dir.path(), &["cover.adoc", "--no-config"]);
+    success(&normal);
+    let html = String::from_utf8(normal.stdout).unwrap();
+    assert!(!html.contains("class=\"author\"") && !html.contains("class=\"orgname\""));
+}
+
+#[test]
 fn slide_page_keeps_header_language_and_uses_the_ordinary_empty_default() {
     let root = tempfile::tempdir().unwrap();
     for (header, expected) in [(":lang: ja\n", "ja"), ("", "")] {

@@ -472,7 +472,11 @@ fn render_selected(
                         .omitted
                         .contains(&block.range())
                 {
-                    super::render_header_metadata(&mut html, inner.header());
+                    let slide_attributes = slides
+                        .as_ref()
+                        .filter(|request| request.scope == HtmlSlideScope::Body)
+                        .map(|_| inner.attribute_environment());
+                    super::render_header_metadata(&mut html, inner.header(), slide_attributes);
                 }
                 check_output_limit(total, html.len(), limits)?;
             }

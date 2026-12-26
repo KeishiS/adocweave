@@ -1346,6 +1346,7 @@ fn html_contract_has_explicit_allowlists() {
             "math-typst",
             "menu",
             "open",
+            "orgname",
             "page-break",
             "revision",
             "role-*",
