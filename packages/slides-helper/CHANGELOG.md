@@ -1,20 +1,17 @@
 # Changelog
 
-## [0.2.0] - 2026-10-05
+## [0.2.0] - 2026-12-26
 
-### Added
+### Initial release
 
-- Initial release: a one-request JSON executable using schema version 3 for static TeX SVG and CSL citations and bibliographies in independent body and presenter-note scopes. Successful responses contain every result; failed responses contain diagnostics only.
-- Complete inline expressions render in a single static SVG, including operators, right-hand sides, and equation references. Footnote equations permit unnumbered inline math and references to equations outside footnotes, while rejecting display equations, labels, and numbering.
-- Standalone SVG preserves clipping for stretched braces and delimiters, with visible overflow limited to the root and MathJax's equation-layout viewports.
-- Requests explicitly select the bundled `color`, `cancel`, and `mathtools` extensions. AMS numbering and references remain available with an empty selection. Color output retains paint values for host validation and removes MathJax's internal background marker.
-- Bounded input and output, finite citation formatting, and distribution notices for the libraries and fonts actually used. CSL inputs must be nonempty and normalized citation output stays within the host's inline node budget.
-- An npm archive containing the complete audited runtime dependency tree as bundled dependencies.
+- AdocWeave CLI 0.62.0 uses this helper to render LaTeX as static SVG and format citations and bibliographies with CSL. Install it on the machine that builds the slides. Viewers need neither Node.js nor the helper.
+- Equations and citations have independent numbering and references in the slide body and presenter notes. Footnotes support unnumbered inline math and references to equations outside footnotes in the same scope.
+- Complete expressions and stretched delimiters render in a single SVG per equation. The helper bundles its runtime dependencies and returns notices for the libraries and fonts in use.
 
-### Fixed
+### Compatibility
 
-- Updated parse5 and the glob matching dependencies included in the package.
+Use Node.js 24.19.0 or later. If you already set `--slides-helper` or `ADOCWEAVE_SLIDES_HELPER`, point it at the 0.2.0 executable or its `bin.mjs`.
 
-- Updated transitive file-matching dependencies to prevent glob-pattern resource exhaustion and stop filesystem traversal after cancellation.
+Direct callers send one JSON request with `schemaVersion: 3` and a required `extensions` array. Use `[]` for the default math features or select `color`, `cancel` and `mathtools`. A failed request returns diagnostics without partial results. See `protocol.d.mts` for the request and response types.
 
 [0.2.0]: https://github.com/KeishiS/adocweave/tree/slides-helper/v0.2.0

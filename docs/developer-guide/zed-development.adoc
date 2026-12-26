@@ -44,6 +44,8 @@ Zed更新後に動かない場合は、ログと開発用拡張へのシンボ�
 [#zed-development-install]
 == 開発用拡張の導入
 
+Zedが使うRustの準備は xref:../user-guide/release-installation.adoc#zed-installation[導入手順]を参照してください。
+
 . Zedの拡張画面から``AsciiDoc``拡張を導入します。
 . コマンドパレットで``zed: install dev extension``を実行し、``editors/zed``を選びます。
 . 手元でビルドした実行ファイルを使うには、Zedの設定に次の項目を加えます。

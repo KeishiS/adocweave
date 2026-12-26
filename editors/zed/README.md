@@ -11,9 +11,13 @@ AdocWeave adds diagnostics, navigation, completion, and formatting to AsciiDoc d
 
 ## Installation
 
+Zed builds this extension from source. [Install Rust](https://zed.dev/docs/extensions/developing-extensions) first. If you use a toolchain without rustup, include the `wasm32-wasip2` target.
+
 1. Install **AsciiDoc** in Zed for language recognition and syntax highlighting.
 2. Clone [AdocWeave](https://github.com/KeishiS/adocweave), choose **Install Dev Extension** and select `editors/zed` in the checkout.
 3. Open `fixtures/zed/manual.adoc` and trust the test directory after reviewing it. Check for a warning at `==Missing heading space`.
+
+After updating the checkout or switching back to a previous revision, run **Zed: Rebuild Dev Extension**.
 
 ## Language Server
 

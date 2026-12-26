@@ -8,69 +8,53 @@ separate changelogs for the
 [VS Code extension](https://github.com/KeishiS/adocweave/blob/main/editors/vscode/CHANGELOG.md), and
 [Zed extension](https://github.com/KeishiS/adocweave/blob/main/editors/zed/CHANGELOG.md).
 
-## [0.62.0] - 2026-11-05
+## [0.62.0] - 2026-12-26
 
 ### Main changes
 
-- Check slide layout without rendering via `adocweave check --to revealjs`. The document header `:adocweave-target: revealjs` opts a manuscript into the same structural diagnostics for check and the language server.
-- Public HTML conformance examples now cover repeated footnote and manual bibliography links, plus figure captions and alternative text.
-- `convert --to revealjs` produces a local reveal.js slide directory. The existing CLI also previews manuscripts and serves generated directories; no separate build command or executable is required.
-- `convert --to revealjs --single-file` writes a self-contained public presentation to standard output. Redirect it to an HTML file to distribute scripts, styles, validated images, and dependency notices together. It excludes presenter notes, supports browser PDF export, and cannot be combined with `--output` or `--audience presenter`.
-- The slide cover uses the document header's `author` when there is no author line and displays `orgname` separately. Body attributes cannot change the cover.
-- The default slide theme and speaker notes distinguish five kinds of admonitions by their labels, borders and colors.
-- Slides support horizontal and vertical groups, two columns, fragments, images, cross-references, and presenter notes. Public output removes notes before collecting resources or processing their equations and citations. Body content and presenter notes have independent equation, footnote, and citation scopes.
-- LaTeX equations render to static SVG with original TeX retained. CSL citations and bibliographies use the independently versioned `@adocweave/slides-helper` 0.2.0 and helper protocol 3. Documents without LaTeX or CSL citations do not start the helper. Browsers do not load MathJax or a citation processor.
-- `math.extensions` selects the bundled `color`, `cancel`, and `mathtools` extensions for slide equations. Omitted or empty settings enable no additional extensions; unknown and duplicate entries are rejected. Named CSS colors and hexadecimal colors remain in validated SVG, while arbitrary CSS functions and external references remain unsupported. Preview reflects configuration changes.
-- CSL citations need only `--bibliography`: the CLI embeds a numeric citation style and the full CSL `en-US` locale. `--csl-style` and `--csl-locale` override these defaults independently; invalid explicit files remain errors. CSL inputs and visible hand-written bibliography entries cannot be combined.
-- Slides include an offline theme with locally installed Japanese Mincho fonts, bottom-aligned footnotes, and consistent equation, figure, table, and reference styling. Local CSS can customize the theme. Footnote equations are unnumbered inline math; references to equations outside footnotes remain supported within the same scope.
-- Slides use the initial screen aspect ratio by default, with a 16:9 fallback. The document-header attribute `slides-aspect-ratio` selects `auto` or a fixed positive-integer `WIDTH:HEIGHT` ratio between 1:4 and 4:1. Presenter previews use the main presentation's dimensions. A fixed ratio keeps distributed slides consistent across screens.
-- Live slide previews flag slides whose content and footnotes exceed the available height with the current fonts and aspect ratio. These warnings do not appear in exported slides or PDFs.
-- Slides opened with `?print-pdf` support Chrome/Chromium's built-in PDF export. All fragment stages appear together; content exceeding the slide height can continue across multiple pages. Browser printing uses the slide aspect ratio and retains backgrounds, equations, figures, and footnotes.
-- SVG diagnostics identify the referenced file, rejected markup or CSS and its location when available. The slide guide describes how to prepare Mermaid diagrams with external tools.
-- Saved slides include bundled browser assets, dependency notices, and a manifest. Updates protect unknown or modified files and remove obsolete managed assets, including notes when switching to public output. Serving verifies registered files and never serves unregistered files.
+AdocWeave can now turn an AsciiDoc manuscript into an offline reveal.js presentation. The same executable provides the CLI and the language server.
 
-### Fixed
+```console
+adocweave check --to revealjs talk.adoc
+adocweave preview --to revealjs talk.adoc
+adocweave convert --to revealjs talk.adoc --output dist/talk
+adocweave convert --to revealjs talk.adoc --single-file > talk.html
+```
 
-- In documents without a title, a section heading or math block now ends the header. Leave a blank line before a following body attribute.
-- When the browser refuses history updates, slides start without URL synchronization. Navigation, fragments and speaker notes still work. Reloading cannot restore moves made while URL updates were disabled.
-- Updated Rust dependencies used for URL handling, JSON processing and filesystem operations.
-- The native executable requires a Tokio version containing the I/O safety fix for RUSTSEC-2026-0386.
-- HTML and terminal output omit a single space or a soft line break separating CJK prose from a following inline macro, including `pass:` and `stem:`. Hard breaks and source offsets are unchanged.
-- HTML and terminal output retain titles on ordinary paragraphs, lists, unstyled quote containers, and other supported content blocks. Slide body and presenter-note titles use the same content rendering rules.
-- Source, listing, and literal captions render inline formatting, links, references, footnotes, citations, and formulas. Title references and their footnote backlinks now point to rendered elements.
-- Verse paragraph titles are displayed before their paragraphs. Paragraph-only verse bodies preserve their line breaks; verse blocks containing other block kinds use ordinary block rendering. Unstyled quote containers retain explicit IDs and allowed roles even without a title.
-- Comment titles do not execute counters or contribute references, footnotes, citations, or formulas to the document.
-- Slide equations preserve clipping for stretched braces and delimiters while retaining overflow needed by equation bodies and numbers.
-- The default slide theme emphasizes definition-list terms and places each description on the following line with a one-em indent.
-- Ordinary HTML preview permits same-origin update polling under its Content Security Policy. Preview also detects regeneration between the initial HTML response and first notification; diagnostics match their generation, and failed slide rebuilds retain the last successful output.
-- On Unix, interrupting slide conversion cancels its helper and reaps its process group through the existing cancellation path. Incompatible helper responses identify the required protocol and helper version.
-- `convert` reports HTML rendering diagnostics on standard error at the original document or include position. Rendering errors produce exit code 1; warning-only output succeeds.
-- Math block styles can share a metadata line with an ID, role, or option. Explicit `asciimath` notation is recognized alongside `latexmath`.
-- Slides diagnose unsupported note forms, unsupported reveal.js attributes, and misplaced `slides-aspect-ratio` attributes. Empty and note-only decks are rejected. Page titles use resolved heading text; generated footnote and citation IDs do not disclose private note sizes.
-
-### Rust API
-
-- `DelimitedBlockKind::Comment` blocks in `semantic::Document` expose `metadata.title == None`. The source text and syntax tree retain the authored title; semantic processing excludes it.
-- `adocweave_project::MathExtension`, `ProjectConfig::math_extensions()`, and `ProjectConfigErrorCode::InvalidMathExtension` expose the finite slide-math extension setting and its diagnostics. Update exhaustive error-code matches accordingly.
-- `MathLanguage` adds `AsciiMath`. `InlineFormula` adds `uses_stem_attribute`, and math block `range` includes preceding metadata while `content_range` identifies the formula text. Update exhaustive matches and struct literals accordingly.
-- Validated SVG and finite citation content can be passed through output inputs. Validation rejects unsupported XML, external references, missing or duplicated helper results, and processing-limit violations before rendering.
-- `RenderInputs::with_embedded_images` maps resolved image URLs to host-verified base64 image data URLs. The original URL still needs to pass the active URL policy. Authored links and references keep their existing restrictions.
-- `render_regions`, `render_slide_regions`, `HtmlRegions`, `HtmlRegionSelection`, `HtmlRegionError`, `HtmlSlideScope`, `HtmlSlideSelections`, and `HtmlSlideRegions` expose selected body-region rendering. Slide regions group rendered content and footnotes by source slide, preserving the existing escaping and URL policy while separating body and presenter-note references.
-- `RenderInputDomain` adds `Math` and `RichCitation`; update exhaustive matches.
-- `adocweave_project::ProjectObservationKind` adds `BinaryContentsNoSymlinks` for bounded local resource reads; update exhaustive matches.
-- Set `RenderPolicy.bibliography_labels` to show bracketed manual reference labels in ordinary HTML. Use `false` in existing struct literals to keep the default output.
-- `RenderPolicy.section_heading_level` controls headings in embedded HTML. Use `SectionHeadingLevel::H2` to shift sections, parts and discrete headings down one level, independently of `render_document_title`. Explicit struct literals must supply the field or use `..RenderPolicy::default()` to retain `H1`.
-- `output::projection::heading_text(&Heading)` exposes resolved plain heading text using the existing inline-text rules. It does not run host math or citation processing.
+- **Sharing slides.** Preview defaults to the presenter view. Conversion defaults to public slides and removes speaker notes before collecting their images, equations and citations. Use `--audience public` to preview what you will share. Keep presenter directories private. Single-file output is always public.
+- **Authoring.** Arrange slides horizontally or vertically, use two columns and reveal steps, and link to slides by ID. The cover uses the author line or the `author` attribute, followed by `orgname`. The default theme distinguishes five kinds of admonitions in both slides and speaker notes.
+- **Checking.** Use `check --to revealjs` to check structure without rendering. Add `:adocweave-target: revealjs` to the document header to enable the same checks in the editor and in ordinary `check` runs. Preview also flags pages that overflow with the current fonts and aspect ratio. These warnings stay out of exported slides and PDFs.
+- **Equations and references.** LaTeX renders to static SVG. Supply local CSL-JSON with `--bibliography` to format citations and generate a bibliography. The default numeric style and US English locale can be changed with `--csl-style` and `--csl-locale`. Keep hand-written and generated bibliographies separate. Body and notes use independent numbering.
+- **Display and printing.** Use `:slides-aspect-ratio: 16:9` for a fixed shape or omit it to use the screen ratio. Open the public HTML with `?print-pdf` in Chromium to print all steps together. Long content continues onto additional pages. See the [slide guide](https://github.com/KeishiS/adocweave/blob/v0.62.0/docs/user-guide/slides.adoc) for examples, local CSS and SVG preparation.
+- **Output directories.** Use a dedicated directory for each audience. Updates remove obsolete managed assets and protect unknown or modified files. `adocweave serve` verifies the saved presentation and serves only its registered files.
+- **Ordinary HTML.** Set `bibliography-labels = true` in `[html]` to print the same bracketed labels on automatic references and their hand-written bibliography entries.
 
 ### Migration
 
-- To print matching labels on automatic references and manual bibliography entries, set `bibliography-labels = true` in the `[html]` section of the project configuration.
-- Update complete Rust struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading` in `adocweave-wasm`. Remove the `canonical_ast` field from `ProductRequest` and `AnalyzeResult`. Use matching WebAssembly, JavaScript and generated types for protocol schema 19.
-- Update CSS selectors for titled paragraphs, lists, math, passthrough, and unstyled quote containers: their titles and bodies are grouped in `div.titled-block`. Authored IDs and allowed role classes belong to that wrapper; structural classes such as `lead` and `callout-list` belong to the inner body element. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
-- Unstyled quote containers without titles now carry explicit IDs and allowed roles on a `div` without a fixed kind class. Account for that wrapper when styling these containers.
-- Source, listing, and literal `figcaption` content now contains rendered inline elements. Consumers must not assume these captions contain only plain text; document-structure title strings remain plain text.
-- Generic `stem` notation now follows the `stem` attribute at its source position, including fixed attributes and include-local changes. `latexmath`, `latex`, and `tex` select LaTeX; other values, empty values, and an unset attribute select AsciiMath. Set `:stem: latexmath` or use explicit `latexmath:[...]` / `[latexmath]` where a document relied on implicit LaTeX. Slides accept LaTeX and diagnose unsupported notation.
-- To use the new slide output with LaTeX or CSL citations, install `@adocweave/slides-helper` 0.2.0. Check any entry selected by `--slides-helper` or `ADOCWEAVE_SLIDES_HELPER` as well. Native 0.62.0 and the helper must use protocol 3 with the required `extensions` array; protocols 1 and 2 are rejected.
+- **Installing from Nix.** The flake now provides only the development shell on x86-64 Linux. For users of `nix run`, `nix profile install` or the Nix package previously cached on Cachix, [install the ZIP for your platform](https://github.com/KeishiS/adocweave/blob/v0.62.0/docs/user-guide/release-installation.adoc) or build with `cargo build --locked -p adocweave`. Keep the previous executable until you have updated `PATH` and any explicit editor paths and verified `adocweave --version`.
+- **Project settings.** The configuration schema stays at version 2. Upgrade the CLI and the executable used by your editor before adding `[math]` or `html.bibliography-labels`. Remove these additions before returning to 0.58.0.
+- **Math notation.** Generic `stem` follows the attribute at the formula's source position, including changes in included files. `latexmath`, `latex` and `tex` select LaTeX. An unset, empty or other value selects AsciiMath. If you relied on implicit LaTeX, set `:stem: latexmath` or use `latexmath:[...]` or `[latexmath]` explicitly. Slides require LaTeX.
+- **Optional slide helper.** Only authors using LaTeX or CSL on slides need Node.js 24.19.0 or later and `@adocweave/slides-helper@0.2.0`. Install it with `npm install --global --ignore-scripts @adocweave/slides-helper@0.2.0`. Update any `--slides-helper` or `ADOCWEAVE_SLIDES_HELPER` override. The CLI requires helper protocol 3. The `math.extensions` setting can enable `color`, `cancel` and `mathtools`. Viewers need no helper.
+- **Stylesheets.** For titled paragraphs, lists, math, passthroughs and unstyled quote containers, target `div.titled-block` for the title, ID and allowed roles. Structural classes such as `lead` remain on the inner body. Untitled unstyled quotes with an ID or role gain a plain `div`. Titled literal paragraphs use `figure.literal-block`. Captions can contain inline elements.
+- **Scripts.** `convert` now reports HTML rendering diagnostics on standard error with the original file and position. Rendering errors exit with status 1. Warnings alone still succeed.
+- **WebAssembly.** The separately distributed [WebAssembly package](https://github.com/KeishiS/adocweave/blob/v0.62.0/packages/wasm/CHANGELOG.md) moves from schema 16 in 0.54.1 to schema 20 in 0.56.0. Update the Worker, WebAssembly and TypeScript declarations together. Remove `products.canonicalAst`, including any `false` value.
+
+### Fixed
+
+- A section heading or math block ends the header in a document without a title. Leave a blank line before a following body attribute. Math styles now work alongside IDs, roles and options.
+- HTML and terminal output preserve block titles and omit a single separating space or soft line break before inline macros following CJK text, including `pass:` and `stem:`. Hard breaks and source offsets are unchanged.
+- Captions retain links, footnotes, citations and formulas. Paragraph-only verse bodies keep their line breaks. Comment titles no longer affect counters or references.
+- HTML preview can poll for updates under its content security policy. Failed slide rebuilds keep the last successful presentation visible. Slide navigation works when the browser blocks URL updates, but a reload cannot restore a move that was never recorded.
+- SVG diagnostics identify rejected markup or CSS and its location when available. On Unix, interrupting conversion also stops the helper's process group. The native build includes the Tokio fix for RUSTSEC-2026-0386.
+
+### Rust API
+
+- For explicit `RenderPolicy` literals, add `bibliography_labels: false` and `section_heading_level: SectionHeadingLevel::H1` or use `..RenderPolicy::default()`. Use `H2` to shift headings down one level independently of `render_document_title`. `output::projection::heading_text` returns the resolved plain heading text.
+- Update exhaustive matches for `MathLanguage::AsciiMath`, `RenderInputDomain::{Math, RichCitation}`, `ProjectConfigErrorCode::InvalidMathExtension` and `ProjectObservationKind::BinaryContentsNoSymlinks`. `InlineFormula` gains `uses_stem_attribute`. Math block `range` includes the metadata, while `content_range` covers the formula alone.
+- `semantic::Document` provides an index, block access and footnote bodies. Comment blocks expose `metadata.title == None`. The source and syntax tree still retain the title.
+- Use `render_regions` and `render_slide_regions` for selected content and scoped footnotes. `RenderInputs` accepts validated math and citation data. `with_embedded_images` accepts host-verified image data while retaining the original URL policy.
+- `adocweave_project::slides` shares layout and diagnostics between callers. `open_managed_bundle` and `save_managed_bundle` handle saved presentations. Use `ProjectConfig::math_extensions()` for enabled extensions.
+- In `adocweave-wasm`, update struct literals for `HtmlOptions`, `ProductRequest`, `AnalyzeResult` and `StructuredHeading`. Remove `canonical_ast` from requests and results. Headings include `display_title`, and clients can request header and final attributes.
 
 ## [0.58.0] - 2026-09-20
 

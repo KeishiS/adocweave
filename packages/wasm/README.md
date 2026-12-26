@@ -111,7 +111,7 @@ console.log(new Map(result.headerAttributes).get("category"));
 
 ## 従来の構文木からの移行
 
-通信形式19以降では、`products` から `canonicalAst` を削除します。`false` でも項目が残っていると `invalid-request` になります。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。JSONの木をたどる用途には、Rustの `Analysis::document()` を検討してください。
+0.54.1（通信形式16）から0.56.0（通信形式20）へ移行するときは、`worker/` と `wasm/` を一緒に更新し、型定義もそろえます。`products` から `canonicalAst` を削除してください。`false` でも項目が残っていると `invalid-request` になります。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。JSONの木をたどる用途には、Rustの `Analysis::document()` を検討してください。
 
 導入したバージョンの型定義、[WebAssembly API](https://github.com/KeishiS/adocweave/blob/main/docs/developer-guide/core-profile.adoc#wasm-api)、[変更履歴](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/CHANGELOG.md)で対応範囲を確認できます。
 
