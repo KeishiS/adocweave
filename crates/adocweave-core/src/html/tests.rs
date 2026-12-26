@@ -163,6 +163,29 @@ fn constrained_formatting_keeps_its_spaces_in_latin_text() {
 }
 
 #[test]
+fn japanese_macro_boundaries_affect_rendering_only() {
+    let input = include_str!("../../../../fixtures/macros/japanese-spacing.adoc");
+    let expected = include_str!("../../../../fixtures/macros/japanese-spacing.html");
+    for source in [input.to_owned(), input.replace('\n', "\r\n")] {
+        let analysis = analyze(&source);
+        let output = render(analysis.ast(), &RenderPolicy::default());
+        assert_eq!(output.html, expected);
+        assert_eq!(analysis.syntax().reconstruct(), source);
+    }
+}
+
+#[test]
+fn macro_spacing_preserves_deliberate_spaces_and_literal_plus_delimiters() {
+    let source =
+        "日本語 +A+ と ++B++ と +++C+++ です。\n\n日本語  pass:[X] 後\n\nLatin\npass:[Y]\n";
+    let output = render(analyze(source).ast(), &RenderPolicy::default());
+    assert_eq!(
+        output.html,
+        "<p>日本語 A と B と C です。</p>\n<p>日本語  X 後</p>\n<p>Latin Y</p>\n"
+    );
+}
+
+#[test]
 fn an_inline_macro_drops_the_space_that_let_it_be_written() {
     let parsed = parse("本文は link:https://example.com[ラベル] です。").expect("valid source");
 

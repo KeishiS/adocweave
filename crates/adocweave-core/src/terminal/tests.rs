@@ -53,6 +53,15 @@ fn joined_lines_follow_the_html_rule_for_scripts_without_word_spaces() {
 }
 
 #[test]
+fn japanese_macro_spacing_matches_html_in_the_terminal() {
+    let source = include_str!("../../../../fixtures/macros/japanese-spacing.adoc");
+    assert_eq!(
+        plain(source, 80),
+        "日本語とX (https://example.org/)です。\n\n日本語Aとxです。\n\n日本語yとBです。\n\n日本語、Ctrl+Cの後。\n\n日本語\nZです。\n"
+    );
+}
+
+#[test]
 fn text_without_spaces_wraps_between_characters() {
     assert_eq!(
         plain("これは日本語の段落です。折り返しを確認します。", 20),

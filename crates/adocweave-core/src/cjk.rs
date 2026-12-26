@@ -1,10 +1,8 @@
 //! Recognition of characters written without spaces between words.
 //!
-//! Chinese, Japanese and Korean text separates words by character shape rather
-//! than by spaces. Two rules in this crate depend on knowing whether a character
-//! belongs to such a script, and both must agree: the inline macro boundary in
-//! [`crate::inline`] and the paragraph line join in [`crate::html`]. Keeping the
-//! test here is what stops one of them from drifting away from the other.
+//! Keep parsing and output rules in sync without changing source ranges.
+
+use crate::inline_model::{Inline, PassthroughKind};
 
 /// Returns whether a character belongs to a script written without word spaces.
 ///
@@ -44,6 +42,34 @@ pub(crate) const fn is_cjk(character: char) -> bool {
 /// its space: that is where a space carries meaning.
 pub(crate) fn joins_without_space(before: Option<char>, after: Option<char>) -> bool {
     matches!((before, after), (Some(before), Some(after)) if is_cjk(before) && is_cjk(after))
+}
+
+/// Omit just the separator needed to start a macro after CJK prose.
+/// Inspect the authored text, so neither an expanded attribute nor the
+/// rendering of a previous macro can supply or lose a space.
+pub(crate) fn before_inline<'a>(text: &'a str, next: Option<&Inline>) -> &'a str {
+    if !matches!(
+        next,
+        Some(
+            Inline::Link(_)
+                | Inline::Reference(_)
+                | Inline::Macro(_)
+                | Inline::Formula(_)
+                | Inline::Passthrough {
+                    kind: PassthroughKind::Macro,
+                    ..
+                }
+        )
+    ) {
+        return text;
+    }
+    match text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix([' ', '\n']))
+    {
+        Some(prefix) if prefix.ends_with(is_cjk) => prefix,
+        _ => text,
+    }
 }
 
 #[cfg(test)]

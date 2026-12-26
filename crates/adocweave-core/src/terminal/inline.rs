@@ -61,9 +61,13 @@ fn plan_sequence(
     context: &mut RenderContext<'_, '_>,
     units: &mut Vec<InlineUnit>,
 ) {
-    for inline in inlines {
+    for (i, inline) in inlines.iter().enumerate() {
         match inline {
-            Inline::Text(text) => push_text(units, &text.value, style),
+            Inline::Text(text) => push_text(
+                units,
+                crate::cjk::before_inline(&text.value, inlines.get(i + 1)),
+                style,
+            ),
             Inline::Literal { kind, value, .. } => match kind {
                 InlineLiteralKind::Monospace => push_text(
                     units,
@@ -87,21 +91,9 @@ fn plan_sequence(
                     push_text(units, "}", style);
                 }
             },
-            // A macro or a reference is the one construct an author cannot
-            // write without a space in front of it, so this is where the space
-            // the syntax demanded is given back, exactly as in HTML.
-            Inline::Link(link) => {
-                drop_demanded_space_between_cjk(units);
-                plan_link(link, style, context, units);
-            }
-            Inline::Reference(reference) => {
-                drop_demanded_space_between_cjk(units);
-                plan_reference(reference, style, context, units);
-            }
-            Inline::Macro(node) => {
-                drop_demanded_space_between_cjk(units);
-                plan_macro(node, style, context, units);
-            }
+            Inline::Link(link) => plan_link(link, style, context, units),
+            Inline::Reference(reference) => plan_reference(reference, style, context, units),
+            Inline::Macro(node) => plan_macro(node, style, context, units),
             Inline::Formula(formula) => {
                 if context.policy.math == MathPresentation::Source {
                     push_text(
@@ -504,20 +496,5 @@ fn push_text(units: &mut Vec<InlineUnit>, value: &str, style: TerminalStyle) {
             span.text.push_str(&text);
         }
         _ => units.push(InlineUnit::Span(TerminalSpan::new(text, style))),
-    }
-}
-
-/// Gives back the space an inline macro or reference demanded in front of it,
-/// under the same rule the HTML backend applies.
-fn drop_demanded_space_between_cjk(units: &mut [InlineUnit]) {
-    let Some(InlineUnit::Span(span)) = units.last_mut() else {
-        return;
-    };
-    let mut characters = span.text.chars().rev();
-    if characters.next() != Some(' ') {
-        return;
-    }
-    if characters.next().is_some_and(crate::cjk::is_cjk) {
-        span.text.pop();
     }
 }

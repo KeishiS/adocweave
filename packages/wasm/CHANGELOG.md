@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- A single space or soft line break before an inline macro after CJK text is omitted in HTML, including before `pass:` and `stem:`.
 - When a document starts with a section heading or math block, subsequent attributes belong to the body. Insert a blank line before the first body attribute.
 - HTML output retains titles on supported content blocks, including paragraphs, lists, quotations, literal paragraphs, math, and passthrough.
 - Title links, references, footnotes, citations, and formulas use the ordinary inline renderer, preserving footnote references and backlinks alongside the title.

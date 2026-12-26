@@ -1,0 +1,14 @@
+日本語と
+link:https://example.org/[X]です。
+
+日本語 pass:[A]と
+stem:[x]です。
+
+日本語 stem:[y]と
+pass:[B]です。
+
+日本語、
+kbd:[Ctrl+C]の後。
+
+日本語 +
+pass:[Z]です。

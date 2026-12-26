@@ -29,6 +29,7 @@ separate changelogs for the
 - In documents without a title, a section heading or math block now ends the header. Leave a blank line before a following body attribute.
 - Updated Rust dependencies used for URL handling, JSON processing and filesystem operations.
 - The native executable requires a Tokio version containing the I/O safety fix for RUSTSEC-2026-0386.
+- HTML and terminal output omit a single space or a soft line break separating CJK prose from a following inline macro, including `pass:` and `stem:`. Hard breaks and source offsets are unchanged.
 - HTML and terminal output retain titles on ordinary paragraphs, lists, unstyled quote containers, and other supported content blocks. Slide body and presenter-note titles use the same content rendering rules.
 - Source, listing, and literal captions render inline formatting, links, references, footnotes, citations, and formulas. Title references and their footnote backlinks now point to rendered elements.
 - Verse paragraph titles are displayed before their paragraphs. Paragraph-only verse bodies preserve their line breaks; verse blocks containing other block kinds use ordinary block rendering. Unstyled quote containers retain explicit IDs and allowed roles even without a title.
