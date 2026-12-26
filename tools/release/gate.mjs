@@ -42,7 +42,7 @@ export function checkRun(sha, run, jobs) {
   assert.equal(run.event, "push");
   assert.equal(run.status, "completed", "CI is still running");
   assert.equal(run.conclusion, "success", "CI did not succeed: " + run.conclusion);
-  for (const name of ["verify", "audit"]) {
+  for (const name of ["verify", "source", "audit", "integration-vscode", "integration-web"]) {
     const matches = jobs.filter((job) => job.name === name);
     assert.equal(matches.length, 1, "Expected one job named " + name);
     assert.equal(matches[0].head_sha, sha);

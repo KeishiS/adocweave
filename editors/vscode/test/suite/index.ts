@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { realpathSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import * as vscode from "vscode";
 
@@ -30,7 +33,38 @@ function hasDiagnostic(uri: vscode.Uri, code: string): boolean {
   return vscode.languages.getDiagnostics(uri).some((diagnostic) => diagnostic.code === code);
 }
 
+function checkInstalledExtension(): void {
+  const installed = process.env.ADOCWEAVE_INSTALLED_DIR;
+  if (installed === "") return;
+  assert.ok(installed, "Expected an isolated extension directory");
+  const extension = vscode.extensions.getExtension("adocweave.adocweave");
+  assert.ok(extension, "AdocWeave is missing from the test profile");
+  assert.equal(extension.id, "adocweave.adocweave");
+  assert.equal(extension.packageJSON.version, process.env.ADOCWEAVE_EXPECTED_VERSION);
+  const path = realpathSync(extension.extensionPath);
+  assert.equal(
+    dirname(path),
+    realpathSync(installed),
+    "Loaded an extension outside the installation",
+  );
+  console.log(`Testing installed ${extension.id}@${extension.packageJSON.version} from ${path}`);
+}
+
+function checkServer(): void {
+  const path = process.env.ADOCWEAVE_EXPECTED_SERVER;
+  assert.ok(path);
+  assert.equal(vscode.workspace.getConfiguration("adocweave").get("server.path"), path);
+  if (process.platform === "linux") {
+    const commands = execFileSync("ps", ["-eo", "args="], { encoding: "utf8" }).split("\n");
+    assert.ok(
+      commands.some((command) => command.trim() === `${path} lsp`),
+      "Unexpected Language Server executable",
+    );
+  }
+}
+
 export async function run(): Promise<void> {
+  checkInstalledExtension();
   const folders = vscode.workspace.workspaceFolders;
   assert.equal(folders?.length, 2, "複数workspace folderが初期化されていません");
   assert.ok(folders);
@@ -38,19 +72,30 @@ export async function run(): Promise<void> {
   assert.ok(rootFolder);
   const uri = vscode.Uri.file(vscode.Uri.joinPath(rootFolder.uri, "root.adoc").fsPath);
   const document = await vscode.workspace.openTextDocument(uri);
+  assert.equal(document.languageId, "asciidoc");
   await vscode.window.showTextDocument(document);
 
-  await waitFor(() => {
-    const diagnostics = vscode.languages.getDiagnostics(uri);
-    return diagnostics.length > 0 ? diagnostics : undefined;
-  });
+  await waitFor(() => (hasDiagnostic(uri, "trailing-whitespace") ? true : undefined)).catch(
+    (error) => {
+      throw new Error(
+        "No trailing-whitespace diagnostic for root.adoc. Check the extension and Language Server logs.",
+        { cause: error },
+      );
+    },
+  );
+  assert.ok(
+    vscode.extensions.getExtension("adocweave.adocweave")?.isActive,
+    "AdocWeave did not activate",
+  );
+  checkServer();
 
   const partUri = vscode.Uri.joinPath(rootFolder.uri, "part.adoc");
   const part = await vscode.workspace.openTextDocument(partUri);
   const partEditor = await vscode.window.showTextDocument(part);
   await waitFor(() => (hasDiagnostic(partUri, "heading-marker-space") ? true : undefined));
-  await partEditor.edit((builder) => builder.insert(new vscode.Position(0, 2), " "));
+  assert.ok(await partEditor.edit((builder) => builder.insert(new vscode.Position(0, 2), " ")));
   await waitFor(() => (!hasDiagnostic(partUri, "heading-marker-space") ? true : undefined));
+  checkServer();
 
   const unicodeUri = vscode.Uri.joinPath(rootFolder.uri, "unicode.adoc");
   await vscode.workspace.openTextDocument(unicodeUri);
@@ -100,7 +145,12 @@ export async function run(): Promise<void> {
     uri,
     new vscode.Position(6, 2),
   );
-  assert.ok(definitions.length > 0, "Definitionが空です");
+  assert.ok(
+    definitions.some(
+      (location) => location.uri.toString() === uri.toString() && location.range.start.line === 1,
+    ),
+    "Expected the definition of name in root.adoc on line 2",
+  );
 
   const references = await vscode.commands.executeCommand<vscode.Location[]>(
     "vscode.executeReferenceProvider",
@@ -193,4 +243,10 @@ export async function run(): Promise<void> {
 
   assert.equal(vscode.workspace.updateWorkspaceFolders(1, 1), true);
   await waitFor(() => (vscode.workspace.workspaceFolders?.length === 1 ? true : undefined));
+  const completed = process.env.ADOCWEAVE_TEST_COMPLETE;
+  assert.ok(completed);
+  writeFileSync(completed, "ok");
+  console.log(
+    "Verified AsciiDoc recognition, Language Server, diagnostics, edits, and definitions.",
+  );
 }
