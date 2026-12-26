@@ -330,7 +330,7 @@ VS Code拡張とZed拡張は、必要なLanguage Serverを自動取得します�
 
 自分で検証した版や特定の版を使用する場合は、この文書の手順で``adocweave``を導入し、エディタの設定へ
 その実行ファイルの絶対パスを指定してください。``PATH``上にある``adocweave``も自動取得より優先されます。
-どの経路で選んだ場合も、拡張は``adocweave lsp``として起動します。
+Language Serverの起動コマンドは``adocweave lsp``です。
 
 [#zed-installation]
 === Zedへの導入
@@ -339,7 +339,8 @@ ZedのExtensions画面から、言語認識と構文強調を提供する``Ascii
 ``Install Dev Extension``または``zed: install dev extension``から``editors/zed``を選択します。
 この開発用拡張がLanguage Serverとの接続を提供します。
 
-Language Serverの場所を指定する場合は、``lsp.adocweave.binary.path``へ絶対パスを設定します。
+Zedで実行ファイルを指定すると、拡張が通常渡す引数が省かれることがあります。
+``lsp.adocweave.binary.path``に絶対パスを、``lsp.adocweave.binary.arguments``に``["lsp"]``を設定します。
 指定がなければ``PATH``を確認し、見つからない場合は最新の安定版GitHub Releaseから対応するネイティブ実行ファイルを
 取得します。拡張とネイティブ実行ファイルのバージョンは一致していなくても構いません。
 
