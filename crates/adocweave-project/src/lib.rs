@@ -21,6 +21,7 @@ mod filesystem;
 mod process;
 mod request_state;
 mod selection;
+pub mod slides;
 
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};

@@ -384,3 +384,86 @@ fn repeated_watch_events_count_toward_the_overflow_limit() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].uri, document_uri.as_str());
 }
+
+#[test]
+fn slide_diagnostics_follow_author_selection_and_unsaved_include_changes() {
+    let project = TestProject::new();
+    let mut session = Session::default();
+    initialize(&mut session, &["utf-16"]);
+    let bad = "[.columns]\n--\n[.column]\n---\nA\n---\n--\n";
+    let part = project.open(&mut session, "part.adoc", 1, bad);
+    let root = project.open(
+        &mut session,
+        "talk.adoc",
+        1,
+        "= T\n\n== Page\n\ninclude::part.adoc[]\n\ninclude::part.adoc[]\n",
+    );
+    assert!(session.diagnostics(&part).unwrap().diagnostics.is_empty());
+    let declared = "= T\n:adocweave-target: revealjs\n\n== Page\n\ninclude::part.adoc[]\n\ninclude::part.adoc[]\n";
+    change(&mut session, root.as_str(), 2, json!([{"text":declared}])).unwrap();
+    let report = session.diagnostics(&part).unwrap();
+    assert_eq!(report.version, Some(1));
+    assert_eq!(report.diagnostics.len(), 2, "{report:?}");
+    for (diagnostic, (line, code)) in report.diagnostics.iter().zip([
+        (1, "slides-misplaced-columns"),
+        (3, "slides-misplaced-column"),
+    ]) {
+        assert_eq!(diagnostic.range.start, lsp::Position::new(line, 0));
+        assert_eq!(
+            diagnostic.code,
+            Some(lsp::NumberOrString::String(code.to_owned()))
+        );
+        assert_eq!(diagnostic.severity, Some(lsp::DiagnosticSeverity::ERROR));
+    }
+    // The primary analysis can still report the ordinary include directives.
+    assert!(session.diagnostics(&root).unwrap().diagnostics.iter().all(|d| {
+        !matches!(&d.code, Some(lsp::NumberOrString::String(code)) if code.starts_with("slides-"))
+    }));
+    change(
+        &mut session,
+        part.as_str(),
+        2,
+        json!([{"text":"Corrected.\n"}]),
+    )
+    .unwrap();
+    assert!(session.diagnostics(&part).unwrap().diagnostics.is_empty());
+    assert_eq!(fs::read_to_string(project.path("part.adoc")).unwrap(), bad);
+}
+
+#[test]
+fn slide_diagnostics_refresh_when_header_attribute_resolution_changes() {
+    let project = TestProject::new();
+    let mut session = Session::default();
+    initialize_root(&mut session, project.root());
+    let config = project.document(
+        ".adocweave.toml",
+        "schema-version = 2\n[analysis.attributes.output]\nvalue = \"revealjs\"\n",
+    );
+    let root = project.open(
+        &mut session,
+        "talk.adoc",
+        1,
+        "= T\n:adocweave-target: {output}\n:slides-aspect-ratio: invalid\n\n== Page\n",
+    );
+    let report = session.diagnostics(&root).unwrap();
+    assert_eq!(report.diagnostics.len(), 1, "{report:?}");
+    assert_eq!(
+        report.diagnostics[0].code,
+        Some(lsp::NumberOrString::String(
+            "slides-invalid-aspect-ratio".to_owned()
+        ))
+    );
+    assert_eq!(report.diagnostics[0].range.start, lsp::Position::new(2, 0));
+    project.document(
+        ".adocweave.toml",
+        "schema-version = 2\n[analysis.attributes.output]\nvalue = \"html\"\n",
+    );
+    let jobs = session.handle_workspace_files_changed(typed(json!({
+        "changes": [{"uri": config, "type": 2}]
+    })));
+    assert_eq!(jobs.len(), 1);
+    for job in jobs {
+        adopt(&mut session, job);
+    }
+    assert!(session.diagnostics(&root).unwrap().diagnostics.is_empty());
+}

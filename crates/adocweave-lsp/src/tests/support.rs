@@ -244,32 +244,9 @@ pub(super) fn adopt_next(
 }
 
 pub(super) fn process_project_snapshot(
-    mut job: ProjectAnalysisSnapshot,
+    job: ProjectAnalysisSnapshot,
 ) -> crate::service::ProjectAnalysisCompletion {
-    let (outcome, source_index, observation_access) = match job.prepared_request.take() {
-        Some(project) => (
-            crate::service::ProjectAnalysisOutcome::Processed(adocweave_project::process(
-                project.request,
-                job.cancellation.as_ref(),
-            )),
-            project.source_index,
-            Some(project.observation_access),
-        ),
-        None => (
-            crate::service::ProjectAnalysisOutcome::Rejected(
-                job.project_problem.clone().expect("project problem"),
-            ),
-            crate::state::ProjectSourceIndex::default(),
-            None,
-        ),
-    };
-    crate::service::ProjectAnalysisCompletion {
-        snapshot: job,
-        outcome,
-        source_index,
-        observation_access,
-        observations_are_current: None,
-    }
+    crate::service::ProjectAnalysisCompletion::process(job)
 }
 
 pub(super) fn validate(

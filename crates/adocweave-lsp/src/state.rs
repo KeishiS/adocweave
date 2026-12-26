@@ -130,6 +130,7 @@ pub struct ExpandedDocumentAnalysis {
     pub analysis: Arc<Analysis>,
     pub projection: Arc<AnalysisProjection>,
     pub resource_versions: BTreeMap<String, i64>,
+    pub slide_diagnostics: Vec<adocweave_core::preprocess::ProjectedDiagnostic>,
     pub local_target_diagnostics: Vec<ProjectLocalTargetDiagnostic>,
     pub sources: Arc<ProjectSourceIndex>,
 }

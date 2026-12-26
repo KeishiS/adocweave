@@ -12,6 +12,7 @@ separate changelogs for the
 
 ### Main changes
 
+- Check slide layout without rendering via `adocweave check --to revealjs`. The document header `:adocweave-target: revealjs` opts a manuscript into the same structural diagnostics for check and the language server.
 - Public HTML conformance examples now cover repeated footnote and manual bibliography links, plus figure captions and alternative text.
 - `convert --to revealjs` produces a local reveal.js slide directory. The existing CLI also previews manuscripts and serves generated directories; no separate build command or executable is required.
 - `convert --to revealjs --single-file` writes a self-contained public presentation to standard output. Redirect it to an HTML file to distribute scripts, styles, validated images, and dependency notices together. It excludes presenter notes, supports browser PDF export, and cannot be combined with `--output` or `--audience presenter`.

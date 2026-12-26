@@ -7,6 +7,25 @@
 xref:release-installation.adoc#build-cli[ソースからCLIを構築]してください。
 最初の例にはNode.jsも補助プログラムも要りません。
 
+[#slides-check]
+== 原稿の構成だけを検査する場合
+
+スライドに変換する前に、列や発表者ノートの置き方を確認できます。
+次の例では <<slides-start>> の原稿を使います。
+
+[source,console]
+----
+adocweave check --to revealjs talk.adoc
+----
+
+エディタでも検査するには、文書タイトルの下、最初の空行より前に
+``:adocweave-target: revealjs`` を書きます。
+以後は ``adocweave check talk.adoc`` でもスライドの構成を検査します。
+この属性を付けても、変換やプレビューでは ``--to revealjs`` を指定します。
+
+検査にはブラウザーも補助プログラムも不要です。画像の取り込み、数式や引用の組版、
+発表者ノートだけにある参照先などは変換時に確認します。文字や図の収まりはプレビューで確認してください。
+
 [#slides-start]
 == 2枚のスライドで試す
 
