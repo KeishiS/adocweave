@@ -9,6 +9,7 @@ use std::sync::Arc;
 use adocweave_core::CancellationCheck;
 use adocweave_core::SourceId;
 use adocweave_core::output::diagnostics::{RuleSettings, lint_rule};
+use adocweave_core::preprocess::ProjectedDiagnostic;
 use adocweave_core::text::SourceDocument;
 use adocweave_project::{
     ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectError,
@@ -192,8 +193,51 @@ pub(crate) struct ProjectAnalysisCompletion {
     pub(crate) snapshot: ProjectAnalysisSnapshot,
     pub(crate) outcome: ProjectAnalysisOutcome,
     pub(crate) source_index: ProjectSourceIndex,
+    slide_diagnostics: Vec<ProjectedDiagnostic>,
     pub(crate) observation_access: Option<ProjectObservationAccess>,
     pub(crate) observations_are_current: Option<bool>,
+}
+
+impl ProjectAnalysisCompletion {
+    /// Run the structural pass on the analysis worker, before checking that
+    /// the document generation and all observed sources are still current.
+    pub(crate) fn process(mut snapshot: ProjectAnalysisSnapshot) -> Self {
+        let (outcome, source_index, observation_access) = match snapshot.prepared_request.take() {
+            Some(project) => (
+                ProjectAnalysisOutcome::Processed(adocweave_project::process(
+                    project.request,
+                    snapshot.cancellation.as_ref(),
+                )),
+                project.source_index,
+                Some(project.observation_access),
+            ),
+            None => (
+                ProjectAnalysisOutcome::Rejected(
+                    snapshot.project_problem.clone().expect("project problem"),
+                ),
+                ProjectSourceIndex::default(),
+                None,
+            ),
+        };
+        let slide_diagnostics = if let ProjectAnalysisOutcome::Processed(Ok(result)) = &outcome
+            && !snapshot.cancellation.is_cancelled()
+            && let Some(target) = result.targets.last()
+            && let Ok(analysis) = &target.analysis
+            && let Ok(expanded) = &analysis.expanded
+        {
+            adocweave_project::slides::Diagnostics::default().check(&expanded.preprocessed, false)
+        } else {
+            Vec::new()
+        };
+        Self {
+            snapshot,
+            outcome,
+            source_index,
+            slide_diagnostics,
+            observation_access,
+            observations_are_current: None,
+        }
+    }
 }
 
 pub(crate) enum ProjectAnalysisAction {
@@ -450,6 +494,7 @@ fn adopted_project_result(
     snapshot: &ProjectAnalysisSnapshot,
     result: &mut ProjectResult,
     mut sources: ProjectSourceIndex,
+    slide_diagnostics: Vec<ProjectedDiagnostic>,
 ) -> AdoptedAnalysis {
     let Some(target) = result.targets.pop() else {
         return adopted_problem(
@@ -515,6 +560,7 @@ fn adopted_project_result(
                 analysis: Arc::new(expanded.preprocessed.analysis),
                 projection: Arc::new(expanded.source_mapping),
                 resource_versions,
+                slide_diagnostics,
                 local_target_diagnostics: expanded.local_target_diagnostics,
                 sources: sources.clone(),
             }),
@@ -1090,9 +1136,12 @@ impl Session {
         let records_observations =
             matches!(completion.outcome, ProjectAnalysisOutcome::Processed(_));
         let adopted = match completion.outcome {
-            ProjectAnalysisOutcome::Processed(Ok(mut result)) => {
-                adopted_project_result(&completion.snapshot, &mut result, completion.source_index)
-            }
+            ProjectAnalysisOutcome::Processed(Ok(mut result)) => adopted_project_result(
+                &completion.snapshot,
+                &mut result,
+                completion.source_index,
+                completion.slide_diagnostics,
+            ),
             ProjectAnalysisOutcome::Processed(Err(error)) => {
                 if matches!(error, ProjectError::Cancelled) {
                     return ProjectAnalysisAction::Ignore;
@@ -1270,24 +1319,26 @@ impl Session {
             {
                 continue;
             }
-            if !is_root {
-                // Reading the map here is intentional: the diagnostics and source map belong to
-                // the same adopted result and must never be mixed with a later project input.
-                let _source_map = expanded.document.source_map();
-                for projected in &expanded.projection.diagnostics {
-                    for origin in &projected.origins {
-                        if origin.source_id.as_ref().is_none_or(|source_id| {
-                            expanded.uri_for_source_id(source_id) != Some(uri.as_str())
-                        }) {
-                            continue;
-                        }
-                        diagnostics.push(crate::diagnostics::projected_diagnostic(
-                            origin.range.text_range(),
-                            &projected.diagnostic,
-                            &source_document,
-                            self.position_encoding,
-                        )?);
+            // Root syntax diagnostics already came from the primary source.
+            // Structural checks use the expanded deck for both root and includes.
+            let included = if is_root {
+                &[][..]
+            } else {
+                expanded.projection.diagnostics.as_slice()
+            };
+            for projected in included.iter().chain(&expanded.slide_diagnostics) {
+                for origin in &projected.origins {
+                    if origin.source_id.as_ref().is_none_or(|source_id| {
+                        expanded.uri_for_source_id(source_id) != Some(uri.as_str())
+                    }) {
+                        continue;
                     }
+                    diagnostics.push(crate::diagnostics::projected_diagnostic(
+                        origin.range.text_range(),
+                        &projected.diagnostic,
+                        &source_document,
+                        self.position_encoding,
+                    )?);
                 }
             }
             for local_target in &expanded.local_target_diagnostics {

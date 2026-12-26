@@ -566,6 +566,7 @@ fn run_check(
     }
     let mut output = String::new();
     let mut machine_results = Vec::new();
+    let mut slide_checks = adocweave_project::slides::Diagnostics::default();
     let mut counts = DiagnosticCounts::default();
     let mut writes = Vec::new();
     let mut changed = 0_usize;
@@ -598,7 +599,8 @@ fn run_check(
         let sources = diagnostic_sources(target, current)?;
         let analysis = expanded_analysis(target)?;
         let checked =
-            commands::check::process_project(analysis, options, &sources).map_err(check_error)?;
+            commands::check::process_project(analysis, options, &mut slide_checks, &sources)
+                .map_err(check_error)?;
         counts.merge(checked.counts);
         if options.format == DiagnosticFormat::Json {
             machine_results.extend(

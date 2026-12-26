@@ -2856,3 +2856,145 @@ fn repeated_images_cannot_exceed_the_single_file_budget() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("output bytes limit exceeded"));
 }
+
+fn check(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_adocweave"))
+        .current_dir(root)
+        .env("ADOCWEAVE_SLIDES_HELPER", root.join("missing-helper"))
+        .arg("check")
+        .args(args)
+        .output()
+        .expect("check")
+}
+
+const MISPLACED_COLUMNS: &str = "[.columns]\n--\n[.column]\n---\nA\n---\n--\n";
+
+#[test]
+fn check_slide_structure_matches_conversion_in_all_formats() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let text = format!("= T\n\n== 3列にしたい\n\n{MISPLACED_COLUMNS}");
+    write(root, "t.adoc", &text);
+    let ordinary = check(root, &["t.adoc"]);
+    success(&ordinary);
+    assert!(ordinary.stdout.is_empty());
+
+    let converted = convert(root, &["t.adoc", "--to", "revealjs", "--single-file"]);
+    assert_eq!(converted.status.code(), Some(1));
+    let human = check(root, &["t.adoc", "--to", "revealjs", "--summary"]);
+    assert_eq!(human.status.code(), Some(1));
+    assert_eq!(human.stdout, converted.stderr);
+    assert_eq!(
+        String::from_utf8(human.stderr).unwrap(),
+        "adocweave check: errors=2, warnings=0, information=0, hints=0\n"
+    );
+    let records = |format| {
+        let output = check(
+            root,
+            &[
+                "--to",
+                "revealjs",
+                "--format",
+                format,
+                "--fail-on",
+                "never",
+                "t.adoc",
+            ],
+        );
+        success(&output);
+        output.stdout
+    };
+    let github = String::from_utf8(records("github")).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&records("json")).unwrap();
+    let sarif: serde_json::Value = serde_json::from_slice(&records("sarif")).unwrap();
+    let results = &sarif["runs"][0]["results"];
+    assert_eq!(json.as_array().unwrap().len(), 2);
+    assert_eq!(results.as_array().unwrap().len(), 2);
+    for (index, (line, code)) in [
+        (6, "slides-misplaced-columns"),
+        (8, "slides-misplaced-column"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(github.contains(&format!(
+            "::error file=t.adoc,line={line},col=1,title={code}::"
+        )));
+        assert_eq!(json[index]["code"], code);
+        assert_eq!(json[index]["sourceId"], "t.adoc");
+        assert_eq!(json[index]["severity"], "error");
+        let start: usize = text
+            .split_inclusive('\n')
+            .take(line - 1)
+            .map(str::len)
+            .sum();
+        assert_eq!(json[index]["range"]["start"], start);
+        assert_eq!(results[index]["level"], "error");
+        assert_eq!(results[index]["ruleId"], code);
+        let location = &results[index]["locations"][0]["physicalLocation"];
+        assert_eq!(location["artifactLocation"]["uri"], "t.adoc");
+        assert_eq!(location["region"]["startLine"], line);
+        assert_eq!(location["region"]["startColumn"], 1);
+    }
+}
+
+#[test]
+fn check_slide_header_maps_and_deduplicates_included_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "talk.adoc",
+        "= T\n:adocweave-target: revealjs\n\n== Page\n\ninclude::part.adoc[]\n\ninclude::part.adoc[]\n",
+    );
+    write(root, "part.adoc", MISPLACED_COLUMNS);
+    let implicit = check(root, &["talk.adoc"]);
+    let explicit = check(root, &["--to", "revealjs", "talk.adoc", "part.adoc"]);
+    assert_eq!(implicit.status.code(), Some(1));
+    assert_eq!(explicit.status.code(), Some(1));
+    let report = String::from_utf8(implicit.stdout).unwrap();
+    assert_eq!(report.lines().count(), 2, "{report}");
+    assert!(report.contains("part.adoc:2:1: error[slides-misplaced-columns]"));
+    assert!(report.contains("part.adoc:4:1: error[slides-misplaced-column]"));
+    assert_eq!(
+        String::from_utf8(explicit.stdout).unwrap().lines().count(),
+        2
+    );
+}
+
+#[test]
+fn check_slide_selection_is_explicit_and_needs_no_assets_or_helper() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "talk.adoc",
+        "= T\n:adocweave-target: revealjs\n\n== Page\n\nlatexmath:[x^2]\n\nimage::missing.png[Diagram]\n",
+    );
+    success(&check(root, &["talk.adoc"]));
+    write(
+        root,
+        "talk.adoc",
+        "= T\n:slides-aspect-ratio: invalid\n\n== Page\n\n:adocweave-target: revealjs\n\n:slides-aspect-ratio: 3:2\n",
+    );
+    success(&check(root, &["talk.adoc"]));
+    let checked = check(root, &["--to", "revealjs", "talk.adoc"]);
+    assert_eq!(checked.status.code(), Some(1));
+    let report = String::from_utf8(checked.stdout).unwrap();
+    assert!(
+        report.contains("talk.adoc:2:1: error[slides-invalid-aspect-ratio]"),
+        "{report}"
+    );
+    assert!(
+        report.contains("talk.adoc:8:1: error[slides-misplaced-aspect-ratio]"),
+        "{report}"
+    );
+    write(root, "empty.adoc", "");
+    let empty = check(root, &["--to", "revealjs", "empty.adoc"]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(
+        String::from_utf8(empty.stdout)
+            .unwrap()
+            .contains("empty.adoc:1:1: error[slides-empty-deck]")
+    );
+}

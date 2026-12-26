@@ -449,6 +449,10 @@ struct ServeArgs {
 
 #[derive(Debug, Args)]
 struct CheckArgs {
+    /// Check reveal.js slide structure without rendering.
+    #[arg(long = "to", value_name = "TARGET", value_parser = ["revealjs"])]
+    target: Option<String>,
+
     /// Input file or directory; omit or use - for standard input.
     #[arg(value_name = "FILE", value_hint = ValueHint::AnyPath)]
     files: Vec<PathBuf>,
@@ -840,6 +844,7 @@ fn check_action(command: CheckArgs) -> Result<Action, CliError> {
     }
     run_action(Arguments {
         command: CommandOptions::Check(CheckOptions {
+            slides: command.target.is_some(),
             format,
             fail_on: command.fail_on,
             summary: command.summary,

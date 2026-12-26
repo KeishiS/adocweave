@@ -14,8 +14,9 @@ use adocweave_project::{
 };
 
 use super::helper::Scope;
-use super::{Audience, Deck, problem, unsupported_fragment_name};
+use super::{Audience, Deck};
 use crate::cli_error::CliError;
+use adocweave_project::slides::{problem, resolve_aspect_ratio, unsupported_fragment_name};
 
 const SPEAKER_SCRIPT_HASH: &str = "sha256-GzCveToXhSIzS3M5eQeRm3McVRB7cYneYKwTkzA3wDk=";
 
@@ -244,66 +245,6 @@ pub(super) fn fixed_files(output: Output) -> Vec<BundleFile> {
     files
 }
 
-fn parse_aspect_ratio(value: &str) -> Option<String> {
-    let (width, height) = value.trim().split_once(':')?;
-    let width = width.trim().parse::<u32>().ok()?;
-    let height = height.trim().parse::<u32>().ok()?;
-    if width == 0 || height == 0 || !(0.25..=4.0).contains(&(width as f64 / height as f64)) {
-        return None;
-    }
-    let (mut divisor, mut remainder) = (width, height);
-    while remainder != 0 {
-        (divisor, remainder) = (remainder, divisor % remainder);
-    }
-    Some(format!("{}:{}", width / divisor, height / divisor))
-}
-
-fn resolve_aspect_ratio(
-    analysis: &adocweave_core::Analysis,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Result<Option<String>, CliError> {
-    let header_end = analysis.document().header().end;
-    for attribute in analysis.document_attribute_occurrences() {
-        if attribute.name == "slides-aspect-ratio" && attribute.range.start() >= header_end {
-            problem(
-                diagnostics,
-                "slides-misplaced-aspect-ratio",
-                "slides-aspect-ratio must be set or unset in the document header, before the first blank line",
-                attribute.range,
-            );
-        }
-    }
-    let Some(attribute) = analysis
-        .attribute_environment()
-        .resolve_at("slides-aspect-ratio", header_end)
-    else {
-        return Ok(None);
-    };
-    if matches!(attribute.value, Ok(None)) {
-        return Ok(None);
-    }
-    if let Ok(Some(value)) = attribute.value {
-        if value.trim() == "auto" {
-            return Ok(None);
-        }
-        if let Some(ratio) = parse_aspect_ratio(value) {
-            return Ok(Some(ratio));
-        }
-    }
-    let message = "slides-aspect-ratio must be auto or WIDTH:HEIGHT, using positive integers and a ratio between 1:4 and 4:1";
-    if let Some(binding) = attribute.binding {
-        problem(
-            diagnostics,
-            "slides-invalid-aspect-ratio",
-            message,
-            binding.occurrence().range,
-        );
-        Ok(None)
-    } else {
-        Err(CliError::Usage(message.to_owned()))
-    }
-}
-
 fn source_base(
     preprocessed: &PreprocessedAnalysis,
     target: &ProjectTargetResult,
@@ -386,7 +327,8 @@ pub(crate) fn build(
         .unwrap_or("");
     let deck = Deck::compile(analysis.document());
     let mut diagnostics = analysis.diagnostics().to_vec();
-    let aspect_ratio = resolve_aspect_ratio(analysis, &mut diagnostics)?;
+    let aspect_ratio = resolve_aspect_ratio(analysis, &mut diagnostics)
+        .map_err(|message| CliError::Usage(message.to_owned()))?;
     let mut observations = Vec::new();
     diagnostics.extend(deck.diagnostics.clone());
     if let Some(name) = target

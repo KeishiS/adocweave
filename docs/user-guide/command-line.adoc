@@ -199,6 +199,11 @@ GitHub Actionsで実行すると、該当行に問題を表示し、警告があ
 [#revealjs-slides]
 == reveal.jsスライド
 
+スライドの構成を検査するときは `adocweave check --to revealjs talk.adoc` を使います。
+通常の検査に加え、たとえば縦方向のページに親がない場合や列の配置を誤った場合に、
+該当する原稿の位置を報告します。`--format`、`--fail-on`、`--summary` も使えます。
+原稿に対象を明示する方法は xref:slides.adoc#slides-check[原稿の構成の検査]を参照してください。
+
 原稿をスライドにするには `preview` や `convert` に `--to revealjs` を指定します。
 共有用の出力では発表者ノートを除きます。原稿の分け方、数式や引用の扱い、配布方法は
 xref:slides.adoc[スライドの作成]を参照してください。

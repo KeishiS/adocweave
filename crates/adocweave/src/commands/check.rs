@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use adocweave_core::output::diagnostics as diagnostic;
+use adocweave_core::preprocess::SourceOrigin;
 use adocweave_core::text::{PositionEncoding, SourceDocument};
 
 use crate::check_output::{
@@ -11,6 +12,7 @@ use crate::{diagnostic_json, local_target};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Options {
+    pub(crate) slides: bool,
     pub(crate) format: DiagnosticFormat,
     pub(crate) fail_on: FailOn,
     pub(crate) summary: bool,
@@ -28,13 +30,15 @@ pub(crate) enum Error {
 pub(crate) fn process_project(
     analysis: &adocweave_project::ProjectExpandedAnalysis,
     check: &Options,
+    slide_checks: &mut adocweave_project::slides::Diagnostics,
     sources: &BTreeMap<adocweave_core::SourceId, ProjectSourceView<'_>>,
 ) -> Result<CheckOutcome, Error> {
-    let projected = &analysis.source_mapping;
+    let slides = slide_checks.check(&analysis.preprocessed, check.slides);
+    let diagnostics = || analysis.source_mapping.diagnostics.iter().chain(&slides);
     let source_view = |source_id: Option<&adocweave_core::SourceId>| {
         let source_id = source_id.or_else(|| analysis.preprocessed.analysis.source_id());
         source_id
-            .and_then(|source_id| sources.get(source_id))
+            .and_then(|source_id| sources.get_key_value(source_id))
             .ok_or_else(|| {
                 Error::Serialize(format!(
                     "project result has no source body for {}",
@@ -46,7 +50,7 @@ pub(crate) fn process_project(
         .local_target_diagnostics
         .iter()
         .map(|item| {
-            let view = source_view(Some(&item.source_id))?;
+            let (_, view) = source_view(Some(&item.source_id))?;
             Ok(local_target::diagnostic_from_project(
                 &item.diagnostic,
                 &view.display_id,
@@ -72,7 +76,7 @@ pub(crate) fn process_project(
             ))
     });
     let mut counts = DiagnosticCounts::default();
-    for item in &projected.diagnostics {
+    for item in diagnostics() {
         for _ in &item.origins {
             counts.add(item.diagnostic.severity);
         }
@@ -81,9 +85,9 @@ pub(crate) fn process_project(
 
     if check.format == DiagnosticFormat::Json {
         let mut values = Vec::new();
-        for diagnostic in &projected.diagnostics {
+        for diagnostic in diagnostics() {
             for origin in &diagnostic.origins {
-                let view = source_view(origin.source_id.as_ref())?;
+                let (_, view) = source_view(origin.source_id.as_ref())?;
                 values.push(diagnostic_json::projected_record_with_source(
                     diagnostic,
                     origin,
@@ -97,15 +101,27 @@ pub(crate) fn process_project(
             .map_err(|error| Error::Serialize(error.to_string()));
     }
 
+    // Repeated includes can interleave diagnostics from the same source.
+    let mut indexes = BTreeMap::new();
+    let mut locate = |origin: &SourceOrigin| {
+        let (id, view) = source_view(origin.source_id.as_ref())?;
+        let index = match indexes.entry(id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                entry.insert(SourceDocument::new(view.source).map_err(Error::Position)?)
+            }
+        };
+        let position = index
+            .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
+            .map_err(Error::Position)?;
+        Ok::<_, Error>((view, position))
+    };
+
     if check.format == DiagnosticFormat::Sarif {
         let mut results = Vec::new();
-        for diagnostic in &projected.diagnostics {
+        for diagnostic in diagnostics() {
             for origin in &diagnostic.origins {
-                let view = source_view(origin.source_id.as_ref())?;
-                let index = SourceDocument::new(view.source).map_err(Error::Position)?;
-                let position = index
-                    .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
-                    .map_err(Error::Position)?;
+                let (view, position) = locate(origin)?;
                 let id = if view.display_id == "<stdin>" {
                     diagnostic.diagnostic.id.as_str().to_owned()
                 } else {
@@ -153,13 +169,9 @@ pub(crate) fn process_project(
     }
 
     let mut output = String::new();
-    for diagnostic in &projected.diagnostics {
+    for diagnostic in diagnostics() {
         for origin in &diagnostic.origins {
-            let view = source_view(origin.source_id.as_ref())?;
-            let index = SourceDocument::new(view.source).map_err(Error::Position)?;
-            let position = index
-                .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
-                .map_err(Error::Position)?;
+            let (view, position) = locate(origin)?;
             if check.format == DiagnosticFormat::Github {
                 output.push_str(&github_annotation(
                     diagnostic.diagnostic.severity,

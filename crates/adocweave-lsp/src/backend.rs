@@ -6,7 +6,6 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use adocweave_core::{CancellationCheck, CancellationToken};
-use adocweave_project::process as process_project;
 use async_lsp::client_monitor::ClientProcessMonitorLayer;
 use async_lsp::concurrency::ConcurrencyLayer;
 use async_lsp::lsp_types::{PublishDiagnosticsParams, Url, notification, request};
@@ -24,7 +23,7 @@ use crate::service::{
     ProjectAnalysisAction, ProjectAnalysisCompletion, ProjectAnalysisOutcome, Session,
     project_observations_are_current,
 };
-use crate::state::{ProjectAnalysisSnapshot, ProjectSourceIndex};
+use crate::state::ProjectAnalysisSnapshot;
 
 const MAX_CONCURRENT_REQUESTS: usize = 16;
 const MAX_CONCURRENT_ANALYSES: usize = 2;
@@ -345,39 +344,7 @@ impl Backend {
                 return;
             }
             let result = tokio::task::spawn_blocking(move || {
-                let mut snapshot = snapshot;
-                let (outcome, source_index, observation_access) =
-                    match snapshot.prepared_request.take() {
-                        Some(project) => {
-                            let source_index = project.source_index;
-                            let observation_access = project.observation_access;
-                            (
-                                ProjectAnalysisOutcome::Processed(process_project(
-                                    project.request,
-                                    snapshot.cancellation.as_ref(),
-                                )),
-                                source_index,
-                                Some(observation_access),
-                            )
-                        }
-                        None => (
-                            ProjectAnalysisOutcome::Rejected(
-                                snapshot
-                                    .project_problem
-                                    .clone()
-                                    .expect("a snapshot without a project request has a problem"),
-                            ),
-                            ProjectSourceIndex::default(),
-                            None,
-                        ),
-                    };
-                ProjectProcessingCompleted(ProjectAnalysisCompletion {
-                    snapshot,
-                    outcome,
-                    source_index,
-                    observation_access,
-                    observations_are_current: None,
-                })
+                ProjectProcessingCompleted(ProjectAnalysisCompletion::process(snapshot))
             })
             .await;
             if let Ok(completed) = result {
