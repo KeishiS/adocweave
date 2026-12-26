@@ -261,7 +261,9 @@ PRと``main``へのpushでは xref:../../CONTRIBUTING.adoc#integration[利用環
 完成成果物は対象OSで検査します。Linuxのx86_64版では数式と引用を含むスライドを作ります。
 ``dry-run``では同じコミットから構築した補助の候補を、実際の公開では署名と出所を確認したnpmの公開版を
 導入します。Nixは開発用シェルとして使用し、Cachixへの送信は行いません。
-VS Code拡張は専用タグのworkflowでVSIXの再現性、導入、更新、ロールバックおよびLanguage Server接続を検査します。
+VS Code拡張は専用のワークフローでVSIXの再現性、導入、Language Serverへの接続と削除を検査します。
+更新時の動作を変更する場合は、以前に配布したVSIXで
+xref:vscode-development.adoc#vscode-upgrade[更新と復旧の確認]を行います。
 textlint用Processorは、それぞれの公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 WebAssemblyパッケージも専用の公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 
