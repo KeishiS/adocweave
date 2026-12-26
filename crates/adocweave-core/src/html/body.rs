@@ -175,33 +175,6 @@ pub(super) fn plan_inlines(
     InlinePlan { nodes }
 }
 
-/// Gives back the space an inline macro or reference demanded in front of it.
-///
-/// A macro is only recognized when a space precedes it, so in a script written
-/// without spaces between words the author has to type one the sentence does
-/// not want, and it then appears in the output as a gap.
-///
-/// Only that one space is given back, and only when the running text before it
-/// belongs to such a script. Everything else the author controls already: a
-/// space after the macro can simply be left out, and a formatting pair has an
-/// unconstrained form that needs no space at all. Taking those away would be
-/// removing a space the author chose to write.
-///
-/// This is a deliberate difference from the specification, which keeps the
-/// space. It is recorded in the user guide.
-fn drop_demanded_space_between_cjk(output: &mut [InlineNode]) {
-    let Some(InlineNode::Text { value, .. }) = output.last_mut() else {
-        return;
-    };
-    let mut characters = value.chars().rev();
-    if characters.next() != Some(' ') {
-        return;
-    }
-    if characters.next().is_some_and(crate::cjk::is_cjk) {
-        value.pop();
-    }
-}
-
 pub(super) fn serialize_inlines(output: &mut String, plan: &InlinePlan) {
     serialize_nodes(output, &plan.nodes);
 }
@@ -211,9 +184,12 @@ fn plan_sequence(
     context: &mut InlineRenderContext<'_, '_>,
     output: &mut Vec<InlineNode>,
 ) {
-    for inline in inlines {
+    for (i, inline) in inlines.iter().enumerate() {
         match inline {
-            Inline::Text(text) => inline_text(output, &text.value),
+            Inline::Text(text) => inline_text(
+                output,
+                crate::cjk::before_inline(&text.value, inlines.get(i + 1)),
+            ),
             Inline::Literal { kind, value, .. } => match kind {
                 InlineLiteralKind::Monospace => output.push(element_with_children(
                     "code",
@@ -270,21 +246,9 @@ fn plan_sequence(
                     inline_text(output, "}");
                 }
             }
-            // A macro or reference is the one construct an author cannot write
-            // without a space in front of it, so this is where the space that
-            // the syntax demanded may be given back.
-            Inline::Link(link) => {
-                drop_demanded_space_between_cjk(output);
-                plan_link(link, context, output);
-            }
-            Inline::Reference(reference) => {
-                drop_demanded_space_between_cjk(output);
-                plan_reference(reference, context, output);
-            }
-            Inline::Macro(node) => {
-                drop_demanded_space_between_cjk(output);
-                plan_standard_macro(node, context, output);
-            }
+            Inline::Link(link) => plan_link(link, context, output),
+            Inline::Reference(reference) => plan_reference(reference, context, output),
+            Inline::Macro(node) => plan_standard_macro(node, context, output),
             Inline::HardBreak { .. } => output.push(void_element("br", Vec::new(), true)),
             Inline::Passthrough { value, .. } => inline_text(output, value),
             Inline::Formula(formula) => {
@@ -377,6 +341,19 @@ fn plan_link(link: &Link, context: &mut InlineRenderContext<'_, '_>, output: &mu
     }
 }
 
+/// Slides and host-generated bibliographies own their own citation styling.
+fn manual_label(
+    id: &str,
+    label: &str,
+    context: &InlineRenderContext<'_, '_>,
+) -> Option<InlineNode> {
+    let label = if label.trim().is_empty() { id } else { label };
+    (context.policy.bibliography_labels && context.slides.is_none()).then(|| InlineNode::Text {
+        value: format!("[{label}]"),
+        collapse_line_breaks: true,
+    })
+}
+
 fn plan_reference(
     reference: &Reference,
     context: &mut InlineRenderContext<'_, '_>,
@@ -423,22 +400,27 @@ fn plan_reference(
             PlannedReferenceHref::Resolved(href) => active_url("href", href.into_owned()),
         };
         let mut attributes = vec![href];
-        if context.catalogs.bibliography().iter().any(|entry| {
+        let bibliography_entry = context.catalogs.bibliography().iter().find(|entry| {
             entry
                 .references
                 .iter()
                 .any(|candidate| candidate.range == reference.range)
-        }) {
+        });
+        if bibliography_entry.is_some() {
             attributes.push(passive(
                 "id",
                 context.bibliography_reference_id(reference.range),
             ));
         }
-        output.push(element_with_children(
-            "a",
-            attributes,
-            plan_label_or_text(&reference.label, &planned.fallback, context),
-        ));
+        let children = if let Some(entry) = bibliography_entry
+            && reference.label.is_empty()
+            && let Some(label) = manual_label(&entry.id, &planned.fallback, context)
+        {
+            vec![label]
+        } else {
+            plan_label_or_text(&reference.label, &planned.fallback, context)
+        };
+        output.push(element_with_children("a", attributes, children));
     } else {
         match context.policy.unresolved_references {
             UnresolvedReferencePresentation::Target => output.extend(plan_label_or_text(
@@ -548,10 +530,17 @@ fn plan_standard_macro(
                 return;
             }
             let mut attributes = vec![passive("id", &node.target)];
-            if node.kind == Kind::BibliographyAnchor {
+            let label = if node.kind == Kind::BibliographyAnchor {
                 attributes.push(classes(&["bibliography-anchor"]));
-            }
-            output.push(element_with_children("span", attributes, Vec::new()));
+                manual_label(&node.target, first.unwrap_or(&node.target), context)
+            } else {
+                None
+            };
+            output.push(element_with_children(
+                "span",
+                attributes,
+                label.into_iter().collect(),
+            ));
         }
         // A citation has no display text of its own. A key that names an entry
         // defined in this document links to it. Any other key belongs to a
@@ -632,7 +621,11 @@ fn plan_standard_macro(
                             passive("id", context.bibliography_reference_id(key.value_range)),
                             fragment_url("href", href),
                         ],
-                        vec![inline_text_node(label)],
+                        vec![
+                            document_entry
+                                .and_then(|entry| manual_label(&entry.id, label, context))
+                                .unwrap_or_else(|| inline_text_node(label)),
+                        ],
                     ));
                     continue;
                 }

@@ -202,6 +202,8 @@ impl Default for StylesheetPolicy {
 pub struct RenderPolicy {
     pub document_mode: HtmlDocumentMode,
     pub render_document_title: bool,
+    /// Show bracketed labels at manual bibliography entries and their automatic references.
+    pub bibliography_labels: bool,
     pub section_heading_level: SectionHeadingLevel,
     /// Enables the optional `kbd`, `btn`, and `menu` presentation macros.
     pub render_ui_macros: bool,
@@ -220,6 +222,7 @@ impl Default for RenderPolicy {
         Self {
             document_mode: HtmlDocumentMode::Fragment,
             render_document_title: true,
+            bibliography_labels: false,
             section_heading_level: SectionHeadingLevel::default(),
             render_ui_macros: false,
             active_urls: ActiveUrlPolicy::default(),

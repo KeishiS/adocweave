@@ -28,6 +28,35 @@ fn diagnostics_use_current_version_codes_and_unicode_positions() {
 }
 
 #[test]
+fn macro_spacing_keeps_the_authored_diagnostic_position() {
+    let line = "日本語 pass:[x]と stem:[y]です。";
+    let source = format!("日本語\r\n{line} \r\n");
+    for (encoding, end) in [
+        (PositionEncoding::Utf8, line.len()),
+        (PositionEncoding::Utf16, line.encode_utf16().count()),
+    ] {
+        let project = TestProject::new();
+        let mut service = Session::default();
+        service.position_encoding = encoding;
+        let uri = project.open(&mut service, "spacing.adoc", 1, &source);
+        let diagnostics = service.diagnostics(&uri).expect("diagnostics");
+        let trailing = diagnostics
+            .diagnostics
+            .iter()
+            .find(|diagnostic| {
+                diagnostic.code
+                    == Some(lsp::NumberOrString::String(
+                        "trailing-whitespace".to_owned(),
+                    ))
+            })
+            .expect("trailing whitespace");
+        let column = u32::try_from(end).unwrap();
+        assert_eq!(trailing.range.start, lsp::Position::new(1, column));
+        assert_eq!(trailing.range.end, lsp::Position::new(1, column + 1));
+    }
+}
+
+#[test]
 fn link_and_xref_diagnostics_share_ranges_and_quick_fixes() {
     let project = TestProject::new();
     let mut service = Session::default();

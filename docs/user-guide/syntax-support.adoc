@@ -275,5 +275,6 @@ print(2 + 3)
 ----
 
 参考文献のIDは `survey` です。本文の「調査報告」から文献に移動でき、文献から参照元に戻れます。
+印刷用に文献一覧にも表示名を付けるには xref:project-configuration.adoc#bibliography-labels[文献ラベルの設定]を使います。
 外部の書誌データを使う場合は `cite:[survey]` と書きます。手書きの一覧との違いは
 xref:compatibility.adoc[ほかの処理系から移すときの注意点]を参照してください。

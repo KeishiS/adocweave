@@ -8,11 +8,12 @@
 - Set `products.html.renderDocumentTitle` to `false` and `sectionHeadingLevel` to `"h2"` to embed an article under a page title. Both options are independent and preserve the previous defaults.
 - `document.structure.headings` includes `displayTitle` for each heading. Use its ID to look up a table-of-contents label without matching source ranges.
 - Request `headerAttributes` or `finalAttributes` to obtain resolved name/value pairs at the end of the header or document. Pass the returned pairs to `new Map()` for lookup.
+- Set `products.html.bibliographyLabels` to `true` to show bracketed labels in both manual bibliography entries and automatic references. The default output is unchanged.
 
 ### Breaking changes
 
 - Remove `canonicalAst` from `products`, including any `false` setting. Both Worker and direct calls now reject requests containing that key with `invalid-request`. Use `document` for headings and references, `attributeOccurrences` for attribute definitions, and `syntax` for text showing syntax and token ranges. The former JSON tree of nested blocks and inline nodes has no equivalent in the WebAssembly API.
-- The public protocol schema version increases from 17 to 19. Use matching JavaScript and WebAssembly artifacts. Include `displayTitle` when constructing a `StructuredHeading`.
+- The public protocol schema version increases from 17 to 20. Use matching JavaScript and WebAssembly artifacts. Include `displayTitle` when constructing a `StructuredHeading`.
 - Titled paragraphs, lists, math, passthrough, and unstyled quote containers group their titles and bodies in `div.titled-block`. Authored IDs and allowed role classes move to that wrapper; update CSS selectors accordingly. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles carry explicit IDs and allowed roles on a `div` without a fixed kind class.
 - Source, listing, and literal captions render inline elements instead of flattening their titles to plain text. Document-structure title strings remain plain text.
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- A single space or soft line break before an inline macro after CJK text is omitted in HTML, including before `pass:` and `stem:`.
 - When a document starts with a section heading or math block, subsequent attributes belong to the body. Insert a blank line before the first body attribute.
 - HTML output retains titles on supported content blocks, including paragraphs, lists, quotations, literal paragraphs, math, and passthrough.
 - Title links, references, footnotes, citations, and formulas use the ordinary inline renderer, preserving footnote references and backlinks alongside the title.

@@ -3,6 +3,37 @@ use adocweave_core::{AnalysisOptions, Engine};
 use adocweave_textlint::{TxtAstNode, Utf16Range};
 
 #[test]
+fn japanese_macro_spacing_keeps_utf16_ranges_in_the_original_text() {
+    let source = "日本語 pass:[A]と\r\nstem:[x]です。";
+    let analysis = Engine::new(AnalysisOptions::default())
+        .analyze(source)
+        .unwrap();
+    let plan =
+        adocweave_textlint::plan(&analysis, adocweave_textlint::PlanLimits::default()).unwrap();
+    let TxtAstNode::Paragraph { children, .. } = &plan.children[0] else {
+        panic!("paragraph")
+    };
+    let ranges: Vec<_> = children
+        .iter()
+        .filter_map(|node| match node {
+            TxtAstNode::Code { range, .. } => Some(*range),
+            _ => None,
+        })
+        .collect();
+    for (range, literal) in ranges.iter().zip(["pass:[A]", "stem:[x]"]) {
+        let start = source.find(literal).unwrap();
+        assert_eq!(
+            *range,
+            Utf16Range(
+                utf16_offset(source, start),
+                utf16_offset(source, start + literal.len())
+            )
+        );
+    }
+    assert_eq!(ranges.len(), 2);
+}
+
+#[test]
 fn explicit_and_metadata_combined_math_stays_outside_prose_linting() {
     let source = "本文 asciimath:[sqrt x] latexmath:[x^2]。\n\n[latexmath#energy]\n++++\n{mass} * c^2\n++++\n\n[asciimath]\n[#root]\n++++\nsqrt x\n++++\n";
     let analysis = Engine::new(AnalysisOptions::default())

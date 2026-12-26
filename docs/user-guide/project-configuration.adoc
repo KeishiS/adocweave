@@ -145,6 +145,21 @@ roles = ["observation"]
 HTMLに残せるロールは `roles` に列挙した名前だけです。名前には半角英数字、`-`、`_` を使います。
 CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
 
+[#bibliography-labels]
+=== 印刷する記事の文献にラベルを付ける場合
+
+[source,toml]
+----
+[html]
+bibliography-labels = true
+----
+
+xref:syntax-support.adoc#math-and-references[手書きの参考文献]に表示名を指定すると、
+通常のHTMLで本文の自動参照と文献一覧の両方に `[調査報告]` のように表示します。
+表示名を省いたときはIDを使い、数字を指定したときはその数字を保ちます。
+明示したリンク文字列、外部から生成した文献一覧、スライドの表示は変わりません。
+既定では文献一覧にラベルを追加しません。
+
 [#terminal-colors]
 === 端末表示の配色
 
