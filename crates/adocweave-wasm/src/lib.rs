@@ -6,7 +6,6 @@ use adocweave_core::preprocess::{
 };
 use adocweave_core::{CancellationCheck, NeverCancel, ParseError};
 
-mod canonical;
 #[cfg(target_arch = "wasm32")]
 mod js_input;
 mod object_deserialize;
@@ -39,7 +38,7 @@ pub use request_wire::{
     HtmlOptions, IncludeHandling, ProductRequest, ResourceCapabilities, ResourceInput, RoleOptions,
     RuleOptions, SourceInput, SourceLanguageOptions, Stylesheet,
 };
-use response_conversion::wasm_document_projection;
+use response_conversion::{wasm_document_projection, wasm_syntax};
 use response_projection::{ResponseProducts, enforce_output_limit, project_response};
 pub use response_wire::*;
 pub use shared_wire::{MathLanguage, Severity};
@@ -96,12 +95,7 @@ fn execute_request(
         )
     });
     let products = ResponseProducts {
-        syntax: requested
-            .syntax
-            .map(|()| canonical::canonical_syntax(&analysis.analysis)),
-        canonical_ast: requested
-            .canonical_ast
-            .map(|()| canonical::canonical_ast(&analysis.analysis)),
+        syntax: requested.syntax.map(|()| wasm_syntax(&analysis.analysis)),
         html,
         attribute_occurrences: requested
             .attribute_occurrences

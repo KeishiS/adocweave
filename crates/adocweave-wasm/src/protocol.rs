@@ -1,1 +1,1 @@
-pub const PROTOCOL_SCHEMA_VERSION: u16 = 18;
+pub const PROTOCOL_SCHEMA_VERSION: u16 = 19;

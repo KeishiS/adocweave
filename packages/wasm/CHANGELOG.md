@@ -10,7 +10,8 @@
 
 ### Breaking changes
 
-- The public protocol schema version increases from 17 to 18. Use matching JavaScript and WebAssembly artifacts. Include `displayTitle` when constructing a `StructuredHeading`.
+- Remove `canonicalAst` from `products`, including any `false` setting. Both Worker and direct calls now reject requests containing that key with `invalid-request`. Use `document` for headings and references, `attributeOccurrences` for attribute definitions, and `syntax` for text showing syntax and token ranges. The former JSON tree of nested blocks and inline nodes has no equivalent in the WebAssembly API.
+- The public protocol schema version increases from 17 to 19. Use matching JavaScript and WebAssembly artifacts. Include `displayTitle` when constructing a `StructuredHeading`.
 - Titled paragraphs, lists, math, passthrough, and unstyled quote containers group their titles and bodies in `div.titled-block`. Authored IDs and allowed role classes move to that wrapper; update CSS selectors accordingly. Titled literal paragraphs use `figure.literal-block` with a `figcaption`.
 - Unstyled quote containers without titles carry explicit IDs and allowed roles on a `div` without a fixed kind class.
 - Source, listing, and literal captions render inline elements instead of flattening their titles to plain text. Document-structure title strings remain plain text.

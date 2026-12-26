@@ -88,6 +88,7 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
         json!({ "source": { "text": "Text", "id": null }, "products": { "html": true } }),
         json!({ "source": { "text": "Text" }, "products": { "html": null } }),
         json!({ "source": { "text": "Text" }, "products": { "html": false } }),
+        json!({ "source": { "text": "Text" }, "products": { "canonicalAst": true, "document": true } }),
         json!({ "source": { "text": "Text" }, "products": { "headerAttributes": false } }),
         json!({ "source": { "text": "Text" }, "products": { "html": { "renderDocumentTitle": null } } }),
         json!({ "source": { "text": "Text" }, "products": { "html": { "sectionHeadingLevel": "h3" } } }),

@@ -53,6 +53,24 @@ const result = await analyze({
 
 同梱したWebAssemblyは最初の呼び出しで初期化されます。通常はWebAssemblyファイルの場所を指定する必要はありません。
 
+## `canonicalAst`を使っていた場合の移行
+
+Workerと`direct`のどちらでも、`products`から`canonicalAst`を削除します。`false`を指定していた場合も項目ごと削除してください。残っていると、ほかに有効な指定があっても要求全体が`invalid-request`で失敗します。
+
+たとえば見出しを取得するには、`document`を要求して結果を直接参照します。
+
+```javascript
+const { document } = await analyze({
+  source: { text: "= 記録\n\n== 本の感想" },
+  products: { document: true },
+});
+console.log(document.structure.headings);
+```
+
+属性の出現箇所には`attributeOccurrences`を、構文要素とトークンのバイト範囲を確認するには`syntax`を指定します。`syntax`は人が読める文字列です。JSONとして解析することはできません。
+
+表のセルやインライン要素を含む文書全体を親子関係に沿ってたどる用途には、WebAssemblyの出力だけで置き換えられる項目がありません。必要な場合は、Rustの`adocweave-core`で`Analysis::document()`からブロックをたどる方法を検討してください。
+
 ## 静的サイトへの記事の組み込み
 
 サイトのテンプレートで記事名を`h1`にする場合は、本文のタイトルを省き、最初の節を`h2`にします。同梱の[記事と目次の例](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/example/article.mjs)をNode.js 24の開発環境で実行すると、1つの原稿から記事のHTMLを生成できます。

@@ -1,5 +1,7 @@
 //! Direct conversion from core output types to the public WASM wire contract.
 
+use std::fmt::Write as _;
+
 use adocweave_core::output::diagnostics::{
     Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, Severity as CoreSeverity,
     sort_diagnostics,
@@ -20,6 +22,22 @@ use adocweave_core::semantic::{
 
 use crate::response_wire::*;
 use crate::{MathLanguage, Severity};
+
+pub(crate) fn wasm_syntax(analysis: &adocweave_core::Analysis) -> String {
+    let mut output = analysis.syntax().snapshot();
+    output.push_str("Tokens\n");
+    for token in analysis.syntax().tokens() {
+        writeln!(
+            output,
+            "  {:?}@{}..{}",
+            token.kind,
+            token.range.start().to_u32(),
+            token.range.end().to_u32()
+        )
+        .expect("writing to a String cannot fail");
+    }
+    output
+}
 
 pub(crate) fn wasm_diagnostics(diagnostics: &[CoreDiagnostic]) -> Vec<Diagnostic> {
     let mut diagnostics = diagnostics.to_vec();

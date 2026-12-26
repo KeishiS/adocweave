@@ -60,6 +60,7 @@ test("generated wasm-bindgen rejects unknown fields and invalid product values",
     { source: { text: "Text", unknown: true }, products: { html: true } },
     { source: { text: "Text" }, products: { html: true }, unknown: true },
     { source: { text: "Text" }, products: { hmtl: true } },
+    { source: { text: "Text" }, products: { canonicalAst: false, syntax: true } },
     { source: { text: "Text" }, products: { html: { sectionHeadingLevel: "h3" } } },
     { source: { text: "Text" }, products: { html: { renderDocumentTitle: null } } },
     { source: { text: "Text" }, products: { html: false } },
@@ -581,6 +582,13 @@ test("the static article works through both direct and Worker entry points", { t
   });
   const [ready] = await once(worker, "message");
   assert.equal(ready.type, "ready", ready.error?.message);
+  const legacy = { source: articleRequest.source, products: { canonicalAst: true, document: true } };
+  assert.throws(() => direct.analyze(legacy), { code: "invalid-request" });
+  worker.postMessage({ type: "analyze", requestId: 0, payload: legacy });
+  const [rejected] = await once(worker, "message");
+  assert.equal(rejected.type, "error");
+  assert.equal(rejected.error.code, "invalid-request");
+
   worker.postMessage({ type: "analyze", requestId: 1, payload: articleRequest });
   const [reply] = await once(worker, "message");
   assert.equal(reply.type, "result", reply.error?.message);

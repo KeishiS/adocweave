@@ -179,9 +179,6 @@ serde_object! {
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "true"))]
         #[wire_field(serde(default, deserialize_with = "requested", serialize_with = "serialize_requested", skip_serializing_if = "Option::is_none"))]
         pub syntax: Option<()>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "true"))]
-        #[wire_field(serde(default, deserialize_with = "requested", serialize_with = "serialize_requested", skip_serializing_if = "Option::is_none"))]
-        pub canonical_ast: Option<()>,
         #[cfg_attr(feature = "ts-rs", ts(optional, type = "true | HtmlOptions"))]
         #[wire_field(serde(default, deserialize_with = "html_product", skip_serializing_if = "Option::is_none"))]
         pub html: Option<HtmlOptions>,
@@ -215,7 +212,6 @@ serde_object! {
 impl ProductRequest {
     pub(crate) fn is_empty(&self) -> bool {
         self.syntax.is_none()
-            && self.canonical_ast.is_none()
             && self.html.is_none()
             && self.attribute_occurrences.is_none()
             && self.attribute_queries.is_none()

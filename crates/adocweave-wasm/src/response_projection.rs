@@ -13,7 +13,6 @@ use crate::{
 
 pub(crate) struct ResponseProducts {
     pub(crate) syntax: Option<String>,
-    pub(crate) canonical_ast: Option<String>,
     pub(crate) html: Option<adocweave_core::output::html::HtmlOutput>,
     pub(crate) attribute_occurrences:
         Option<Vec<adocweave_core::semantic::DocumentAttributeOccurrence>>,
@@ -39,7 +38,6 @@ pub(crate) fn project_response(
     });
     Ok(AnalyzeResult {
         syntax: products.syntax,
-        canonical_ast: products.canonical_ast,
         html: products.html.map(|output| output.html),
         attribute_occurrences: products.attribute_occurrences.map(|occurrences| {
             occurrences

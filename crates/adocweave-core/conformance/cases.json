@@ -23,7 +23,6 @@
       "name": "attributes-anchors-links-references-lists-stem",
       "sourceFile": "full.adoc",
       "expectedHtmlFile": "full.html",
-      "expectedAstFile": "full.ast.json",
       "expectedProjectionFile": "full.projection.json",
       "expectedSymbolsFile": "full.symbols.json",
       "compatibility": "approved-adocweave-output",
@@ -192,7 +191,6 @@
     {
       "name": "empty-table-column-specs",
       "sourceFile": "empty-table-column-specs.adoc",
-      "expectedAstFile": "empty-table-column-specs.ast.json",
       "expectedHtmlFile": "empty-table-column-specs.html",
       "compatibility": "supported-subset",
       "rationale": "cols属性の空column specを既定列として保持し、native、CLI、WASMおよびHTMLで明示した列数を共有する",
