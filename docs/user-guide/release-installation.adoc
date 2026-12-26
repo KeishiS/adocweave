@@ -64,6 +64,7 @@ Windowsでは ``Get-Command adocweave.exe`` で起動先を確認します。
 
 更新時も新しいZIPを検証し、別の場所へ展開します。動作を確認してから ``PATH`` と
 エディタで指定したパスを切り替えます。以前のディレクトリを残しておけば、パスを戻すだけで復旧できます。
+以前の実行ファイルが新しい設定に対応していない場合に備えて、更新前の設定ファイルも残してください。
 削除時は自分で追加したパスを外し、不要になった専用ディレクトリだけを削除します。
 
 [#build-cli]
@@ -101,6 +102,7 @@ Windowsでの既定のパスは ``.\target\debug\adocweave.exe`` です。
 [#vscode-installation]
 === VS CodeとVSCodium
 
+導入前に link:../../editors/vscode/README.md[拡張が対応するエディタのバージョン]を確認してください。
 VS Codeでは次を実行します。VSCodiumでは ``code`` を ``codium`` に置き換えます。
 
 [source,console]
@@ -116,13 +118,18 @@ code --install-extension adocweave.adocweave
 [#zed-installation]
 === Zed
 
+Zedが手元のソースから拡張を構築するため、Rustが必要です。
+https://zed.dev/docs/extensions/developing-extensions[Zedの開発用拡張の手順]に従ってRustを用意します。
+``rustup`` 以外で導入する場合は ``wasm32-wasip2`` ターゲットも用意してください。
+
 . 拡張画面で ``AsciiDoc`` を導入します。言語の認識と構文強調を担当します。
 . ``zed: install dev extension`` を実行し、取得したリポジトリの ``editors/zed`` を選びます。
   これで言語サーバーに接続できます。
 . 実行ファイルを指定する場合は、``lsp.adocweave.binary.path`` に絶対パスを、
   ``lsp.adocweave.binary.arguments`` に ``["lsp"]`` を設定します。
 
-更新・削除は拡張画面から行います。動かない場合は
+更新するときは導入元のソースを更新し、``zed: rebuild dev extension`` を実行します。
+以前のバージョンに戻す場合も、使いたいソースで再構築します。削除は拡張画面から行います。動かない場合は
 xref:../developer-guide/zed-development.adoc#zed-development-install[設定例と動作確認]を参照してください。
 
 [#textlint-plugin-installation]

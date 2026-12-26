@@ -1,16 +1,13 @@
 # Changelog
 
-## [0.54.2] - 2026-11-05
+## [0.54.2] - 2026-12-26
 
 ### Fixed
 
-- Titles attached to comment blocks are excluded from prose linting and no longer contribute footnotes, references, or counter changes. Original source and lint-control comment text remain available to the Processor.
+- Prose rules now skip explicit AsciiMath formulas and math blocks whose style shares a line with an ID, role or option. Inline formulas keep their original ranges in `Code` nodes.
+- Titles on comment blocks no longer participate in prose linting or affect footnotes, references or counters. The Processor still receives the original text of lint-control comments.
 
-## [0.54.1] - 2026-10-04
-
-### Fixed
-
-- Explicit AsciiMath formulas and math blocks whose style shares a metadata line with an ID, role, or option are excluded from prose linting. Inline formulas use the existing `Code` nodes, preserving the Processor API and TxtAST types.
+The Processor API and TxtAST types are unchanged.
 
 ## [0.54.0] - 2026-08-30
 

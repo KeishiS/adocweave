@@ -1,22 +1,15 @@
 # Changelog
 
-## [0.56.0] - 2026-11-05
+## [0.56.0] - 2026-12-26
 
-### Changed
+### Compatibility
 
-- The extension now requires VS Code 1.138.0 or later and uses the matching VS Code API types. Update VS Code or your compatible editor before installing this version.
-
-### Fixed
-
-- Updated the bundled semver dependency used to compare versions.
-
-- Pinned the Language Server client to the compatible 9.0.1 release with patched glob dependencies, avoiding resource exhaustion from crafted patterns while preserving the supported editor features.
-
-## [0.55.2] - 2026-10-04
+Update VS Code to 1.138.0 or later, or use an editor that supports the same API. The extension ID remains `adocweave.adocweave`. Keep your existing Language Server settings.
 
 ### Fixed
 
-- Updated the runtime `brace-expansion` dependency to fix denial of service from crafted brace patterns.
+- Updated the bundled `semver` library used for version comparisons.
+- Pinned `vscode-languageclient` to 9.0.1 with patched glob matching and brace expansion dependencies to prevent excessive resource use with crafted patterns.
 
 ## [0.55.1] - 2026-08-30
 
