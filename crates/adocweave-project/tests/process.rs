@@ -2,14 +2,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use adocweave_core::NeverCancel;
 use adocweave_core::preprocess::PreprocessErrorKind;
+use adocweave_core::{NeverCancel, SourceId};
 use adocweave_project::{
     ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectError,
     ProjectExpansionError, ProjectLimit, ProjectLimits, ProjectRequest, ProjectResourceErrorCode,
     ProjectResourceFailure, ProjectResourceKind, ProjectResourceLimits, ProjectResourceOutcome,
-    ProjectResourceSelection, ProjectTarget, ProjectTargetError, TargetSelectionError,
-    process as process_project,
+    ProjectResourceSelection, ProjectSource, ProjectTarget, ProjectTargetError,
+    TargetSelectionError, process as process_project,
 };
 
 fn process(request: ProjectRequest) -> adocweave_project::ProjectOutcome {
@@ -1585,6 +1585,73 @@ fn returned_resource_text_is_bounded_by_the_output_limit() {
             limit: ProjectLimit::OutputBytes { limit }
         } if limit == output_limit
     )));
+}
+
+#[test]
+fn file_and_pathless_targets_share_config_and_count_each_source_once() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let root = directory.path();
+    let original = "text  \n";
+    let fixed = "text\n";
+    write(root.join("guide.adoc"), original);
+    let primary_bytes = (original.len() + fixed.len()) as u32;
+    let complete_bytes = primary_bytes + fixed.len() as u32;
+    let run = |limit| {
+        let id = SourceId::new("stdin");
+        let mut request = request(
+            root,
+            vec![
+                ProjectTarget::Path(PathBuf::from("guide.adoc")),
+                ProjectTarget::Source(id.clone()),
+            ],
+        );
+        request
+            .sources
+            .push(ProjectSource::memory(id, root.to_owned(), original));
+        request.config = ProjectConfigSelection::Disabled;
+        request.apply_safe_fixes = true;
+        request.limits.max_output_bytes = limit;
+        process(request).expect("processing succeeds")
+    };
+
+    let complete = run(complete_bytes * 2);
+    assert_eq!(complete.usage.output_bytes, u64::from(complete_bytes * 2));
+    let file = &complete.targets[0];
+    let stdin = &complete.targets[1];
+    assert!(Arc::ptr_eq(&file.config, &stdin.config));
+    assert!(file.write.is_some());
+    assert!(stdin.path.is_none());
+    assert!(stdin.write.is_none());
+    for target in &complete.targets {
+        assert_eq!(target.source.as_deref(), Some(original));
+        assert_eq!(target.replacement_source.as_deref(), Some(fixed));
+        assert!(expansion(target).is_ok());
+    }
+
+    let limit = complete_bytes + primary_bytes;
+    let partial = run(limit);
+    assert_eq!(partial.usage.output_bytes, u64::from(limit));
+    let stdin = &partial.targets[1];
+    assert_eq!(stdin.source.as_deref(), Some(original));
+    assert_eq!(stdin.replacement_source.as_deref(), Some(fixed));
+    assert!(matches!(
+        expansion(stdin),
+        Err(ProjectExpansionError::Incomplete(
+            ProjectLimit::OutputBytes { .. }
+        ))
+    ));
+
+    let truncated = run(limit - 1);
+    assert_eq!(truncated.usage.output_bytes, u64::from(complete_bytes));
+    let stdin = &truncated.targets[1];
+    assert!(matches!(
+        stdin.analysis,
+        Err(ProjectTargetError::Incomplete(
+            ProjectLimit::OutputBytes { .. }
+        ))
+    ));
+    assert!(stdin.source.is_none());
+    assert!(stdin.replacement_source.is_none());
 }
 
 #[test]

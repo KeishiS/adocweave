@@ -185,30 +185,10 @@ impl DocumentStore {
             .collect()
     }
 
-    pub fn open_sources(&self) -> Vec<(String, i32, String)> {
+    pub fn open_inputs(&self) -> impl Iterator<Item = (&str, &DocumentAnalysisInput)> {
         self.documents
-            .values()
-            .filter_map(|document| {
-                Some((
-                    document.source_id.as_str().to_owned(),
-                    i32::try_from(document.document_input.revision.version).ok()?,
-                    document.document_input.source.to_string(),
-                ))
-            })
-            .collect()
-    }
-
-    pub fn open_project_sources(&self) -> Vec<(String, DocumentRevision, String)> {
-        self.documents
-            .values()
-            .map(|document| {
-                (
-                    document.source_id.as_str().to_owned(),
-                    document.document_input.revision.clone(),
-                    document.document_input.source.to_string(),
-                )
-            })
-            .collect()
+            .iter()
+            .map(|(uri, document)| (uri.as_str(), &document.document_input))
     }
 
     pub fn revision_is_current(&self, uri: &str, version: i64, generation: u64) -> bool {
@@ -316,15 +296,8 @@ impl DocumentStore {
     }
 
     pub fn begin_reanalysis(&mut self, uri: &str) -> Option<ProjectAnalysisSnapshot> {
-        let current = self.documents.get(uri)?;
-        current.cancellation.cancel();
-        let version = i32::try_from(current.document_input.revision.version).ok()?;
-        let text = current.document_input.source.to_string();
-        let options = current.document_input.options.clone();
-        let source_id = current.source_id.clone();
-        let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text, options);
-        self.install_snapshot(uri, &snapshot);
-        Some(snapshot)
+        let options = self.documents.get(uri)?.document_input.options.clone();
+        self.reconfigure(uri, options)
     }
 
     pub fn reconfigure(
@@ -335,7 +308,7 @@ impl DocumentStore {
         let current = self.documents.get(uri)?;
         current.cancellation.cancel();
         let version = i32::try_from(current.document_input.revision.version).ok()?;
-        let text = current.document_input.source.to_string();
+        let text = Arc::clone(&current.document_input.source);
         let source_id = current.source_id.clone();
         let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text, options);
         self.install_snapshot(uri, &snapshot);
@@ -456,7 +429,7 @@ impl DocumentStore {
         uri: String,
         source_id: SourceId,
         version: i32,
-        text: String,
+        source: impl Into<Arc<str>>,
         options: AnalysisOptions,
     ) -> ProjectAnalysisSnapshot {
         let previously_published_diagnostic_uris = self.published_diagnostic_uris(&uri);
@@ -470,7 +443,7 @@ impl DocumentStore {
                 version: i64::from(version),
                 generation: self.next_generation,
             },
-            source: Arc::from(text),
+            source: source.into(),
             options,
         };
         ProjectAnalysisSnapshot {

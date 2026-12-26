@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use adocweave_core::CancellationCheck;
 
 use super::*;
@@ -41,7 +43,7 @@ fn one_session_owns_connection_lifecycle_and_cancellation() {
 
 #[test]
 fn one_project_request_captures_primary_and_open_include_overlays() {
-    let fixture = IncludeFixture::new("include::part.adoc[]\n", "included overlay\n");
+    let fixture = IncludeFixture::new("include::part.adoc[]\n", "on disk\n");
     let mut session = Session::default();
     initialize(&mut session, &["utf-16"]);
     open(
@@ -67,13 +69,13 @@ fn one_project_request_captures_primary_and_open_include_overlays() {
         .expect("root project request");
     assert_eq!(project.request.targets.len(), 1);
     assert_eq!(project.request.sources.len(), 2);
-    assert!(
-        project
-            .request
-            .sources
-            .iter()
-            .all(|source| !source.source_id.as_str().starts_with("file:"))
-    );
+    for source in &project.request.sources {
+        assert!(!source.source_id.as_str().starts_with("file:"));
+        let indexed = project.source_index.get(&source.source_id).expect("source");
+        let open = session.documents.get(&indexed.uri).expect("open document");
+        assert!(Arc::ptr_eq(&source.source, &open.document_input.source));
+        assert!(Arc::ptr_eq(&indexed.text, &source.source));
+    }
 }
 
 #[test]
@@ -494,9 +496,54 @@ fn open_change_and_close_update_one_session_document() {
 }
 
 #[test]
+fn range_changes_apply_to_the_latest_text_without_mutating_old_snapshots() {
+    let project = TestProject::new();
+    let mut session = Session::default();
+    initialize(&mut session, &["utf-16"]);
+    let uri = project.open(&mut session, "guide.adoc", 1, "old\n");
+    let edit = |text: &str| {
+        json!({
+            "range": {
+                "start": {"line": 1, "character": 2},
+                "end": {"line": 1, "character": 3}
+            },
+            "text": text
+        })
+    };
+    change(
+        &mut session,
+        uri.as_str(),
+        2,
+        json!([{"text": "new\n😀A\n"}, edit("B")]),
+    )
+    .expect("replace document and edit new text");
+    let before = session
+        .documents
+        .snapshot(uri.as_str())
+        .expect("first change");
+
+    change(&mut session, uri.as_str(), 3, json!([edit("C")])).expect("edit current document");
+    let after = session
+        .documents
+        .snapshot(uri.as_str())
+        .expect("second change");
+    assert_eq!(before.analysis.source(), "new\n😀B\n");
+    assert_eq!(after.analysis.source(), "new\n😀C\n");
+}
+
+#[test]
 fn effective_server_setting_changes_reanalyze_open_documents() {
     let mut session = Session::default();
     initialize(&mut session, &["utf-16"]);
+
+    let project = TestProject::new();
+    let uri = project.open(&mut session, "guide.adoc", 3, "= Title\n");
+    let original = session
+        .documents
+        .get(uri.as_str())
+        .expect("open document")
+        .document_input
+        .clone();
 
     let jobs = session
         .update_configuration(json!({
@@ -518,5 +565,9 @@ fn effective_server_setting_changes_reanalyze_open_documents() {
             "adocweave": {"debounceMs": 75, "enabledRules": ["macro-boundary"]}
         }))
         .expect("analysis setting");
-    assert!(jobs.is_empty());
+    assert_eq!(jobs.len(), 1);
+    let updated = &jobs[0].document_input;
+    assert!(Arc::ptr_eq(&original.source, &updated.source));
+    assert_eq!(original.revision.version, updated.revision.version);
+    assert!(original.revision.generation < updated.revision.generation);
 }
