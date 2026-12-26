@@ -38,7 +38,7 @@ Linuxでは、リポジトリのrootで次のコマンドを実行します。
 
 [source,console]
 ----
-nix develop -c bash tools/release/vscode.sh --integration
+nix develop -c makers integration-vscode
 ----
 
 このコマンドは作業中のソースからLanguage ServerとVSIX（拡張の配布ファイル）を構築します。

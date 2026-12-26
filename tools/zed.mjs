@@ -10,14 +10,12 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { buildZed } from "./build-zed.mjs";
+
 const target = resolve(process.env.CARGO_TARGET_DIR ?? "target");
-const extension = join(target, "wasm32-wasip2/debug/adocweave_zed.wasm");
+const extension = buildZed();
 const server = join(target, "debug/adocweave");
 const source = readFileSync("fixtures/zed/manual.adoc", "utf8");
-
-function build(...args) {
-  execFileSync("cargo", ["build", "--locked", "--target-dir", target, ...args], { stdio: "inherit" });
-}
 
 function nixPackage(name) {
   return execFileSync("nix", [
@@ -25,8 +23,7 @@ function nixPackage(name) {
   ], { encoding: "utf8" }).trim();
 }
 
-build("--bin", "adocweave");
-build("--manifest-path", "editors/zed/Cargo.toml", "--target", "wasm32-wasip2");
+execFileSync("cargo", ["build", "--locked", "--target-dir", target, "--bin", "adocweave"], { stdio: "inherit" });
 const zed = join(nixPackage("zed-editor"), "bin/zeditor");
 const driver = join(nixPackage("mesa"), "share/vulkan/icd.d/lvp_icd.x86_64.json");
 const asciiDoc = execFileSync("nix-prefetch-url", [
@@ -122,6 +119,10 @@ async function check(root) {
   });
   await once(child, "spawn");
   const exit = once(child, "exit");
+  const controller = new AbortController();
+  const interrupt = () => controller.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
   try {
     const deadline = Date.now() + 45_000;
     while (true) {
@@ -129,10 +130,12 @@ async function check(root) {
       if (!pending) break;
       if (child.exitCode !== null || child.signalCode) throw Error("Zed exited before " + pending);
       if (Date.now() > deadline) throw Error("Zed timed out waiting for " + pending);
-      await delay(200);
+      await delay(200, null, { signal: controller.signal });
     }
     console.log("Zed opened manual.adoc and received the expected AdocWeave diagnostic.");
   } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
     const signal = name => {
       try { process.kill(-child.pid, name); } catch (error) { if (error.code !== "ESRCH") throw error; }
     };

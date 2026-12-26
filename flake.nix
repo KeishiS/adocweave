@@ -23,6 +23,36 @@
         PLAYWRIGHT_CORE = "${pkgs.playwright-driver}";
         BROWSER_FONTS = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
         CHROMIUM = "${pkgs.chromium}/bin/chromium";
+        # The downloaded VS Code executable uses the host loader on NixOS.
+        VSCODE_LIBRARIES = pkgs.lib.makeLibraryPath (
+          with pkgs;
+          [
+            alsa-lib
+            at-spi2-core
+            cairo
+            cups
+            dbus
+            expat
+            fontconfig
+            glib
+            gtk3
+            libx11
+            libxcb
+            libxcomposite
+            libxdamage
+            libxext
+            libxfixes
+            libxkbcommon
+            libxkbfile
+            libxrandr
+            libgbm
+            nspr
+            nss
+            pango
+            systemd
+            stdenv.cc.cc
+          ]
+        );
         packages = [
           (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
           pkgs.cargo-make

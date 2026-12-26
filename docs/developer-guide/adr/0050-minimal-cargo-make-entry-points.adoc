@@ -1,5 +1,5 @@
 = ADR 0050: 検査の入口を少数のcargo-make taskへ限定する
-:status: 採用
+:status: 一部有効。統合試験の実行方法はADR 0053により改訂
 
 == 状態
 
