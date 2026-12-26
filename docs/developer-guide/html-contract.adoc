@@ -124,10 +124,17 @@ HTMLとして再解析しません。詳しいfallback規則は xref:server-exec
 ``ResourceCapabilities``がある場合だけactive要素として出力します。MIME typeはASCIIの大文字と小文字を
 区別せず、parameterを除いたtypeとsubtypeを検査します。拡張子からMIME typeを推測しません。
 
-Rustの ``RenderInputs::with_embedded_images`` を使うと、解決済みの画像URLと検査済みの画像を対応付けて
-HTMLに埋め込めます。利用側で内容を検査し、Base64形式のデータURLを渡します。
-変換器は元のURLの許可と画像の種類の一致を確認します。埋め込みの指定は原稿中のリンクや相互参照には
-作用しません。スライドでの使い方は xref:adr/0054-slide-images.adoc[ADR 0054]を参照してください。
+[#embedded-images]
+=== 検査済み画像の埋め込み
+
+Rustの ``RenderInputs::with_embedded_images`` は、ホストが内容を検査した画像だけに適用する明示的な例外です。
+ホストは解決済みの画像URLをキーにして、対応するBase64形式のデータURLを渡します。
+この指定は ``ActiveUrlPolicy.allow_data_uris`` と独立しており、既定の ``false`` のままでも画像を埋め込めます。
+変換器は元のURLの許可、画像の種類の一致とデータURLの形式を確認します。
+原稿中のリンクと相互参照には通常のURL検査を適用し、画像の埋め込みを理由にデータURLを許可しません。
+スライドでの使い方は xref:adr/0054-slide-images.adoc[ADR 0054]を参照してください。
+
+=== 画像、音声、動画の属性
 
 画像とアイコンには``image/*``、音声には``audio/*``、動画には``video/*``を要求します。画像はalt、寸法、title、
 アイコンはaltとtitle、音声はtitle、動画は寸法、poster、titleを出力できます。寸法には10進整数だけを使用します。
