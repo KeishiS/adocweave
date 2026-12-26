@@ -24,7 +24,7 @@ pub(super) fn serialize_body_traversal(
             } => {
                 render_block(output, block, policy, context, *scope);
                 if *include_header_metadata {
-                    render_header_metadata(output, document.header());
+                    render_header_metadata(output, document.header(), None);
                 }
             }
         }
@@ -34,6 +34,7 @@ pub(super) fn serialize_body_traversal(
 pub(super) fn render_header_metadata(
     output: &mut String,
     header: &crate::block_model::DocumentHeader,
+    slide_attributes: Option<&crate::attributes::AttributeEnvironment>,
 ) {
     for author in &header.authors {
         BlockWriter::start(output, "p", &[classes(&["author"])]);
@@ -45,6 +46,25 @@ pub(super) fn render_header_metadata(
         }
         BlockWriter::end(output, "p");
         BlockWriter::line_break(output);
+    }
+    if let Some(attributes) = slide_attributes {
+        for name in ["author", "orgname"] {
+            // Author lines retain their names and addresses, without duplication.
+            if name == "author" && !header.authors.is_empty() {
+                continue;
+            }
+            if let Some(value) = attributes
+                .resolve_at(name, header.end)
+                .and_then(|attribute| attribute.value.ok().flatten())
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                BlockWriter::start(output, "p", &[classes(&[name])]);
+                BlockWriter::text(output, value);
+                BlockWriter::end(output, "p");
+                BlockWriter::line_break(output);
+            }
+        }
     }
     if let Some(revision) = &header.revision {
         BlockWriter::start(output, "p", &[classes(&["revision"])]);

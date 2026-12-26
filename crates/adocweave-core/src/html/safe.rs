@@ -111,6 +111,7 @@ pub(super) const ALLOWED_CLASSES: &[&str] = &[
     "math-typst",
     "menu",
     "open",
+    "orgname",
     "page-break",
     "revision",
     "role-*",
