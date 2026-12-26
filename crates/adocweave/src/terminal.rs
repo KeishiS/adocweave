@@ -130,19 +130,6 @@ mod tests {
         assert!(!color_enabled(ColorChoice::Auto));
     }
 
-    /// A pager puts the text on a screen, whatever this program writes to.
-    #[test]
-    fn output_a_pager_puts_on_a_screen_carries_color() {
-        assert!(color_for(ColorChoice::Auto, true));
-        assert!(!color_for(ColorChoice::Auto, false));
-    }
-
-    #[test]
-    fn links_are_followable_only_where_they_reach_a_screen() {
-        assert!(hyperlinks_enabled(HyperlinkChoice::Auto, true));
-        assert!(!hyperlinks_enabled(HyperlinkChoice::Auto, false));
-    }
-
     /// Asking for followable links and asking for color are two questions.
     #[test]
     fn an_explicit_choice_about_links_stands_on_its_own() {

@@ -6,12 +6,19 @@ on:
     branches:
       - main
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   verify:
-    name: verify
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NO_COLOR: "1"
+      TERM: dumb
     steps:
-      - name: Report that CI runs no checks
-        run: echo "CI runs no checks. This job always succeeds."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3.22.2
+      - run: nix develop -c makers verify

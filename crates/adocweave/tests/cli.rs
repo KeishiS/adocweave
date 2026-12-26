@@ -3846,6 +3846,7 @@ fn view_hands_its_output_to_the_pager_the_reader_named() {
 
     let output = adocweave()
         .current_dir(root.path())
+        .env_remove("NO_COLOR")
         .env("PAGER", "cat")
         .args(["view", "--pager", "always", "document.adoc"])
         .output()
@@ -4270,4 +4271,37 @@ fn code_is_not_colored_when_the_page_has_no_color() {
         .expect("command");
 
     assert!(!String::from_utf8_lossy(&output.stdout).contains('\u{1b}'));
+}
+
+#[test]
+fn automatic_links_in_a_pager_respect_the_terminal() {
+    let root = link_root();
+    for (term, enabled) in [("xterm", true), ("dumb", false)] {
+        let output = adocweave()
+            .current_dir(root.path())
+            .env("PAGER", "cat")
+            .env("TERM", term)
+            .args([
+                "view",
+                "--pager",
+                "always",
+                "--color",
+                "never",
+                "links.adoc",
+            ])
+            .output()
+            .expect("command");
+        assert!(output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(
+            stdout.contains("\u{1b}]8;;https://example.com"),
+            enabled,
+            "{term}: {stdout:?}"
+        );
+        assert_eq!(
+            stdout.contains("the site (https://example.com)"),
+            !enabled,
+            "{term}: {stdout:?}"
+        );
+    }
 }

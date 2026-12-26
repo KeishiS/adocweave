@@ -240,7 +240,7 @@ xref:adr/0032-same-run-release-publication.adoc[ADR 0032]を参照してくだ�
 == 段階ごとの検証
 
 Pull Requestでは、作成者が xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の手順を手元で実行します。
-CIの必須check``verify``は検査を実行しません。
+PRと``main``へのpushで、CIの必須チェック``verify``が同じ検査を実行します。
 
 ネイティブ版のRelease workflowでは固定したtagとcommitに対してplanを再生成し、対象OSでnative成果物を構築します。
 完成成果物は対象OSで検査します。
@@ -248,7 +248,7 @@ VS Code拡張は専用タグのworkflowでVSIXの再現性、導入、更新、�
 textlint用Processorは、それぞれの公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 WebAssemblyパッケージも専用の公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 
-検査をこの段階へ分ける理由は xref:adr/0031-path-independent-pull-request-gate.adoc[ADR 0031]を参照してください。
+検査をこの段階へ分ける理由は xref:adr/0052-verification.adoc[ADR 0052]を参照してください。
 
 公開後は、WebAssemblyパッケージとtextlint用Processorをnpm Registry、VS Code拡張をVisual Studio Marketplaceと
 Open VSX Registryから取得して確認します。

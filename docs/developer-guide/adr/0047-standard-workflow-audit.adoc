@@ -1,5 +1,5 @@
 = ADR 0047: workflowの検査を標準toolへ委ねる
-:status: 採用
+:status: 置換済み。ADR 0052により置換
 
 == 状態
 
