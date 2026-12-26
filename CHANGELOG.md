@@ -27,6 +27,7 @@ separate changelogs for the
 ### Fixed
 
 - In documents without a title, a section heading or math block now ends the header. Leave a blank line before a following body attribute.
+- When the browser refuses history updates, slides start without URL synchronization. Navigation, fragments and speaker notes still work. Reloading cannot restore moves made while URL updates were disabled.
 - Updated Rust dependencies used for URL handling, JSON processing and filesystem operations.
 - The native executable requires a Tokio version containing the I/O safety fix for RUSTSEC-2026-0386.
 - HTML and terminal output retain titles on ordinary paragraphs, lists, unstyled quote containers, and other supported content blocks. Slide body and presenter-note titles use the same content rendering rules.

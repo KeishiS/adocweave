@@ -12,8 +12,8 @@ import { withBrowser } from "./browser.mjs";
 const cli = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/adocweave");
 const helper = resolve("packages/slides-helper/bin.mjs");
 
-async function serve(t, directory, command, input) {
-  const server = spawn(cli, [command, input, "--port", "0"], {
+async function serve(t, directory, command, input, ...options) {
+  const server = spawn(cli, [command, input, "--port", "0", ...options], {
     cwd: directory, stdio: ["ignore", "ignore", "pipe"],
     signal: AbortSignal.timeout(60_000),
   });
@@ -83,9 +83,7 @@ Final page
   convert("--audience", "presenter", "--output", "deck");
   const url = await serve(t, dir, "serve", "deck");
   await withBrowser(async page => {
-    await page.addInitScript(() => {
-      window.addEventListener("adocweave-slides-ready", () => { window.deckReady = true; });
-    });
+    await watchSlides(page);
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(file).href);
     await page.waitForFunction(() => window.deckReady);
@@ -111,5 +109,68 @@ Final page
     await page.bringToFront();
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => Reveal.getIndices().h === 2);
+  });
+});
+
+// Register before any embedded script can complete the deck initialization.
+async function watchSlides(page, blockHistory = false) {
+  await page.addInitScript(blocked => {
+    window.addEventListener("adocweave-slides-ready", () => { window.deckReady = true; });
+    if (blocked) {
+      History.prototype.replaceState = () => {
+        throw new DOMException("URL updates disabled", "SecurityError");
+      };
+    }
+  }, blockHistory);
+}
+
+async function openSlides(page, url) {
+  await page.goto(url);
+  await page.waitForFunction(() => window.deckReady);
+}
+
+test("slide navigation works with and without URL updates", async t => {
+  const dir = await manuscript(t, `= Talk
+
+[#method]
+== Method
+
+[%step]
+* First step
+
+[#results]
+== Results
+
+<<method,Back to method>>
+`);
+  const file = join(dir, "navigation.html");
+  await writeFile(file, execFileSync(cli, ["convert", "talk.adoc", "--to", "revealjs", "--single-file"], { cwd: dir }));
+  const url = pathToFileURL(file).href;
+  await withBrowser(async page => {
+    await watchSlides(page);
+    await openSlides(page, url);
+    await page.keyboard.press("ArrowRight");
+    await page.locator("#method.present").waitFor();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => location.hash === "#/method/0");
+    await page.reload();
+    await page.waitForFunction(() => window.deckReady && Reveal.getIndices().f === 0);
+    await page.locator("#method.present .fragment.visible").waitFor();
+
+    const restricted = await page.context().newPage();
+    await watchSlides(restricted, true);
+    await openSlides(restricted, url);
+    assert.equal(await restricted.evaluate(() => Reveal.getConfig().hash), false);
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#method.present").waitFor();
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#method.present .fragment.visible").waitFor();
+    await restricted.keyboard.press("ArrowRight");
+    await restricted.locator("#results.present").waitFor();
+    await restricted.getByText("Back to method").click();
+    await restricted.locator("#method.present").waitFor();
+    assert.equal(restricted.url(), url);
+    await openSlides(restricted, url + "?initial#/results");
+    await restricted.locator("#results.present").waitFor();
   });
 });
