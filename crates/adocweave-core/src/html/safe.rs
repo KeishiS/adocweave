@@ -264,6 +264,26 @@ impl<'a> SafeUrl<'a> {
         (policy.classify(value, provenance) == UrlDecision::Allowed).then_some(Self(value))
     }
 
+    pub(super) fn embedded_image(value: &'a str, mime: &str) -> Option<Self> {
+        let (kind, payload) = value.strip_prefix("data:")?.split_once(";base64,")?;
+        if kind != mime
+            || !matches!(
+                kind,
+                "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/svg+xml"
+            )
+        {
+            return None;
+        }
+        let data = payload.trim_end_matches('=');
+        (!data.is_empty()
+            && payload.len().is_multiple_of(4)
+            && payload.len() - data.len() <= 2
+            && data
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/')))
+        .then_some(Self(value))
+    }
+
     pub(super) fn into_owned(self) -> OwnedSafeUrl {
         OwnedSafeUrl(self.0.to_owned())
     }

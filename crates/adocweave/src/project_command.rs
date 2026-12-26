@@ -102,7 +102,15 @@ pub(crate) fn run(
                 target,
                 &authority,
                 &primary_base,
-                crate::slides::bundle::Options::convert(*audience, slides_helper.as_deref(), data),
+                crate::slides::bundle::Options {
+                    output: if *single_file {
+                        crate::slides::bundle::Output::SingleFile
+                    } else {
+                        crate::slides::bundle::Output::Directory(*audience)
+                    },
+                    helper: slides_helper.as_deref(),
+                    data,
+                },
                 remaining_resources,
                 cancellation,
             )?;
@@ -127,10 +135,6 @@ pub(crate) fn run(
                 }
             }
             if *single_file {
-                let html = crate::slides::single_file::render(
-                    &bundle,
-                    adocweave_core::OutputLimits::default().max_output_bytes,
-                )?;
                 // Generation has reaped its helpers. A full stdout pipe must
                 // now remain interruptible even while write_all is blocked.
                 crate::restore_shutdown_signal_defaults();
@@ -139,7 +143,7 @@ pub(crate) fn run(
                         adocweave_project::ProjectError::Cancelled,
                     ));
                 }
-                print_output(html)?;
+                print_output(bundle.html)?;
                 return Ok(CliExitCode::Success);
             }
             let directory = absolute_path(
@@ -164,7 +168,7 @@ pub(crate) fn run(
             adocweave_project::save_managed_bundle(
                 &directory,
                 &protected,
-                &bundle.files,
+                &bundle.into_files(),
                 limits,
                 cancellation,
             )

@@ -17,6 +17,7 @@ use crate::source::TextRange;
 pub struct RenderInputs {
     references: ResolutionSet<ResolvedReference>,
     resources: ResolutionSet<ResolvedResource>,
+    embedded_images: BTreeMap<String, String>,
     citations: ResolutionSet<ResolvedCitation>,
     math: ResolutionSet<ResolvedMath>,
     rich_citations: ResolutionSet<ResolvedRichCitation>,
@@ -35,6 +36,16 @@ impl RenderInputs {
     #[must_use]
     pub fn with_resources(mut self, resources: Vec<ResolvedResource>) -> Self {
         self.resources = ResolutionSet::new(resources, |resolution| resolution.source_range);
+        self
+    }
+
+    /// Embeds host-verified images under their resolved URLs. Each value is
+    /// a base64 data URL whose image type must match the resolution. The
+    /// original URL still has to pass the renderer's active URL policy.
+    /// This never authorizes data URLs in authored links or references.
+    #[must_use]
+    pub fn with_embedded_images(mut self, images: BTreeMap<String, String>) -> Self {
+        self.embedded_images = images;
         self
     }
 
@@ -103,6 +114,7 @@ impl RenderInputs {
         RenderInputUsage {
             references: self.references.track(),
             resources: self.resources.track(),
+            embedded_images: &self.embedded_images,
             citations: self.citations.track(),
             math: self.math.track(),
             rich_citations: self.rich_citations.track(),
@@ -196,6 +208,7 @@ pub struct RenderInputProblem {
 pub struct RenderInputUsage<'a> {
     references: UsageTracker<'a, ResolvedReference>,
     resources: UsageTracker<'a, ResolvedResource>,
+    pub(crate) embedded_images: &'a BTreeMap<String, String>,
     citations: UsageTracker<'a, ResolvedCitation>,
     math: UsageTracker<'a, ResolvedMath>,
     rich_citations: UsageTracker<'a, ResolvedRichCitation>,

@@ -50,36 +50,45 @@ pub(crate) fn audience_from_bundle(bundle: &BundleSnapshot) -> Result<Audience, 
     Ok(metadata.audience)
 }
 
+#[derive(Default)]
 pub(crate) struct GeneratedBundle {
-    pub(crate) files: Vec<BundleFile>,
+    pub(crate) html: String,
+    files: Vec<BundleFile>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) observations: Vec<ProjectObservationCandidate>,
 }
 
-pub(crate) struct Options<'a> {
-    audience: Audience,
-    helper: Option<&'a Path>,
-    data: &'a crate::arguments::SlidesData,
-    preview: bool,
+impl GeneratedBundle {
+    pub(crate) fn into_files(mut self) -> Vec<BundleFile> {
+        self.files.push(BundleFile {
+            path: "index.html".into(),
+            media_type: BundleMediaType::Html,
+            bytes: self.html.into_bytes(),
+        });
+        self.files
+    }
 }
 
-impl<'a> Options<'a> {
-    pub(crate) fn convert(
-        audience: Audience,
-        helper: Option<&'a Path>,
-        data: &'a crate::arguments::SlidesData,
-    ) -> Self {
-        Self {
-            audience,
-            helper,
-            data,
-            preview: false,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Output {
+    Directory(Audience),
+    Preview(Audience),
+    SingleFile,
+}
+
+impl Output {
+    pub(super) fn audience(self) -> Audience {
+        match self {
+            Self::Directory(audience) | Self::Preview(audience) => audience,
+            Self::SingleFile => Audience::Public,
         }
     }
-    pub(crate) fn with_preview(mut self) -> Self {
-        self.preview = true;
-        self
-    }
+}
+
+pub(crate) struct Options<'a> {
+    pub(crate) output: Output,
+    pub(crate) helper: Option<&'a Path>,
+    pub(crate) data: &'a crate::arguments::SlidesData,
 }
 
 fn host_error(
@@ -148,9 +157,11 @@ fn static_file(path: &str, media_type: BundleMediaType, bytes: &[u8]) -> BundleF
     }
 }
 
-fn fixed_files(audience: Audience, preview: bool) -> Vec<BundleFile> {
-    let mut files = vec![
-        static_file(
+pub(super) fn fixed_files(output: Output) -> Vec<BundleFile> {
+    let audience = output.audience();
+    let mut files = Vec::new();
+    if output != Output::SingleFile {
+        files.push(static_file(
             "slides.json",
             BundleMediaType::Json,
             &serde_json::to_vec(&SlideMetadata {
@@ -158,21 +169,23 @@ fn fixed_files(audience: Audience, preview: bool) -> Vec<BundleFile> {
                 audience,
             })
             .expect("slide metadata contains only serializable fields"),
-        ),
+        ));
+    }
+    files.extend([
         static_file(
             "assets/reveal.js",
             BundleMediaType::JavaScript,
             include_bytes!("../../assets/revealjs/reveal.js"),
         ),
         static_file(
-            "assets/reveal.css",
-            BundleMediaType::Css,
-            include_bytes!("../../assets/revealjs/reveal.css"),
-        ),
-        static_file(
             "assets/reset.css",
             BundleMediaType::Css,
             include_bytes!("../../assets/revealjs/reset.css"),
+        ),
+        static_file(
+            "assets/reveal.css",
+            BundleMediaType::Css,
+            include_bytes!("../../assets/revealjs/reveal.css"),
         ),
         static_file(
             "assets/theme.css",
@@ -185,11 +198,6 @@ fn fixed_files(audience: Audience, preview: bool) -> Vec<BundleFile> {
             include_bytes!("../../assets/slides/content.css"),
         ),
         static_file(
-            "assets/bootstrap.js",
-            BundleMediaType::JavaScript,
-            include_bytes!("../../assets/slides/bootstrap.js"),
-        ),
-        static_file(
             "licenses/revealjs.txt",
             BundleMediaType::Text,
             include_bytes!("../../assets/revealjs/LICENSE.revealjs.txt"),
@@ -199,15 +207,8 @@ fn fixed_files(audience: Audience, preview: bool) -> Vec<BundleFile> {
             BundleMediaType::Text,
             include_bytes!("../../assets/revealjs/LICENSE.fitty.txt"),
         ),
-    ];
+    ]);
     let mut notice = "reveal.js 6.0.2 and its bundled fitty 2.4.2 are distributed under their accompanying MIT licenses.\n".to_owned();
-    if preview {
-        files.push(static_file(
-            "assets/preview.js",
-            BundleMediaType::JavaScript,
-            include_bytes!("../../assets/slides/preview.js"),
-        ));
-    }
     if audience == Audience::Presenter {
         files.push(static_file(
             "assets/notes.js",
@@ -222,6 +223,18 @@ fn fixed_files(audience: Audience, preview: bool) -> Vec<BundleFile> {
         notice.push_str(
             "The speaker notes plugin bundles marked 17.0.5 under its accompanying MIT license.\n",
         );
+    }
+    files.push(static_file(
+        "assets/bootstrap.js",
+        BundleMediaType::JavaScript,
+        include_bytes!("../../assets/slides/bootstrap.js"),
+    ));
+    if matches!(output, Output::Preview(_)) {
+        files.push(static_file(
+            "assets/preview.js",
+            BundleMediaType::JavaScript,
+            include_bytes!("../../assets/slides/preview.js"),
+        ));
     }
     files.push(static_file(
         "licenses/NOTICE.txt",
@@ -291,76 +304,6 @@ fn resolve_aspect_ratio(
     }
 }
 
-struct PageOptions<'a> {
-    audience: Audience,
-    language: &'a str,
-    aspect_ratio: Option<&'a str>,
-    preview: bool,
-}
-
-fn page(
-    deck: &Deck<'_>,
-    html: &str,
-    options: PageOptions<'_>,
-    attribution: Option<&str>,
-    styles: &[String],
-) -> String {
-    let PageOptions {
-        audience,
-        language,
-        aspect_ratio,
-        preview,
-    } = options;
-    let language = escape(language);
-    let aspect_ratio = aspect_ratio.map_or_else(String::new, |ratio| {
-        format!(" data-aspect-ratio=\"{}\"", escape(ratio))
-    });
-    let title = deck
-        .groups
-        .iter()
-        .flat_map(|group| &group.slides)
-        .find(|slide| !slide.title.trim().is_empty())
-        .map_or("Slides", |slide| slide.title.as_str());
-    let audience_name = if audience == Audience::Presenter {
-        "presenter"
-    } else {
-        "public"
-    };
-    let notes = if audience == Audience::Presenter {
-        "<script src=\"assets/notes.js\"></script>\n"
-    } else {
-        ""
-    };
-    let citations = if attribution.is_some() {
-        " data-citations=\"true\""
-    } else {
-        ""
-    };
-    let attribution = attribution.map_or_else(String::new, |text| format!(
-        "<div class=\"slides-attribution\" role=\"note\" aria-label=\"Citation processor attribution\">{} <a href=\"https://citationstyles.org/\">Citation Style Language</a> · <a href=\"licenses/citations-license.txt\">License</a></div>\n",
-        escape(text)
-    ));
-    let styles = styles
-        .iter()
-        .map(|path| format!("<link rel=\"stylesheet\" href=\"{}\">\n", escape(path)))
-        .collect::<String>();
-    let preview_body = if preview {
-        " data-preview=\"true\""
-    } else {
-        ""
-    };
-    let preview_script = if preview {
-        "<pre class=\"slides-diagnostics\" aria-live=\"polite\" hidden></pre>\n<script src=\"assets/preview.js\"></script>\n"
-    } else {
-        ""
-    };
-    format!(
-        "<!doctype html>\n<html lang=\"{language}\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<link rel=\"stylesheet\" href=\"assets/reset.css\">\n<link rel=\"stylesheet\" href=\"assets/reveal.css\">\n<link rel=\"stylesheet\" href=\"assets/theme.css\">\n<link rel=\"stylesheet\" href=\"assets/content.css\">\n{styles}</head>\n<body data-audience=\"{audience_name}\"{aspect_ratio}{citations}{preview_body}>\n{html}{attribution}<script src=\"assets/reveal.js\"></script>\n{notes}<script src=\"assets/bootstrap.js\"></script>\n{preview_script}</body>\n</html>\n",
-        escape(&content_security_policy(audience)),
-        escape(title)
-    )
-}
-
 fn source_base(
     preprocessed: &PreprocessedAnalysis,
     target: &ProjectTargetResult,
@@ -385,18 +328,39 @@ fn source_base(
         .to_owned()
 }
 
-fn image_type(bytes: &[u8]) -> Option<(BundleMediaType, &'static str, &'static str)> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some((BundleMediaType::Png, "png", "image/png"))
+/// Resolve one acquired file once, including SVG validation. The same file
+/// may be referenced at several source positions, or in both scopes.
+fn image_asset(
+    mut resource: adocweave_project::ProjectBinaryResource,
+) -> Result<BundleFile, (&'static str, &'static str)> {
+    let bytes = &resource.bytes;
+    let (media_type, extension) = if resource
+        .path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    {
+        resource.bytes =
+            super::svg::validate(bytes).map_err(|message| ("slides-unsafe-svg", message))?;
+        (BundleMediaType::Svg, "svg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (BundleMediaType::Png, "png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
-        Some((BundleMediaType::Jpeg, "jpg", "image/jpeg"))
+        (BundleMediaType::Jpeg, "jpg")
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some((BundleMediaType::Gif, "gif", "image/gif"))
+        (BundleMediaType::Gif, "gif")
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        Some((BundleMediaType::Webp, "webp", "image/webp"))
+        (BundleMediaType::Webp, "webp")
     } else {
-        None
-    }
+        return Err((
+            "slides-unsupported-image",
+            "image must be a supported SVG or have a PNG, JPEG, GIF or WebP signature",
+        ));
+    };
+    Ok(BundleFile {
+        path: format!("assets/{}.{}", resource.sha256(), extension),
+        media_type,
+        bytes: resource.bytes,
+    })
 }
 
 pub(crate) fn build(
@@ -409,11 +373,11 @@ pub(crate) fn build(
     cancellation: &dyn CancellationCheck,
 ) -> Result<GeneratedBundle, CliError> {
     let Options {
-        audience,
+        output,
         helper: slides_helper,
         data,
-        preview,
     } = options;
+    let audience = output.audience();
     let analysis = &preprocessed.analysis;
     let language = analysis
         .attribute_environment()
@@ -495,9 +459,9 @@ pub(crate) fn build(
         Err(error) => {
             host_error(error, &mut diagnostics, &observations)?;
             return Ok(GeneratedBundle {
-                files: Vec::new(),
                 diagnostics,
                 observations,
+                ..Default::default()
             });
         }
     };
@@ -561,9 +525,9 @@ pub(crate) fn build(
         .any(|diagnostic| diagnostic.severity == Severity::Error)
     {
         return Ok(GeneratedBundle {
-            files: Vec::new(),
             diagnostics,
             observations,
+            ..Default::default()
         });
     }
     let configured_roots = target.config.config.resource_roots();
@@ -641,9 +605,9 @@ pub(crate) fn build(
         Err(error) => {
             host_error(error, &mut diagnostics, &observations)?;
             return Ok(GeneratedBundle {
-                files: Vec::new(),
                 diagnostics,
                 observations,
+                ..Default::default()
             });
         }
     };
@@ -662,9 +626,9 @@ pub(crate) fn build(
         .any(|diagnostic| diagnostic.severity == Severity::Error)
     {
         return Ok(GeneratedBundle {
-            files: Vec::new(),
             diagnostics,
             observations,
+            ..Default::default()
         });
     }
     let reserved_ids = deck.reserved_ids();
@@ -679,9 +643,9 @@ pub(crate) fn build(
         Err(error) => {
             host_error(error, &mut diagnostics, &observations)?;
             return Ok(GeneratedBundle {
-                files: Vec::new(),
                 diagnostics,
                 observations,
+                ..Default::default()
             });
         }
     };
@@ -716,9 +680,9 @@ pub(crate) fn build(
         .any(|diagnostic| diagnostic.severity == Severity::Error)
     {
         return Ok(GeneratedBundle {
-            files: Vec::new(),
             diagnostics,
             observations,
+            ..Default::default()
         });
     }
     let mut requested = Vec::new();
@@ -751,9 +715,9 @@ pub(crate) fn build(
         .any(|diagnostic| diagnostic.severity == Severity::Error)
     {
         return Ok(GeneratedBundle {
-            files: Vec::new(),
             diagnostics,
             observations,
+            ..Default::default()
         });
     }
     let paths = requested
@@ -775,56 +739,33 @@ pub(crate) fn build(
             .iter()
             .map(adocweave_project::ProjectBinaryResource::observation),
     );
-    let acquired = acquired
-        .into_iter()
-        .map(|resource| (resource.path.clone(), resource))
-        .collect::<BTreeMap<_, _>>();
     let mut assets = BTreeMap::new();
+    let mut image_paths = BTreeMap::new();
+    for resource in acquired {
+        let path = resource.path.clone();
+        let asset = image_asset(resource).map(|file| {
+            let href = file.path.clone();
+            assets.entry(href.clone()).or_insert(file);
+            href
+        });
+        image_paths.insert(path, asset);
+    }
     let mut body = Vec::new();
     let mut notes = Vec::new();
     for (reference, path, scope) in requested {
-        let mut resource = acquired[&path].clone();
-        let kind = if path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
-        {
-            match super::svg::validate(&resource.bytes) {
-                Ok(bytes) => {
-                    resource.bytes = bytes;
-                    Some((BundleMediaType::Svg, "svg", "image/svg+xml"))
-                }
-                Err(message) => {
-                    problem(
-                        &mut diagnostics,
-                        "slides-unsafe-svg",
-                        message,
-                        reference.range(),
-                    );
-                    continue;
-                }
+        let href = match &image_paths[&path] {
+            Ok(href) => href,
+            Err((code, message)) => {
+                problem(&mut diagnostics, code, message, reference.range());
+                continue;
             }
-        } else {
-            image_type(&resource.bytes)
         };
-        let Some((media_type, extension, mime)) = kind else {
-            problem(
-                &mut diagnostics,
-                "slides-unsupported-image",
-                "image must be a supported SVG or have a PNG, JPEG, GIF or WebP signature",
-                reference.range(),
-            );
-            continue;
-        };
-        let href = format!("assets/{}.{}", resource.sha256(), extension);
-        assets
-            .entry(href.clone())
-            .or_insert_with(|| static_file(&href, media_type, &resource.bytes));
+        let file = &assets[href];
         let resolved = ResolvedResource::resolved(
             reference.range(),
             href,
-            MediaType::parse(mime).expect("fixed image MIME"),
-            Some(resource.bytes.len() as u64),
+            MediaType::parse(file.media_type.content_type()).expect("fixed image MIME"),
+            Some(file.bytes.len() as u64),
         );
         if scope == Scope::Body {
             body.push(resolved);
@@ -837,20 +778,28 @@ pub(crate) fn build(
         .any(|diagnostic| diagnostic.severity == Severity::Error)
     {
         return Ok(GeneratedBundle {
-            files: Vec::new(),
             diagnostics,
             observations,
+            ..Default::default()
         });
     }
     let mut policy = target.config.config.html_policy().clone();
     // The only resource resolutions here are our verified, digest-named files.
     policy.active_urls.allow_resolved_relative = true;
+    let limits = OutputLimits::default();
+    let mut body = helper.inputs.body.with_resources(body);
+    if output == Output::SingleFile {
+        let images =
+            super::page::embedded_images(&assets, body.resources(), limits.max_output_bytes)?;
+        body = body.with_embedded_images(images);
+        assets.clear();
+    }
     let rendered = match deck.render(
         audience,
         &policy,
-        &helper.inputs.body.clone().with_resources(body),
-        &helper.inputs.notes.clone().with_resources(notes),
-        OutputLimits::default(),
+        &body,
+        &helper.inputs.notes.with_resources(notes),
+        limits,
     ) {
         Ok(rendered) => rendered,
         Err(error) => {
@@ -889,9 +838,9 @@ pub(crate) fn build(
                 _ => return Err(CliError::Slides(error.to_string())),
             }
             return Ok(GeneratedBundle {
-                files: Vec::new(),
                 diagnostics,
                 observations,
+                ..Default::default()
             });
         }
     };
@@ -906,117 +855,35 @@ pub(crate) fn build(
             })
             .collect::<Vec<_>>(),
     );
-    let mut files = fixed_files(audience, preview);
+    let mut files = fixed_files(output);
     files.extend(styles.files);
     helper_notices(&helper.notices, &mut files);
-    files.extend(assets.into_values());
-    let page = page(
+    let html = super::page::render(
         &deck,
         &rendered.html,
-        PageOptions {
-            audience,
+        super::page::Options {
+            output,
             language,
             aspect_ratio: aspect_ratio.as_deref(),
-            preview,
+            attribution: helper
+                .notices
+                .citations
+                .as_ref()
+                .map(|notices| notices.attribution.as_str()),
         },
-        helper
-            .notices
-            .citations
-            .as_ref()
-            .map(|notices| notices.attribution.as_str()),
-        &styles.links,
-    );
-    let limit = OutputLimits::default().max_output_bytes;
-    if page.len() > limit as usize {
-        return Err(CliError::OutputLimit {
-            limit,
-            actual: page.len() as u64,
-        });
+        &files,
+        limits.max_output_bytes,
+    )?;
+    if output == Output::SingleFile {
+        files.clear();
+    } else {
+        files.extend(assets.into_values());
     }
-    files.push(static_file(
-        "index.html",
-        BundleMediaType::Html,
-        page.as_bytes(),
-    ));
     adocweave_core::output::diagnostics::sort_diagnostics(&mut diagnostics);
     Ok(GeneratedBundle {
+        html,
         files,
         diagnostics,
         observations,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn citation_attribution_is_escaped_outside_the_author_slide_and_uses_fixed_links() {
-        let analysis = adocweave_core::Engine::new(Default::default())
-            .analyze("= Talk\n\n== Slide\n\nText.\n")
-            .unwrap();
-        let deck = Deck::compile(analysis.document());
-        let html = page(
-            &deck,
-            "<div class=\"reveal\"><div class=\"slides\"></div></div>",
-            PageOptions {
-                audience: Audience::Public,
-                language: "ja",
-                aspect_ratio: None,
-                preview: false,
-            },
-            Some("<script>Copyright & citation</script>"),
-            &[],
-        );
-        assert!(html.contains("&lt;script&gt;Copyright &amp; citation&lt;/script&gt;"));
-        assert!(html.contains("href=\"https://citationstyles.org/\""));
-        assert!(html.contains("href=\"licenses/citations-license.txt\""));
-        assert!(html.contains("role=\"note\" aria-label=\"Citation processor attribution\""));
-        assert!(html.find("slides-attribution").unwrap() > html.find("</div></div>").unwrap());
-        assert!(!html.contains("<script>Copyright"));
-    }
-    #[test]
-    fn fixed_pages_have_early_csp_and_no_inline_script_or_network_dependency() {
-        let analysis = adocweave_core::Engine::new(Default::default())
-            .analyze("= Talk\n\n== Slide\n\nText.\n")
-            .unwrap();
-        let deck = Deck::compile(analysis.document());
-        let rendered = deck
-            .render(
-                Audience::Public,
-                &Default::default(),
-                &Default::default(),
-                &Default::default(),
-                Default::default(),
-            )
-            .unwrap();
-        for audience in [Audience::Public, Audience::Presenter] {
-            let html = page(
-                &deck,
-                &rendered.html,
-                PageOptions {
-                    audience,
-                    language: "",
-                    aspect_ratio: Some("16:9"),
-                    preview: false,
-                },
-                None,
-                &[],
-            );
-            assert!(
-                html.find("Content-Security-Policy").unwrap() < html.find("stylesheet").unwrap()
-            );
-            assert!(!html.contains("<script>"));
-            assert!(!content_security_policy(audience).contains("unsafe-eval"));
-            assert!(
-                !content_security_policy(audience).contains("script-src 'self' 'unsafe-inline'")
-            );
-            assert_eq!(html.contains("notes.js"), audience == Audience::Presenter);
-            assert_eq!(
-                fixed_files(audience, false)
-                    .iter()
-                    .any(|file| file.path == "assets/notes.js"),
-                audience == Audience::Presenter
-            );
-        }
-    }
 }

@@ -299,7 +299,11 @@ fn build_slides(
         target,
         authority,
         primary_base,
-        bundle::Options::convert(options.audience, options.helper, options.data).with_preview(),
+        bundle::Options {
+            output: bundle::Output::Preview(options.audience),
+            helper: options.helper,
+            data: options.data,
+        },
         remaining,
         cancellation,
     ) {
@@ -333,12 +337,15 @@ fn build_slides(
         failed.diagnostics = preview::serialize_diagnostics(&diagnostics);
         return Ok(failed);
     }
-    let snapshot =
-        match adocweave_project::BundleSnapshot::from_files(built.files, limits, cancellation) {
-            Ok(snapshot) => snapshot,
-            Err(error) if cancellation.is_cancelled() => return Err(error.to_string()),
-            Err(error) => return Ok(failure(error.to_string(), dependencies, slides)),
-        };
+    let snapshot = match adocweave_project::BundleSnapshot::from_files(
+        built.into_files(),
+        limits,
+        cancellation,
+    ) {
+        Ok(snapshot) => snapshot,
+        Err(error) if cancellation.is_cancelled() => return Err(error.to_string()),
+        Err(error) => return Ok(failure(error.to_string(), dependencies, slides)),
+    };
     let audience = match bundle::audience_from_bundle(&snapshot) {
         Ok(audience) => audience,
         Err(error) => return Ok(failure(error.to_string(), dependencies, slides)),

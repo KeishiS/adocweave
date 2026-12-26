@@ -89,15 +89,27 @@ pub(super) fn plan_resource<'inputs>(
                 &policy.active_urls,
                 UrlProvenance::ResolvedResource,
             ) {
-                if value.media_type.family() == expected_family {
-                    Some(href)
-                } else {
+                if value.media_type.family() != expected_family {
                     diagnostics.push(PlanDiagnostic::new(
                         "resource-media-type-mismatch",
                         "resolved resource media type does not match the macro",
                         target_range,
                     ));
                     None
+                } else if expected_family == MediaFamily::Image
+                    && let Some(data_url) = input_usage.embedded_images.get(&value.href)
+                {
+                    let image = SafeUrl::embedded_image(data_url, value.media_type.essence());
+                    if image.is_none() {
+                        diagnostics.push(PlanDiagnostic::new(
+                            "invalid-url-scheme",
+                            "embedded image URL does not match the resolved media type",
+                            target_range,
+                        ));
+                    }
+                    image
+                } else {
+                    Some(href)
                 }
             } else {
                 diagnostics.push(PlanDiagnostic::new(
