@@ -421,6 +421,7 @@ mod tests {
         for output in [
             Output::Directory(Audience::Public),
             Output::Directory(Audience::Presenter),
+            Output::Preview(Audience::Public),
             Output::Preview(Audience::Presenter),
         ] {
             let files = fixed_files(output);
@@ -450,10 +451,12 @@ mod tests {
                 html.contains("notes.js"),
                 output.audience() == Audience::Presenter
             );
-            assert_eq!(
-                html.contains("preview.js"),
-                matches!(output, Output::Preview(_))
-            );
+            let preview = matches!(output, Output::Preview(_));
+            assert_eq!(html.contains("preview.css"), preview);
+            assert_eq!(html.contains("preview.js"), preview);
+            if preview {
+                assert!(html.find("preview.js").unwrap() < html.find("bootstrap.js").unwrap());
+            }
         }
     }
 }

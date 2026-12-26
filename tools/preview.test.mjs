@@ -332,3 +332,113 @@ Second paragraph
     await checkAdmonitions(speaker.locator(".speaker-controls-notes"));
   });
 });
+
+for (const audience of ["public", "presenter"]) {
+  test("slide overflow in " + audience + " preview survives errors and clears after editing", async t => {
+    const header = "= Cover\n:slides-aspect-ratio: 16:9\n\n";
+    const focus = "[#focus]\n== Focus\n\n[%step]\n* First\n* Second\n\n";
+    // Push the vertical group beyond Reveal's view distance. Both its parent
+    // stack and the overflowing child start outside the current slide.
+    const spacer = Array.from({ length: 6 }, (_, i) => "== Short " + i + "\n\n").join("");
+    const original = header + "Cover text.\n\n".repeat(15) + focus + spacer + `== Parent
+
+[#tall-column.columns]
+=== Columns
+
+[.column]
+--
+[%step]
+${"* Item\n".repeat(16)}--
+
+[.column]
+--
+Short text.
+--
+
+[#tall-footnotes]
+== Notes
+
+${"footnote:[Detail.]\n".repeat(24)}
+`;
+    const dir = await manuscript(t, original);
+    const url = await serve(t, dir, "preview", "talk.adoc", "--to", "revealjs", "--audience", audience);
+    await withBrowser(async page => {
+      await watchSlides(page);
+      await openSlides(page, url + "#/focus/0");
+      const diagnostics = page.locator(".slides-diagnostics");
+      await diagnostics.filter({ hasText: "slides-overflow" }).waitFor();
+      const cover = await page.locator("section.title-slide").getAttribute("id");
+      const warnings = await diagnostics.innerText();
+      assert.deepEqual(await page.locator(".slide-body[data-overflow]").evaluateAll(
+        nodes => nodes.map(node => node.parentElement.id)), [cover, "tall-column", "tall-footnotes"]);
+      for (const id of [cover, "tall-column", "tall-footnotes"]) assert.ok(warnings.includes(id), warnings);
+      assert.equal(await page.locator("#tall-column").evaluate(node => node.closest(".stack").offsetHeight), 0);
+      assert.equal(await page.locator("#tall-column .fragment.visible").count(), 0);
+      assert.equal(await page.locator("#focus.present .fragment.visible").count(), 1);
+      assert.equal(new URL(page.url()).hash, "#/focus/0");
+
+      // A theme can reserve space for a step only once it appears.
+      await page.addStyleTag({ content: "#focus .fragment.visible:last-child { min-height: 900px; }" });
+      await page.keyboard.press("ArrowRight");
+      await page.locator("#focus .slide-body[data-overflow]").waitFor();
+      await page.keyboard.press("ArrowLeft");
+      await page.locator("#focus .slide-body:not([data-overflow])").waitFor();
+
+      // A responsive theme can change the available space without changing the source.
+      await page.addStyleTag({ content: "@media (max-width: 900px) { #focus .slide-content { min-height: 900px; } }" });
+      await page.setViewportSize({ width: 800, height: 600 });
+      await page.locator("#focus .slide-body[data-overflow]").waitFor();
+      assert.equal(await page.locator("#focus.present .fragment.visible").count(), 1);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.locator("#focus .slide-body:not([data-overflow])").waitFor();
+
+      const path = join(dir, "talk.adoc");
+      await writeFile(path, original.replace("16:9", "invalid"));
+      await diagnostics.filter({ hasText: "slides-invalid-aspect-ratio" }).waitFor();
+      assert.match(await diagnostics.innerText(), /slides-overflow/);
+      assert.equal(await page.locator("#focus.present .fragment.visible").count(), 1);
+
+      await writeFile(path, header + focus + "[#fixed]\n== Fits now\n");
+      await page.waitForFunction(() => window.deckReady && document.getElementById("fixed"));
+      await diagnostics.waitFor({ state: "hidden" });
+      assert.equal(await page.locator(".slide-body[data-overflow]").count(), 0);
+      assert.equal(await page.locator("#focus.present .fragment.visible").count(), 1);
+
+      // Reveal reconstructs the slide elements on leaving the narrow scroll view.
+      await page.addStyleTag({ content: "@media (max-width: 900px) { #fixed .slide-content { min-height: 900px; } }" });
+      await page.setViewportSize({ width: 380, height: 720 });
+      await page.waitForFunction(() => Reveal.isScrollView());
+      await diagnostics.filter({ hasText: "fixed" }).waitFor();
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.waitForFunction(() => !Reveal.isScrollView());
+      await diagnostics.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 800, height: 720 });
+      await diagnostics.filter({ hasText: "fixed" }).waitFor();
+    });
+  });
+}
+
+test("static slides keep all overflow content across printed PDF pages", async t => {
+  const lines = Array.from({ length: 42 }, (_, i) => "ROW" + i + "END");
+  const dir = await manuscript(t, "= Deck\n:slides-aspect-ratio: 16:9\n\n== Long slide\n\n"
+    + lines.join("\n\n") + "\n\n[%step]\n* FINALSTEP\n\n[.notes]\n--\nPRIVATE\n--\n");
+  const convert = (...args) => execFileSync(cli, ["convert", "talk.adoc", "--to", "revealjs", ...args],
+    { cwd: dir, timeout: 10_000 });
+  convert("--output", "deck");
+  await writeFile(join(dir, "deck.html"), convert("--single-file"));
+  await withBrowser(async page => {
+    await watchSlides(page);
+    for (const file of ["deck/index.html", "deck.html"]) {
+      await openSlides(page, pathToFileURL(join(dir, file)).href);
+      assert.equal(await page.locator(".slides-diagnostics, [data-overflow]").count(), 0);
+    }
+    await page.emulateMedia({ media: "print" });
+    await openSlides(page, pathToFileURL(join(dir, "deck.html")).href + "?print-pdf");
+    await page.locator(".pdf-page .fragment").waitFor();
+    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    const text = execFileSync("pdftotext", ["-", "-"], { input: pdf, encoding: "utf8" });
+    assert.ok(text.split("\f").filter(part => part.includes("ROW")).length > 1);
+    assert.deepEqual(text.match(/ROW\d+END|FINALSTEP/g), [...lines, "FINALSTEP"]);
+    assert.doesNotMatch(text, /PRIVATE|slides-overflow/);
+  });
+});

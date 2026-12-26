@@ -1,0 +1,12 @@
+/* Measure hidden pages without changing the current slide or fragment. */
+.reveal .slides[data-measuring] > section,
+.reveal .slides[data-measuring] > section > section {
+  display: block !important;
+}
+
+@media screen {
+  .reveal .slide-body[data-overflow] {
+    outline: 2px dashed #b45309;
+    outline-offset: 4px;
+  }
+}

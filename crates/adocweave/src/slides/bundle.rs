@@ -225,18 +225,24 @@ pub(super) fn fixed_files(output: Output) -> Vec<BundleFile> {
             "The speaker notes plugin bundles marked 17.0.5 under its accompanying MIT license.\n",
         );
     }
-    files.push(static_file(
-        "assets/bootstrap.js",
-        BundleMediaType::JavaScript,
-        include_bytes!("../../assets/slides/bootstrap.js"),
-    ));
     if matches!(output, Output::Preview(_)) {
+        // Register the preview listener before bootstrap can signal readiness.
+        files.push(static_file(
+            "assets/preview.css",
+            BundleMediaType::Css,
+            include_bytes!("../../assets/slides/preview.css"),
+        ));
         files.push(static_file(
             "assets/preview.js",
             BundleMediaType::JavaScript,
             include_bytes!("../../assets/slides/preview.js"),
         ));
     }
+    files.push(static_file(
+        "assets/bootstrap.js",
+        BundleMediaType::JavaScript,
+        include_bytes!("../../assets/slides/bootstrap.js"),
+    ));
     files.push(static_file(
         "licenses/NOTICE.txt",
         BundleMediaType::Text,
