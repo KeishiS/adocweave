@@ -1,5 +1,6 @@
 //! Runtime-independent language features over owned document analyses.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -816,7 +817,7 @@ impl Session {
         let mut job = self.documents.begin_open_with_options(
             document.uri.to_string(),
             document.version,
-            document.text.clone(),
+            document.text,
             self.analysis_options(),
         );
         if reject_unsupported_uri(&mut job, &document.uri) {
@@ -839,10 +840,10 @@ impl Session {
         if i64::from(params.text_document.version) <= current.document_input.revision.version {
             return Ok(Vec::new());
         }
-        let mut source = current.document_input.source.to_string();
+        let mut source = Cow::Borrowed(current.document_input.source.as_ref());
         for change in params.content_changes {
             match change.range {
-                None => source = change.text,
+                None => source = Cow::Owned(change.text),
                 Some(range) => {
                     let index = SourceDocument::new(&source).map_err(|error| error.to_string())?;
                     let start = index
@@ -862,14 +863,14 @@ impl Session {
                     if start > end {
                         return Err("incremental change range is reversed".to_owned());
                     }
-                    source.replace_range(start..end, &change.text);
+                    source.to_mut().replace_range(start..end, &change.text);
                 }
             }
         }
         let Some(mut job) = self.documents.begin_change(
             params.text_document.uri.as_str(),
             params.text_document.version,
-            source,
+            source.into_owned(),
         ) else {
             return Ok(Vec::new());
         };

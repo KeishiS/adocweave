@@ -496,6 +496,42 @@ fn open_change_and_close_update_one_session_document() {
 }
 
 #[test]
+fn range_changes_apply_to_the_latest_text_without_mutating_old_snapshots() {
+    let project = TestProject::new();
+    let mut session = Session::default();
+    initialize(&mut session, &["utf-16"]);
+    let uri = project.open(&mut session, "guide.adoc", 1, "old\n");
+    let edit = |text: &str| {
+        json!({
+            "range": {
+                "start": {"line": 1, "character": 2},
+                "end": {"line": 1, "character": 3}
+            },
+            "text": text
+        })
+    };
+    change(
+        &mut session,
+        uri.as_str(),
+        2,
+        json!([{"text": "new\n😀A\n"}, edit("B")]),
+    )
+    .expect("replace document and edit new text");
+    let before = session
+        .documents
+        .snapshot(uri.as_str())
+        .expect("first change");
+
+    change(&mut session, uri.as_str(), 3, json!([edit("C")])).expect("edit current document");
+    let after = session
+        .documents
+        .snapshot(uri.as_str())
+        .expect("second change");
+    assert_eq!(before.analysis.source(), "new\n😀B\n");
+    assert_eq!(after.analysis.source(), "new\n😀C\n");
+}
+
+#[test]
 fn effective_server_setting_changes_reanalyze_open_documents() {
     let mut session = Session::default();
     initialize(&mut session, &["utf-16"]);
