@@ -12,7 +12,7 @@
 
 == 決定
 
-公開先と権限の分離方法をこのADRで定めます。配布物ごとの版と公開単位は
+公開先と権限の分離方法をこのADRで定めます。配布物ごとのバージョンと公開単位は
 xref:0043-independent-distribution-units.adoc[ADR 0043]、エディタとLanguage Serverの導入方法の分担は
 xref:0028-editor-language-server-boundary.adoc[ADR 0028]、一つのtagとcommitから同じrunで公開する手順は
 xref:0032-same-run-release-publication.adoc[ADR 0032]を基準とします。現在の成果物と公開先は
@@ -37,7 +37,7 @@ xref:../../../CONTRIBUTING.adoc[コントリビューションガイド]を基�
 ``main``またはstable tagのpatternだけを許可します。
 
 Release workflowは``main``から手動実行します。書込み権限を持つ``host``より前にnative Releaseの検査を一度実行し、
-指定したstable tagとworkspace版が一致することを検査します。後続の
+指定した安定リリースのタグとワークスペースのバージョンが一致することを検査します。後続の
 Cachix公開jobは検査済みのtagとcommitを使い、``main``との関係を重ねて検査しません。
 
 ネイティブ版のCachix公開jobは``release.yml``へ直接置き、GitHub Releaseの公開後に動かします。このjob自身へ

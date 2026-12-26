@@ -8,7 +8,7 @@
 == 文脈
 
 local target検査とinclude読込は、project rootの正規化、候補pathの正規化、ファイル種別の検査および
-対象ファイルのopenを別々のfilesystem操作で行っています。検査中にworkspaceを書き換えない通常の利用では
+対象ファイルのopenを別々のfilesystem操作で行っています。検査中にワークスペースを書き換えない通常の利用では
 root外のsymlinkを拒否できますが、検査とopenの間に祖先ディレクトリをrenameし、symlinkへ差し替える
 攻撃者がいる場合、検査したファイルと実際に開くファイルが一致しません。canonical pathのcacheや検証済みpathを
 表す型だけでは、このTOCTOUを解消できません。
@@ -34,7 +34,7 @@ path解決primitiveが異なるため、全platformで同じ競合耐性を標�
 == 決定
 
 Linux配布targetでは、filesystem policyを作る時点でproject rootのディレクトリhandleを取得し、sessionと
-workspace走査が終わるまで保持します。そのhandleを起点とする解決とopenを
+ワークスペースの走査が終わるまで保持します。そのhandleを起点とする解決とopenを
 同じkernel操作または同じhandle系列で行います。第一選択は``openat2``とし、rootからの脱出、magic linkおよび
 解決途中のroot外移動を禁止するresolve flagを使用します。対象を開いた後のhandleに対して通常ファイルであることを
 検査します。さらに、``/proc/self/fd``から得た相対pathを保持中のroot handleから開き直し、device、inodeおよび
@@ -45,11 +45,12 @@ root内を指すsymlinkも拒否してよく、競合耐性を下げて受理範
 
 macOS、Windowsおよび汎用Rust利用では、同等のhandle相対解決を実装したadapterだけが敵対的な同時変更への
 耐性を宣言できます。それまではportable adapterを静的snapshot向けとし、``canonicalize``後のpath検査を
-best effortとして提供します。portable adapterは信頼していない書換え可能なworkspaceに対する安全性を保証しません。
+best effortとして提供します。portable adapterは信頼できない書き換え可能なワークスペースに対する安全性を保証しません。
 consumerはadapterのcapabilityを確認し、敵対的な同時変更への対策を保証範囲に含める場合は未対応platformで
 local target検査とinclude読込を無効にするか、書換え不能なsnapshotへ入力をコピーします。
 
-検査だけのlocal target、本文を読むinclude、project設定の探索と読込、Language Serverのworkspace読込およびworkspace走査は
+検査だけのlocal target、本文を読むinclude、project設定の探索と読込、
+Language Serverによるワークスペースの読み込みと走査は
 同じfilesystem adapterを使用します。本文を読む処理は、用途ごとに一つのsessionと処理上限を共有します。成功cacheは
 検証後のcanonical pathをkeyとして、同じcommand内で最初に取得した本文を保持します。file identityはpath検証に
 使用しますが、cache keyとしては保持しません。このため、同じpathのfileが別のinodeへ置き換わっても通常の読込APIは
@@ -134,7 +135,7 @@ filesystem操作を注入できるadapter contract testで、policy作成後にr
 dangling symlink、directory、通常fileおよびrenameを同じcontract suiteで検査します。
 
 Linuxでは実filesystemを使い、policy作成と対象読込の間で名前空間を差し替える決定的testも実行します。
-同じroot handleだけを参照することを、単一resource、policyから遅れて作るsession、workspace走査および
+同じroot handleだけを参照することを、単一resource、policyから遅れて作るsession、ワークスペースの走査および
 project設定読込、CLIの本文読込および設定由来stylesheet読込で確認します。
 CLIの書込では、policy作成後にrootのpathをroot外へのsymlinkへ差し替えても、保持したディレクトリだけが
 更新されることを確認します。

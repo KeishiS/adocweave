@@ -16,7 +16,7 @@ genericなglobal導入検査にもtextlint用のarchive一覧検査があり、�
 
 == 決定
 
-``main``で未公開版のcandidateを作るとき、完成した``.tgz``を配布仕様に照らす独立した検証器を1回実行し、
+``main``で未公開のバージョンの配布候補を作るとき、完成した``.tgz``を配布仕様に照らす独立した検証器を1回実行し、
 その同じarchiveを固定consumerへ1回導入します。固定consumerは公開Processor、対応拡張子、標準入力、改行、UTF-16位置および
 ``--fix``による入力の非変更を検査します。
 
@@ -28,7 +28,7 @@ JavaScriptと固定同梱するWebAssemblyの間では、component versionを交
 調べる定期workflowは設けません。再現性を調べる手動taskは、検証済みcandidateと1回のclean rebuildを比較します。
 Pull Requestのgateには含めません。
 
-パッケージ版と一致する``textlint-plugin-asciidoc/vX.Y.Z``タグからcandidateを構築し、固定consumerで検査した
+パッケージのバージョンと一致する``textlint-plugin-asciidoc/vX.Y.Z``タグからcandidateを構築し、固定consumerで検査した
 同じarchiveをnpmへ直接公開します。公開後はnpm Registryから導入し、署名とprovenance、固定consumerおよび
 ``npx``による単発実行を確認します。完成archiveの構造は公開前に検証済みであるため、公開後に再検証しません。
 

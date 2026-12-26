@@ -26,10 +26,10 @@ hostから受け取った検証済みresourceをWorkspaceへ明示的に渡し�
 ``WorkspaceAnalysisSnapshot``を使用します。open overlayとdisk revisionを区別し、すべての変更は
 失敗時に以前のsnapshotを維持する原子的なstate transitionとします。
 
-初期filesystem scan、symlink判定、file読込およびI/O budgetはhost sessionへ隔離し、Workspace state machineへ
-検証済みの論理IDと本文を明示的に渡します。Workspace snapshotの構築後と解析中にはI/Oを行いません。
+初期filesystem scan、symlink判定、file読込およびI/O budgetはhost sessionへ隔離し、ワークスペースの状態を管理する処理へ
+検証済みの論理IDと本文を明示的に渡します。ワークスペースのスナップショットの構築後と解析中にはI/Oを行いません。
 解析はruntime非依存の``CancellationCheck``を受け取り、結果採用時にresource revision、
-workspace generationおよび設定generationを照合します。
+ワークスペースの世代および設定の世代を照合します。
 
 静的なinclude検出は保守的なprefetch hintに限定します。実際に使用した依存関係は、読み取り順の属性を
 適用したpreprocess結果から採用します。解析入力は上限付きのimmutable resource snapshotを使用し、
