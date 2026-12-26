@@ -1,29 +1,26 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import {
   downloadAndUnzipVSCode,
-  resolveCliArgsFromVSCodeExecutablePath,
+  resolveCliPathFromVSCodeExecutablePath,
 } from "@vscode/test-electron";
 import { unzipSync, zipSync } from "fflate";
 
 import { type ExtensionManifest, readJson, supportedVSCodeFloor } from "./manifests.mts";
-
-if (process.platform === "linux" && process.env.GITHUB_ACTIONS === "true") {
-  delete process.env.LD_LIBRARY_PATH;
-}
+import { runExtensionTests, testProfile } from "./run-extension-tests.mts";
 
 const packageJson = readJson<ExtensionManifest>("package.json");
-const baseline = resolve("../../target/distrib", `adocweave-${packageJson.version}.vsix`);
+const baseline =
+  process.env.ADOCWEAVE_TEST_VSIX ??
+  resolve("../../target/distrib", `adocweave-${packageJson.version}.vsix`);
 const extensionId = `${packageJson.publisher}.${packageJson.name}`;
 const scratch = mkdtempSync(join(tmpdir(), "adocweave-vsix-install-"));
-const extensionsDirectory = join(scratch, "extensions");
-const userDataDirectory = join(scratch, "user-data");
 
-/** The VS Code CLI as `[command, ...leading arguments]`. */
-type CliArguments = readonly string[];
+/** The VS Code CLI and the profile used for this installation only. */
+type CliArguments = readonly [string, ...string[]];
 
 /**
  * Copies the baseline VSIX with a different version so the update and
@@ -50,22 +47,12 @@ function fixtureVersion(version: string): string {
 
 function runCli(baseArguments: CliArguments, arguments_: readonly string[]): string {
   const [command, ...prefix] = baseArguments;
-  if (command === undefined) throw new Error("The VS Code CLI command is empty");
-  const result = spawnSync(
-    command,
-    [
-      ...prefix,
-      "--extensions-dir",
-      extensionsDirectory,
-      "--user-data-dir",
-      userDataDirectory,
-      ...arguments_,
-    ],
-    {
-      encoding: "utf8",
-      shell: process.platform === "win32",
-    },
-  );
+  const result = spawnSync(command, [...prefix, ...arguments_], {
+    encoding: "utf8",
+    timeout: 60_000,
+    shell: process.platform === "win32",
+  });
+  if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(result.stderr || result.stdout || `VS Code CLI exited with ${result.status}`);
   }
@@ -81,11 +68,7 @@ function installedVersion(baseArguments: CliArguments): string | undefined {
     .at(-1);
 }
 
-try {
-  mkdirSync(extensionsDirectory);
-  mkdirSync(userDataDirectory);
-  const executable = await downloadAndUnzipVSCode(supportedVSCodeFloor(packageJson));
-  const cli = resolveCliArgsFromVSCodeExecutablePath(executable);
+function checkUpdates(cli: CliArguments): void {
   const [major, minor, patch] = packageJson.version.split(".").map(Number);
   if (major === undefined || minor === undefined || patch === undefined) {
     throw new Error(`The extension version is not MAJOR.MINOR.PATCH: ${packageJson.version}`);
@@ -93,8 +76,6 @@ try {
   const updateVersion = `${major}.${minor}.${patch + 1}`;
   const update = fixtureVersion(updateVersion);
 
-  runCli(cli, ["--install-extension", baseline]);
-  if (installedVersion(cli) !== packageJson.version) throw new Error("VSIX install failed");
   runCli(cli, ["--install-extension", update, "--force"]);
   if (installedVersion(cli) !== updateVersion) throw new Error("VSIX update failed");
   runCli(cli, ["--install-extension", baseline, "--force"]);
@@ -108,6 +89,16 @@ try {
     throw new Error("baseline VSIX was modified");
   }
   process.stdout.write("VSIX install, update, rollback, and uninstall succeeded.\n");
+}
+
+try {
+  const profile = testProfile(scratch);
+  const executable = await downloadAndUnzipVSCode(supportedVSCodeFloor(packageJson));
+  const cli: CliArguments = [resolveCliPathFromVSCodeExecutablePath(executable), ...profile.args];
+  runCli(cli, ["--install-extension", baseline]);
+  if (installedVersion(cli) !== packageJson.version) throw new Error("VSIX install failed");
+  await runExtensionTests(profile, executable);
+  if (!process.argv.includes("--activation-only")) checkUpdates(cli);
 } finally {
   rmSync(scratch, { force: true, recursive: true });
 }

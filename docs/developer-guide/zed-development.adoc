@@ -27,7 +27,7 @@ xref:../../CONTRIBUTING.adoc#development-environment[開発環境]を参照し�
 [#zed-development-build]
 == 構築と自動検査
 
-Zed拡張の整形の検査、Clippyおよびテストは、 xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の
+Zed拡張の整形の検査、Clippy、テストと``wasm32-wasip2``向けの構築は、 xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の
 ``makers verify``に含まれます。Rustのテストは実行ファイルの選択と``adocweave lsp``の起動引数を検査します。
 
 Language Serverと、公式レジストリと同じ構築先向けのZed拡張は、リポジトリrootで次のように構築します。
@@ -35,13 +35,34 @@ Language Serverと、公式レジストリと同じ構築先向けのZed拡張�
 [source,console]
 ----
 cargo build -p adocweave
-cargo build --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2
+cargo build --locked --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2
 ----
 
 公式レジストリは、Rust 1.90で``wasm32-wasip2``向けに構築します。
 ``editors/zed/Cargo.toml``の``rust-version``はそのバージョン以下とし、rootのワークスペースの``rust-version``とは別に管理します。
 手元の構築と``makers verify``は``rust-toolchain.toml``が定めるバージョンのRustを使うため、Rust 1.90で
 構築できることは確かめません。
+
+[#zed-integration]
+== Zed本体での自動検査
+
+Linuxの開発環境で次を実行します。普段使うZedと別の一時環境で、Zedがテスト原稿を開いて
+Language Serverから診断を受け取るところまでを確認します。
+
+[source,console]
+----
+nix develop -c node tools/zed.mjs
+----
+
+初回はNixで固定したZed、描画用のMesaと、ハッシュを確認した公式の``AsciiDoc``拡張を取得します。
+Xvfbの仮想画面とMesaのソフトウェア描画を使うため、検査中に画面を操作する必要はありません。
+``--user-data-dir``で一時プロファイルを指定し、検査用の原稿をコピーしたディレクトリだけを開きます。
+信頼の設定もこのプロファイルだけに適用します。
+
+Zedがシンボリックリンクを開発用拡張として認識する仕組みを利用します。
+Zedの更新後に拡張が読み込まれない場合は、拡張の配置と起動ログを確認してください。
+画面からの導入や構文強調の見え方は、次の手動確認で扱います。
+この試験は通常のCIと独立しており、公開の条件には含めません。
 
 [#zed-development-install]
 == 開発用拡張の導入
@@ -51,7 +72,7 @@ cargo build --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2
 . リポジトリrootではなく``editors/zed``を選択します。
 . ``fixtures/zed/manual.adoc``を開きます。
 
-手元で構築したLanguage Serverを使用する場合は、``adocweave``の絶対パスをZedの設定へ指定します。
+手元で構築したLanguage Serverを使用する場合は、実行ファイルの絶対パスと引数``lsp``を両方指定します。
 
 [source,json]
 ----
@@ -59,7 +80,8 @@ cargo build --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2
   "lsp": {
     "adocweave": {
       "binary": {
-        "path": "/absolute/path/to/adocweave"
+        "path": "/absolute/path/to/adocweave",
+        "arguments": ["lsp"]
       }
     }
   }

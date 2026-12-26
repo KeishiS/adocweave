@@ -10,6 +10,7 @@ updates:
     directories:
       - /packages/slides-helper
       - /editors/vscode
+      - /tools/web-consumer
     schedule:
       interval: monthly
   - package-ecosystem: github-actions

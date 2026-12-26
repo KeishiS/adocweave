@@ -246,14 +246,16 @@ xref:adr/0032-same-run-release-publication.adoc[ADR 0032]を参照してくだ�
 対象のコミットが``main``に含まれ、配布物のバージョン、変更履歴の先頭とタグが一致することを確認します。
 
 ``ci.yml``で対象コミットを``main``へのpushとして検査した最新の実行を調べます。
-その実行全体と、通常の検査``verify``、依存関係の検査``audit``がすべて成功した場合だけ先に進めます。
+通常の検査``source``、導入試験``integration-vscode``と``integration-web``、合否をまとめる``verify``、
+依存関係の監査``audit``、実行全体のすべてが成功した場合だけ先に進めます。
+独立したZed本体の試験は対象外です。
 PRの成功や別のコミットの結果は使用できません。未実行、実行中、取消し、失敗の場合は対象の実行を
 GitHub Actionsで確認し、原因を解消して再実行します。
 
 === 候補の導入と公開後の検査
 
 Pull Requestでは、作成者が xref:../../CONTRIBUTING.adoc#build-and-test[構築とテスト]の手順を手元で実行します。
-PRと``main``へのpushで、CIの必須チェック``verify``が同じ検査を実行します。
+PRと``main``へのpushでは xref:../../CONTRIBUTING.adoc#integration[利用環境での統合試験]も実行します。
 
 ネイティブ版のRelease workflowでは固定したtagとcommitに対してplanを再生成し、対象OSでnative成果物を構築します。
 完成成果物は対象OSで検査します。Linuxのx86_64版では数式と引用を含むスライドを作ります。
@@ -263,7 +265,7 @@ VS Code拡張は専用タグのworkflowでVSIXの再現性、導入、更新、�
 textlint用Processorは、それぞれの公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 WebAssemblyパッケージも専用の公開workflowで候補を構築し、公開前後に対応する利用側で検査します。
 
-検査をこの段階へ分ける理由は xref:adr/0052-verification.adoc[ADR 0052]を参照してください。
+検査の分担は xref:adr/0053-consumer-integration.adoc[ADR 0053]を参照してください。
 
 公開後は、WebAssemblyパッケージとtextlint用Processorをnpm Registry、VS Code拡張をVisual Studio Marketplaceと
 Open VSX Registryから取得して確認します。

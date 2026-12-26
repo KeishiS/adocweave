@@ -1,4 +1,4 @@
-# 外から使うtaskは`fmt`、`fmt-check`、`lint`、`verify`と、`verify`の別名の`default`です。
+# 公開タスクは fmt、fmt-check、lint、verify（別名 default）、integration、integration-vscode、integration-web です。
 [config]
 default_to_workspace = false
 skip_core_tasks = true
@@ -7,7 +7,7 @@ skip_core_tasks = true
 alias = "verify"
 
 [tasks.fmt]
-description = "Format Rust, TypeScript in the VS Code extension, JSON, Markdown, TOML, YAML, and Nix files"
+description = "Format Rust, TypeScript in the VS Code extension and web test, JSON, Markdown, TOML, YAML, and Nix files"
 dependencies = [
   "fmt-workspace",
   "fmt-zed",
@@ -50,6 +50,7 @@ dependencies = [
   "lint",
   "test-workspace",
   "test-zed",
+  "build-zed",
   "protocol-unchanged",
   "test-slides-helper",
   "test-wasm",
@@ -64,6 +65,20 @@ dependencies = [
   "test-browser",
   "test-publication",
 ]
+
+[tasks.integration]
+description = "Test a VSIX installation and a production web app using the current packages"
+dependencies = ["integration-vscode", "integration-web"]
+
+[tasks.integration-vscode]
+description = "Install the VSIX and exercise the installed extension in VS Code"
+command = "bash"
+args = ["tools/release/vscode.sh", "--integration"]
+
+[tasks.integration-web]
+description = "Install the npm archive in a Vite app and exercise its production build"
+command = "node"
+args = ["tools/release/npm.mjs", "wasm", "--integration"]
 
 [tasks.fmt-workspace]
 private = true
@@ -228,6 +243,11 @@ private = true
 dependencies = ["install-slides-helper"]
 command = "cargo"
 args = ["test", "--workspace", "--all-features", "--locked"]
+
+[tasks.build-zed]
+private = true
+command = "node"
+args = ["tools/build-zed.mjs"]
 
 [tasks.test-zed]
 private = true
