@@ -4,6 +4,7 @@
 
 ### Added
 
+- Convert UTF-8 byte offsets to zero-based line and character positions with `SourceIndex` in the browser and Node.js. Columns default to UTF-16.
 - Set `products.html.renderDocumentTitle` to `false` and `sectionHeadingLevel` to `"h2"` to embed an article under a page title. Both options are independent and preserve the previous defaults.
 - `document.structure.headings` includes `displayTitle` for each heading. Use its ID to look up a table-of-contents label without matching source ranges.
 - Request `headerAttributes` or `finalAttributes` to obtain resolved name/value pairs at the end of the header or document. Pass the returned pairs to `new Map()` for lookup.

@@ -35,7 +35,7 @@ function buildWasm() {
   const worker = join(stage, "worker");
   mkdirSync(worker);
   for (const file of [
-    "analysis.mjs", "client.mjs", "direct.mjs", "direct.d.mts", "index.mjs",
+    "analysis.mjs", "client.mjs", "direct.mjs", "direct.d.mts", "index.mjs", "positions.mjs", "positions.d.mts",
     "index.d.mts", "protocol.d.mts", "worker-protocol.mjs", "worker.mjs",
   ]) cpSync(join(dir, file), join(worker, file));
   for (const file of ["adocweave_wasm.js", "adocweave_wasm_bg.wasm", "adocweave_wasm.d.ts"]) {

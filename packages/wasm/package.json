@@ -42,7 +42,7 @@
     "directory": "packages/wasm"
   },
   "scripts": {
-    "test": "node --test worker.test.mjs package-manifest.test.mjs package-api.test.mjs direct.test.mjs",
+    "test": "node --test positions.test.mjs worker.test.mjs package-manifest.test.mjs package-api.test.mjs direct.test.mjs",
     "test:cross-runtime": "node --test cross-runtime.test.mjs"
   }
 }

@@ -1,5 +1,6 @@
 import {
   AdocWeaveClient,
+  SourceIndex,
   AdocWeaveError,
   type AdocWeaveLifecycleErrorCode,
   type AnalyzeRequest,
@@ -29,6 +30,7 @@ const client = new AdocWeaveClient({
 });
 
 async function render(source: string) {
+  const index = new SourceIndex(source);
   try {
     const result = await client.analyze({
       source: { text: source, id: "editor.adoc" },
@@ -46,6 +48,9 @@ async function render(source: string) {
         finalAttributes: true,
       },
     });
+    for (const issue of result.diagnostics ?? []) {
+      console.log(index.positionAt(issue.range.start), issue.message);
+    }
     console.log(result.syntax, result.html, result.document?.formulas[0]?.source, result.diagnostics);
     // @ts-expect-error The old syntax tree is no longer returned.
     void result.canonicalAst;

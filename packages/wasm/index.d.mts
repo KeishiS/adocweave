@@ -54,3 +54,5 @@ export declare function defaultAssetUrls(baseUrl: string | URL): {
   moduleUrl: URL;
   wasmUrl: URL;
 };
+
+export { SourceIndex } from "./positions.mjs";
