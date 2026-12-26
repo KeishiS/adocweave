@@ -129,6 +129,8 @@ HTMLとして再解析しません。詳しいfallback規則は xref:server-exec
 
 Rustの ``RenderInputs::with_embedded_images`` は、ホストが内容を検査した画像だけに適用する明示的な例外です。
 ホストは解決済みの画像URLをキーにして、対応するBase64形式のデータURLを渡します。
+埋め込みには ``data:image/png;base64,`` のように小文字で種類を指定します。
+対応する種類は ``image/png``、``image/jpeg``、``image/gif``、``image/webp``、``image/svg+xml`` です。
 この指定は ``ActiveUrlPolicy.allow_data_uris`` と独立しており、既定の ``false`` のままでも画像を埋め込めます。
 変換器は元のURLの許可、画像の種類の一致とデータURLの形式を確認します。
 原稿中のリンクと相互参照には通常のURL検査を適用し、画像の埋め込みを理由にデータURLを許可しません。

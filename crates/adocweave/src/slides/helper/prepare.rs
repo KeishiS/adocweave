@@ -5,11 +5,7 @@ use super::protocol::{
     Severity,
 };
 use super::{HostDiagnostic, HostError, HostResult, SourceMap};
-use adocweave_core::{
-    Analysis,
-    output::projection::FormulaKind,
-    semantic::{Block, Inline, MathLanguage, SemanticNode, walk},
-};
+use adocweave_core::{Analysis, semantic::MathLanguage};
 use adocweave_project::MathExtension;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -41,7 +37,7 @@ impl Prepared {
 /// Encodes content already selected for the output audience, without repeating selection.
 pub fn prepare(
     analysis: &Analysis,
-    selected: Scopes<super::selected::SelectedContent>,
+    selected: Scopes<super::selected::SelectedContent<'_>>,
     extensions: &[MathExtension],
     macros: Option<Vec<Macro>>,
     mut csl: Option<Csl>,
@@ -52,34 +48,15 @@ pub fn prepare(
         body: ScopeInput::default(),
         notes: ScopeInput::default(),
     };
-    let mut stem_ranges = BTreeSet::new();
-    walk(analysis.document(), |node| match node {
-        SemanticNode::Inline(Inline::Formula(formula)) if formula.uses_stem_attribute => {
-            stem_ranges.insert(formula.range);
-        }
-        SemanticNode::Block(Block::Math(block))
-            if block
-                .metadata
-                .attributes
-                .iter()
-                .filter(|attribute| attribute.name.is_none())
-                .map(|attribute| attribute.value.as_str())
-                .eq(["stem"]) =>
-        {
-            stem_ranges.insert(block.range);
-        }
-        _ => {}
-    });
     for (scope, content) in [(Scope::Body, selected.body), (Scope::Notes, selected.notes)] {
         let target = inputs.get_mut(scope);
-        stem_ranges.extend(&content.stem_ranges);
         for formula in content.equations {
             if formula.language != MathLanguage::Latex {
                 let mut message = format!(
                     "slides support LaTeX equations; `{}` is unsupported",
                     formula.language.as_asciidoc_name()
                 );
-                if stem_ranges.contains(&formula.source_range)
+                if formula.uses_stem_attribute
                     && let Some(value) = analysis
                         .attribute_environment()
                         .resolve_at("stem", formula.source_range.start())
@@ -102,9 +79,9 @@ pub fn prepare(
             sources.insert((scope, key.clone()), formula.source_range);
             target.equations.push(Equation {
                 key,
-                tex: formula.source,
-                display: formula.kind == FormulaKind::Block,
-                footnote: content.footnote_equations.contains(&formula.source_range),
+                tex: formula.source.to_owned(),
+                display: formula.display,
+                footnote: formula.footnote.is_some(),
             });
         }
         for citation in &content.citations {

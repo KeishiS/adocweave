@@ -3,25 +3,48 @@
 use super::{HostError, HostResult, Scope, protocol::Scopes};
 use adocweave_core::{
     Analysis,
-    output::projection::{FormulaKind, FormulaProjection, formulas},
-    semantic::{Citation, CitationKey, Inline, SemanticNode, StandardMacroKind, walk_inlines},
+    semantic::{
+        Block, Citation, CitationKey, Inline, InlineFormula, MathLanguage, SemanticNode,
+        StandardMacroKind, walk, walk_inlines,
+    },
     text::TextRange,
 };
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, Default)]
-pub struct SelectedContent {
-    pub equations: Vec<FormulaProjection>,
+#[derive(Debug)]
+pub struct SelectedContent<'a> {
+    pub equations: Vec<SelectedEquation<'a>>,
     pub citations: Vec<Citation>,
-    pub stem_ranges: BTreeSet<TextRange>,
-    pub footnote_equations: BTreeSet<TextRange>,
+}
+
+#[derive(Debug)]
+pub struct SelectedEquation<'a> {
+    pub source_range: TextRange,
+    pub language: MathLanguage,
+    pub source: &'a str,
+    pub display: bool,
+    pub uses_stem_attribute: bool,
+    pub footnote: Option<TextRange>,
+}
+
+impl<'a> SelectedEquation<'a> {
+    fn inline(formula: &'a InlineFormula, footnote: Option<TextRange>) -> Self {
+        Self {
+            source_range: formula.range,
+            language: formula.language,
+            source: &formula.value,
+            display: false,
+            uses_stem_attribute: formula.uses_stem_attribute,
+            footnote,
+        }
+    }
 }
 
 /// Keep placement separate from source location: a shared footnote is
 /// displayed at its first occurrence, but diagnostics point to its definition.
 #[derive(Default)]
-struct Selection {
-    equations: Vec<(TextRange, FormulaProjection)>,
+struct Selection<'a> {
+    equations: Vec<SelectedEquation<'a>>,
     citations: Vec<(TextRange, Citation)>,
     footnotes: BTreeSet<TextRange>,
 }
@@ -30,19 +53,36 @@ struct Selection {
 pub fn selected_content(
     analysis: &Analysis,
     scope: impl Fn(TextRange) -> Option<Scope>,
-) -> HostResult<Scopes<SelectedContent>> {
+) -> HostResult<Scopes<SelectedContent<'_>>> {
     let mut selected = Scopes {
         body: Selection::default(),
         notes: Selection::default(),
     };
-    for formula in formulas(analysis) {
-        if let Some(owner) = scope(formula.source_range) {
-            selected
-                .get_mut(owner)
-                .equations
-                .push((formula.source_range, formula));
+    walk(analysis.document(), |node| {
+        let equation = match node {
+            SemanticNode::Inline(Inline::Formula(formula)) => {
+                SelectedEquation::inline(formula, None)
+            }
+            SemanticNode::Block(Block::Math(block)) => SelectedEquation {
+                source_range: block.range,
+                language: block.language,
+                source: &block.value,
+                display: true,
+                uses_stem_attribute: block
+                    .metadata
+                    .attributes
+                    .iter()
+                    .filter(|attribute| attribute.name.is_none())
+                    .map(|attribute| attribute.value.as_str())
+                    .eq(["stem"]),
+                footnote: None,
+            },
+            _ => return,
+        };
+        if let Some(owner) = scope(equation.source_range) {
+            selected.get_mut(owner).equations.push(equation);
         }
-    }
+    });
     for citation in analysis.citations() {
         if let Some(owner) = scope(citation.range) {
             selected
@@ -64,15 +104,13 @@ pub fn selected_content(
     })
 }
 
-impl Selection {
-    fn with_footnotes(self, analysis: &Analysis) -> HostResult<SelectedContent> {
+impl<'a> Selection<'a> {
+    fn with_footnotes(self, analysis: &'a Analysis) -> HostResult<SelectedContent<'a>> {
         let Self {
             mut equations,
             mut citations,
             footnotes,
         } = self;
-        let mut stem_ranges = BTreeSet::new();
-        let mut footnote_equations = BTreeSet::new();
         let mut definitions = BTreeSet::new();
         for &range in &footnotes {
             let (footnote, _) = analysis
@@ -107,20 +145,7 @@ impl Selection {
                     unsupported_anchor.get_or_insert(node.range);
                 }
                 SemanticNode::Inline(Inline::Formula(formula)) => {
-                    footnote_equations.insert(formula.range);
-                    if formula.uses_stem_attribute {
-                        stem_ranges.insert(formula.range);
-                    }
-                    equations.push((
-                        range,
-                        FormulaProjection {
-                            kind: FormulaKind::Inline,
-                            language: formula.language,
-                            source_range: formula.range,
-                            content_range: formula.content_range,
-                            source: formula.value.clone(),
-                        },
-                    ));
+                    equations.push(SelectedEquation::inline(formula, Some(range)));
                 }
                 SemanticNode::Inline(Inline::Macro(node))
                     if node.kind == StandardMacroKind::Citation =>
@@ -158,10 +183,15 @@ impl Selection {
                 .at(Some(range)));
             }
         }
-        equations.sort_unstable_by_key(|(order, formula)| (*order, formula.source_range));
+        equations.sort_unstable_by_key(|formula| {
+            (
+                formula.footnote.unwrap_or(formula.source_range),
+                formula.source_range,
+            )
+        });
         citations.sort_unstable_by_key(|(order, citation)| (*order, citation.range));
         Ok(SelectedContent {
-            equations: equations.into_iter().map(|(_, value)| value).collect(),
+            equations,
             citations: citations
                 .into_iter()
                 .enumerate()
@@ -170,8 +200,6 @@ impl Selection {
                     value
                 })
                 .collect(),
-            stem_ranges,
-            footnote_equations,
         })
     }
 }

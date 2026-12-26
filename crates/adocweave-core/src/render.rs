@@ -40,7 +40,7 @@ impl RenderInputs {
     }
 
     /// Embeds host-verified images under their resolved URLs. Each value is
-    /// a base64 data URL whose image type must match the resolution. The
+    /// a base64 data URL whose lowercase image type must match the resolution. The
     /// original URL still has to pass the renderer's active URL policy.
     /// This never authorizes data URLs in authored links or references.
     #[must_use]
