@@ -12,8 +12,8 @@ import { withBrowser } from "./browser.mjs";
 const cli = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug/adocweave");
 const helper = resolve("packages/slides-helper/bin.mjs");
 
-async function serve(t, directory, command, input) {
-  const server = spawn(cli, [command, input, "--port", "0"], {
+async function serve(t, directory, command, input, ...options) {
+  const server = spawn(cli, [command, input, "--port", "0", ...options], {
     cwd: directory, stdio: ["ignore", "ignore", "pipe"],
     signal: AbortSignal.timeout(60_000),
   });
@@ -48,6 +48,44 @@ test("HTML preview reloads the rendered article after an edit", async t => {
     await article.getByText("Before editing").waitFor();
     await writeFile(join(dir, "talk.adoc"), "= Preview\n\nAfter editing\n");
     await article.getByText("After editing").waitFor();
+  });
+});
+
+test("slide SVG preserves the arrow, Japanese label and background", async t => {
+  const dir = await manuscript(t, "= 図の確認\n\n== 作業の流れ\n\nimage::flow.svg[作業の流れ]\n");
+  await writeFile(join(dir, "flow.svg"), `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="48">
+    <defs><path id="arrow" d="M130 8 L154 24 L130 40 Z"/></defs>
+    <rect width="160" height="48" fill="#ffffff"/>
+    <text x="8" y="30" font-size="18" fill="#000000">確認</text>
+    <path stroke="#222" d="M60 24 H135"/>
+    <use href="#arrow" fill="#004488"/>
+  </svg>`);
+  const convert = (...args) => execFileSync(cli,
+    ["convert", "talk.adoc", "--to", "revealjs", ...args], { cwd: dir, maxBuffer: 50 * 1024 * 1024 });
+  const file = join(dir, "single.html");
+  await writeFile(file, convert("--single-file"));
+  convert("--output", "deck");
+  const url = await serve(t, dir, "serve", "deck");
+  const preview = await serve(t, dir, "preview", "talk.adoc", "--to", "revealjs");
+
+  await withBrowser(async page => {
+    for (const source of [url, preview, pathToFileURL(file).href]) {
+      await page.goto(source);
+      await page.waitForFunction(() => window.Reveal?.isReady());
+      await page.evaluate(() => Reveal.slide(1));
+      const pixels = await page.getByAltText("作業の流れ").evaluate(async img => {
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return {
+          arrow: [...ctx.getImageData(136, 24, 1, 1).data],
+          background: [...ctx.getImageData(2, 2, 1, 1).data],
+          label: ctx.getImageData(8, 5, 44, 34).data.some(value => value < 128),
+        };
+      });
+      assert.deepEqual(pixels, { arrow: [0, 68, 136, 255], background: [255, 255, 255, 255], label: true });
+    }
   });
 });
 

@@ -73,19 +73,31 @@ fn font_value(value: &str) -> bool {
         })
 }
 
-fn declarations(value: &str, references: &mut BTreeSet<String>) -> bool {
-    value
-        .split(';')
-        .filter(|value| !value.trim().is_empty())
-        .all(|declaration| {
-            let Some((name, value)) = declaration.split_once(':') else {
-                return false;
-            };
-            let name = name.trim();
-            if matches!(name, "font" | "font-family") {
-                return font_value(value.trim());
-            }
-            matches!(
+// Include only a bounded name or simple selector, never an attribute value or URL.
+fn label(name: &str) -> &str {
+    if name.len() <= 80
+        && !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-.# :*>+".contains(c))
+    {
+        name
+    } else {
+        "(complex or long name)"
+    }
+}
+
+fn declarations(value: &str, references: &mut BTreeSet<String>) -> Result<(), String> {
+    for declaration in value.split(';').filter(|part| !part.trim().is_empty()) {
+        let (name, value) = declaration
+            .split_once(':')
+            .ok_or("malformed CSS declaration")?;
+        let name = name.trim();
+        let value = value.trim();
+        let valid = if matches!(name, "font" | "font-family") {
+            font_value(value)
+        } else {
+            if !matches!(
                 name,
                 "fill"
                     | "fill-opacity"
@@ -100,7 +112,6 @@ fn declarations(value: &str, references: &mut BTreeSet<String>) -> bool {
                     | "stroke-dashoffset"
                     | "opacity"
                     | "color"
-                    | "font-family"
                     | "font-size"
                     | "font-style"
                     | "font-weight"
@@ -121,37 +132,42 @@ fn declarations(value: &str, references: &mut BTreeSet<String>) -> bool {
                     | "stop-opacity"
                     | "vector-effect"
                     | "paint-order"
-            ) && css_value(value.trim(), references)
-        })
+            ) {
+                return Err(format!("unsupported CSS property '{}'", label(name)));
+            }
+            css_value(value, references)
+        };
+        if !valid {
+            return Err(format!(
+                "invalid or prohibited value for CSS property '{}'",
+                label(name)
+            ));
+        }
+    }
+    Ok(())
 }
 
-fn stylesheet(value: &str, references: &mut BTreeSet<String>) -> bool {
+fn stylesheet(value: &str, references: &mut BTreeSet<String>) -> Result<(), String> {
     if value.contains(['\\', '@']) || value.contains("/*") {
-        return false;
+        return Err("CSS escapes, at-rules and comments are not allowed".into());
     }
     let mut remaining = value.trim();
     while !remaining.is_empty() {
-        let Some((selector, rest)) = remaining.split_once('{') else {
-            return false;
-        };
-        if !selector.split(',').all(|selector| {
-            let selector = selector.trim();
-            selector == "*"
-                || selector
+        let (selectors, rest) = remaining.split_once('{').ok_or("missing CSS rule body")?;
+        for selector in selectors.split(',').map(str::trim) {
+            if selector != "*"
+                && !selector
                     .strip_prefix(['.', '#'])
                     .map_or_else(|| id(selector), id)
-        }) {
-            return false;
+            {
+                return Err(format!("unsupported CSS selector '{}'", label(selector)));
+            }
         }
-        let Some((body, rest)) = rest.split_once('}') else {
-            return false;
-        };
-        if !declarations(body, references) {
-            return false;
-        }
+        let (body, rest) = rest.split_once('}').ok_or("unterminated CSS rule")?;
+        declarations(body, references)?;
         remaining = rest.trim();
     }
-    true
+    Ok(())
 }
 
 fn escape(value: &str, attribute: bool) -> String {
@@ -167,13 +183,13 @@ fn escape(value: &str, attribute: bool) -> String {
 }
 
 /// Validates and serializes owned XML; authored markup is never copied verbatim.
-pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.len() > MAX_BYTES {
-        return Err("SVG exceeds the byte limit");
+        return Err("SVG exceeds the byte limit".into());
     }
     let source = std::str::from_utf8(bytes).map_err(|_| "SVG must be UTF-8")?;
     if source.contains("<!DOCTYPE") || source.contains("<!ENTITY") {
-        return Err("SVG document types and entities are not supported");
+        return Err("SVG document types and entities are not supported".into());
     }
     let document = roxmltree::Document::parse_with_options(
         source,
@@ -183,23 +199,25 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
             ..Default::default()
         },
     )
-    .map_err(|_| "SVG must be well-formed XML without a document type")?;
+    .map_err(|e| format!("malformed SVG at {}", e.pos()))?;
     let root = document.root_element();
     if root.tag_name().name() != "svg" || root.tag_name().namespace() != Some(SVG) {
-        return Err("SVG root must use the SVG namespace");
+        return Err("SVG root must use the SVG namespace".into());
     }
     let mut ids = BTreeSet::new();
     let mut references = BTreeSet::new();
     for node in root.descendants() {
         if node.ancestors().count() > MAX_DEPTH {
-            return Err("SVG exceeds the depth limit");
+            return Err("SVG exceeds the depth limit".into());
         }
         if node.is_pi() {
-            return Err("SVG processing instructions are not supported");
+            return Err("SVG processing instructions are not supported".into());
         }
         if !node.is_element() {
             continue;
         }
+        let tag = label(node.tag_name().name());
+        let location = |offset| document.text_pos_at(offset);
         if node.tag_name().namespace() != Some(SVG)
             || !matches!(
                 node.tag_name().name(),
@@ -228,21 +246,37 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
                     | "style"
             )
         {
-            return Err("SVG contains an unsupported element");
+            let reason = match tag {
+                "script" | "foreignObject" => "prohibited",
+                _ => "unsupported",
+            };
+            return Err(format!(
+                "{}: {reason} element <{tag}>",
+                location(node.range().start)
+            ));
         }
         for attribute in node.attributes() {
             let name = attribute.name();
             let value = attribute.value();
+            let at = || location(attribute.range().start);
             if !matches!(
                 attribute.namespace(),
                 None | Some(XLINK) | Some("http://www.w3.org/XML/1998/namespace")
             ) {
-                return Err("SVG contains an unsupported attribute namespace");
+                return Err(format!(
+                    "{}: unsupported namespace for attribute '{}' on <{tag}>",
+                    at(),
+                    label(name)
+                ));
             }
             let valid = match name {
                 "id" => id(value) && ids.insert(value.to_owned()),
                 "href" => reference(value, &mut references),
-                "style" => declarations(value, &mut references),
+                "style" => {
+                    declarations(value, &mut references)
+                        .map_err(|error| format!("{}: {error} on <{tag}>", at()))?;
+                    continue;
+                }
                 "class" => value.split_ascii_whitespace().all(id),
                 "fill" | "stroke" | "clip-path" | "marker-start" | "marker-mid" | "marker-end"
                 | "stop-color" | "color" => css_value(value, &mut references),
@@ -288,27 +322,46 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
                             .bytes()
                             .all(|byte| byte.is_ascii_alphanumeric() || b"-./ ".contains(&byte))
                 }
-                _ => false,
+                _ => {
+                    let reason = if name.starts_with("on") {
+                        "prohibited event"
+                    } else {
+                        "unsupported"
+                    };
+                    return Err(format!(
+                        "{}: {reason} attribute '{}' on <{tag}>",
+                        at(),
+                        label(name)
+                    ));
+                }
             };
             if !valid {
-                return Err("SVG contains an unsupported or unsafe attribute");
+                let reason = if name == "href" {
+                    "expected a local ID in"
+                } else {
+                    "invalid or prohibited value for"
+                };
+                return Err(format!(
+                    "{}: {reason} attribute '{}' on <{tag}>",
+                    at(),
+                    label(name)
+                ));
             }
         }
         if node.tag_name().name() == "style" {
             if node.children().any(|child| child.is_element()) {
-                return Err("SVG style must contain only CSS text");
+                return Err("SVG style must contain only CSS text".into());
             }
             let css = node
                 .children()
                 .filter_map(|child| child.text())
                 .collect::<String>();
-            if !stylesheet(&css, &mut references) {
-                return Err("SVG contains unsupported CSS");
-            }
+            stylesheet(&css, &mut references)
+                .map_err(|error| format!("{}: {error} in <style>", location(node.range().start)))?;
         }
     }
     if !references.is_subset(&ids) {
-        return Err("SVG references an unknown local ID");
+        return Err("SVG references an unknown local ID".into());
     }
     fn write(node: roxmltree::Node<'_, '_>, output: &mut String) {
         if node.is_text() {
@@ -346,7 +399,7 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
     let mut output = String::new();
     write(root, &mut output);
     if output.len() > MAX_BYTES {
-        return Err("serialized SVG exceeds the byte limit");
+        return Err("serialized SVG exceeds the byte limit".into());
     }
     Ok(output.into_bytes())
 }
@@ -362,6 +415,45 @@ mod tests {
         assert!(output.contains("xlink:href=\"#shape\""));
         assert!(!output.contains("<?xml"));
     }
+
+    #[test]
+    fn diagnostics_identify_markup_without_exposing_values() {
+        for (markup, reason) in [
+            (
+                r#"<svg style="max-width: 12px"/>"#,
+                "unsupported CSS property 'max-width' on <svg>",
+            ),
+            (
+                "<style>#diagram .actor {fill:blue}</style>",
+                "unsupported CSS selector '#diagram .actor'",
+            ),
+            (
+                "<style>g{filter:url(secret)}</style>",
+                "unsupported CSS property 'filter'",
+            ),
+            ("<mask/>", "unsupported element <mask>"),
+            ("<script/>", "prohibited element <script>"),
+            (
+                r#"<rect name="secret"/>"#,
+                "unsupported attribute 'name' on <rect>",
+            ),
+            (
+                r#"<rect onclick="secret"/>"#,
+                "prohibited event attribute 'onclick' on <rect>",
+            ),
+            (
+                r#"<use href="https://example.org/secret"/>"#,
+                "expected a local ID",
+            ),
+        ] {
+            let svg = format!("<svg xmlns=\"{SVG}\">\n{markup}</svg>");
+            let message = validate(svg.as_bytes()).unwrap_err();
+            assert!(message.starts_with("2:"), "{message}");
+            assert!(message.contains(reason), "{message}");
+            assert!(!message.contains("secret"));
+        }
+    }
+
     #[test]
     fn executable_external_and_escaped_css_are_rejected() {
         for content in [
