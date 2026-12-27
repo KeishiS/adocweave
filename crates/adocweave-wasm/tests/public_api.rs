@@ -10,18 +10,15 @@ use adocweave_wasm::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-fn assert_omits_and_round_trips<T>(value: &T, omitted: &[&str])
+fn round_trip<T>(value: &T) -> serde_json::Value
 where
     T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,
 {
     let json = serde_json::to_value(value).expect("serialize public value");
-    let object = json.as_object().expect("public value serializes as object");
-    for field in omitted {
-        assert!(!object.contains_key(*field), "{field} was serialized");
-    }
-    let decoded: T = serde_json::from_value(json)
+    let decoded: T = serde_json::from_value(json.clone())
         .unwrap_or_else(|error| panic!("serialized public value did not deserialize: {error}"));
     assert_eq!(&decoded, value);
+    json
 }
 
 #[test]
@@ -156,8 +153,7 @@ fn public_request_types_are_constructible_with_struct_literals() {
         resources: Some(resources),
     };
 
-    assert_eq!(request.source.text, "Text");
-    let serialized = serde_json::to_value(&request).expect("serialize public request hierarchy");
+    let serialized = round_trip(&request);
     assert_eq!(
         serialized["products"],
         serde_json::json!([
@@ -169,9 +165,6 @@ fn public_request_types_are_constructible_with_struct_literals() {
         ])
     );
     assert!(!contains_null(&serialized));
-    let decoded: AnalyzeRequest =
-        serde_json::from_value(serialized).expect("deserialize public request hierarchy");
-    assert_eq!(decoded, request);
 }
 
 fn contains_null(value: &serde_json::Value) -> bool {
@@ -199,7 +192,7 @@ fn request_serialization_uses_omission_defaults_and_bibliography_null() {
         policy: None,
         resources: Some(resources),
     };
-    let value = serde_json::to_value(&request).expect("serialize request");
+    let value = round_trip(&request);
     assert_eq!(
         value,
         serde_json::json!({
@@ -208,134 +201,66 @@ fn request_serialization_uses_omission_defaults_and_bibliography_null() {
             "resources": { "bibliography": null }
         })
     );
-    assert_eq!(
-        serde_json::from_value::<AnalyzeRequest>(value).expect("round-trip request"),
-        request
-    );
 }
 
 #[test]
-fn omission_only_public_fields_serialize_without_null_and_round_trip() {
-    assert_omits_and_round_trips(
-        &ReferenceOutcome::Resolved {
-            href: "chapter.adoc".to_owned(),
-            display_text: None,
-            notices: Vec::new(),
-        },
-        &["displayText"],
-    );
-    assert_omits_and_round_trips(
-        &ResourceOutcome::Resolved {
-            href: "image.png".to_owned(),
-            media_type: "image/png".to_owned(),
-            byte_length: None,
-        },
-        &["byteLength"],
-    );
-    assert_omits_and_round_trips(
-        &CitationSegment {
-            text: "citation".to_owned(),
-            anchor: None,
-        },
-        &["anchor"],
-    );
-    assert_omits_and_round_trips(
-        &GeneratedBibliographyEntry {
-            citation_key: "key".to_owned(),
-            text: "entry".to_owned(),
-            label: None,
-            number: None,
-        },
-        &["label", "number"],
-    );
-}
-
-#[test]
-fn optional_collection_defaults_serialize_as_empty_arrays_and_round_trip() {
-    let reference = ReferenceOutcome::Resolved {
+fn optional_fields_are_omitted_but_empty_collections_remain_arrays() {
+    let reference = round_trip(&ReferenceOutcome::Resolved {
         href: "chapter.adoc".to_owned(),
         display_text: None,
         notices: Vec::new(),
-    };
-    let citation = CitationOutcome::Resolved {
+    });
+    assert!(reference.get("displayText").is_none());
+    assert_eq!(reference["notices"], serde_json::json!([]));
+
+    let resource = round_trip(&ResourceOutcome::Resolved {
+        href: "image.png".to_owned(),
+        media_type: "image/png".to_owned(),
+        byte_length: None,
+    });
+    assert!(resource.get("byteLength").is_none());
+
+    let segment = round_trip(&CitationSegment {
+        text: "citation".to_owned(),
+        anchor: None,
+    });
+    assert!(segment.get("anchor").is_none());
+    let citation = round_trip(&CitationOutcome::Resolved {
         segments: Vec::new(),
-    };
-    let bibliography = GeneratedBibliography {
+    });
+    assert_eq!(citation["segments"], serde_json::json!([]));
+
+    let entry = round_trip(&GeneratedBibliographyEntry {
+        citation_key: "key".to_owned(),
+        text: "entry".to_owned(),
+        label: None,
+        number: None,
+    });
+    assert!(entry.get("label").is_none());
+    assert!(entry.get("number").is_none());
+    let bibliography = round_trip(&GeneratedBibliography {
         title: "References".to_owned(),
         entries: Vec::new(),
-    };
-
-    for (value, field) in [
-        (
-            serde_json::to_value(&reference).expect("serialize reference"),
-            "notices",
-        ),
-        (
-            serde_json::to_value(&citation).expect("serialize citation"),
-            "segments",
-        ),
-        (
-            serde_json::to_value(&bibliography).expect("serialize bibliography"),
-            "entries",
-        ),
-    ] {
-        assert_eq!(value[field], serde_json::json!([]));
-    }
-    assert_eq!(
-        serde_json::from_value::<ReferenceOutcome>(
-            serde_json::to_value(&reference).expect("serialize reference")
-        )
-        .expect("deserialize reference"),
-        reference
-    );
-    assert_eq!(
-        serde_json::from_value::<CitationOutcome>(
-            serde_json::to_value(&citation).expect("serialize citation")
-        )
-        .expect("deserialize citation"),
-        citation
-    );
-    assert_eq!(
-        serde_json::from_value::<GeneratedBibliography>(
-            serde_json::to_value(&bibliography).expect("serialize bibliography")
-        )
-        .expect("deserialize bibliography"),
-        bibliography
-    );
+    });
+    assert_eq!(bibliography["entries"], serde_json::json!([]));
 }
 
 #[test]
-fn attribute_maps_serialize_string_and_null_values_and_round_trip() {
+fn attribute_maps_preserve_the_difference_between_set_and_unset() {
     let attributes = BTreeMap::from([
         ("set".to_owned(), Some("value".to_owned())),
         ("unset".to_owned(), None),
     ]);
-    let source = SourceInput {
+    let source = round_trip(&SourceInput {
         text: "Text".to_owned(),
         id: None,
         attributes: Some(attributes.clone()),
-    };
-    let source_json = serde_json::to_value(&source).expect("serialize source attributes");
-    assert_eq!(
-        source_json["attributes"],
-        serde_json::json!({ "set": "value", "unset": null })
-    );
-    assert_eq!(
-        serde_json::from_value::<SourceInput>(source_json).expect("deserialize source attributes"),
-        source
-    );
-
-    let policy = Policy {
+    });
+    let policy = round_trip(&Policy {
         protected_attributes: Some(attributes),
         ..Policy::default()
-    };
-    let policy_json = serde_json::to_value(&policy).expect("serialize protected attributes");
-    assert_eq!(
-        policy_json["protectedAttributes"],
-        serde_json::json!({ "set": "value", "unset": null })
-    );
-    assert_eq!(
-        serde_json::from_value::<Policy>(policy_json).expect("deserialize protected attributes"),
-        policy
-    );
+    });
+    let expected = serde_json::json!({ "set": "value", "unset": null });
+    assert_eq!(source["attributes"], expected);
+    assert_eq!(policy["protectedAttributes"], expected);
 }

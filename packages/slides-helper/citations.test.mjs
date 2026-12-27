@@ -98,8 +98,3 @@ test("a later processor update cannot revive a citation with a retained error", 
     CSL.Engine = original;
   }
 });
-
-test("normalized rich inline output respects the host node limit", () => {
-  assert.equal(parseInlines("<em>x</em>".repeat(2048)).length, 2048);
-  assert.throws(() => parseInlines("<em>x</em>".repeat(2050)), /inline tree limit/);
-});

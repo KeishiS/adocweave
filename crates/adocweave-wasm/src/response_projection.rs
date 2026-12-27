@@ -361,21 +361,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn output_limit_uses_the_public_error_code() {
-        let response = AnalyzeResult {
-            html: Some("text".to_owned()),
-            ..AnalyzeResult::default()
-        };
-        assert_eq!(
-            enforce_output_limit(&response, 1)
-                .expect_err("response exceeds one byte")
-                .code,
-            "output-limit-exceeded"
-        );
-    }
-
-    #[test]
-    fn output_limit_counts_the_exact_serialized_size_without_a_buffer() {
+    fn output_limit_accepts_the_exact_serialized_size_and_reports_overflow() {
         let response = AnalyzeResult {
             html: Some("日本語 text".to_owned()),
             ..AnalyzeResult::default()
@@ -385,6 +371,7 @@ mod tests {
             .len();
         enforce_output_limit(&response, exact).expect("exact limit");
         let error = enforce_output_limit(&response, exact - 1).expect_err("one byte below limit");
+        assert_eq!(error.code, "output-limit-exceeded");
         assert!(error.message.contains(&format!("actual {exact}")));
     }
 }

@@ -22,28 +22,26 @@ function dependencies(overrides: Partial<SelectionDependencies> = {}): Selection
   };
 }
 
-test("明示した絶対pathをPATHより先に選択します", async () => {
-  let pathSearches = 0;
+test("設定した絶対パスを優先し、設定を外すと自動取得せずにPATHから選びます", async () => {
   const configuredPath = resolve("explicit-adocweave");
-  const selected = await selectServer(
-    { configuredPath, storageDirectory },
-    dependencies({
-      findOnPath: async () => {
-        pathSearches += 1;
-        return resolve("path-adocweave");
-      },
-    }),
-  );
-  assert.deepEqual(selected, { command: configuredPath, source: "configured" });
-  assert.equal(pathSearches, 0);
-});
-
-test("設定がない場合はPATH上の絶対pathを選択します", async () => {
   const pathCandidate = resolve("path-adocweave");
-  assert.deepEqual(
-    await selectServer(options, dependencies({ findOnPath: async () => pathCandidate })),
-    { command: pathCandidate, source: "path" },
-  );
+  let pathSearches = 0;
+  const installed = dependencies({
+    findOnPath: async () => {
+      pathSearches += 1;
+      return pathCandidate;
+    },
+  });
+
+  assert.deepEqual(await selectServer({ configuredPath, storageDirectory }, installed), {
+    command: configuredPath,
+    source: "configured",
+  });
+  assert.equal(pathSearches, 0);
+  assert.deepEqual(await selectServer(options, installed), {
+    command: pathCandidate,
+    source: "path",
+  });
 });
 
 test("相対設定pathは取得へ倒さず拒否します", async () => {
@@ -65,21 +63,6 @@ test("PATH上の相対候補は採用せず、取得へ進みます", async () =
     ),
     { command: downloaded, source: "downloaded" },
   );
-});
-
-test("導入済みの実行ファイルがある間は自動取得を行いません", async () => {
-  const configuredPath = resolve("explicit-adocweave");
-  const pathCandidate = resolve("path-adocweave");
-  const failing = dependencies({ findOnPath: async () => pathCandidate });
-
-  assert.deepEqual(await selectServer({ configuredPath, storageDirectory }, failing), {
-    command: configuredPath,
-    source: "configured",
-  });
-  assert.deepEqual(await selectServer({ storageDirectory }, failing), {
-    command: pathCandidate,
-    source: "path",
-  });
 });
 
 test("どちらにも見つからない場合だけ自動取得へ進みます", async () => {

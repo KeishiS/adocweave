@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 
 import {
@@ -8,12 +9,11 @@ import {
   defaultAssetUrls,
   isAdocWeaveLifecycleError,
 } from "./index.mjs";
-import { WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
+import { validateWorkerMessage, WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
 
 class FakeWorker {
   static created = [];
   listeners = new Map();
-  removed = [];
   messages = [];
   terminated = false;
   autoReady = true;
@@ -24,7 +24,6 @@ class FakeWorker {
     this.listeners.get(type).add(listener);
   }
   removeEventListener(type, listener) {
-    this.removed.push([type, listener]);
     this.listeners.get(type)?.delete(listener);
   }
   postMessage(message) {
@@ -37,6 +36,12 @@ class FakeWorker {
     }
   }
   terminate() { this.terminated = true; }
+  assertReleased() {
+    assert.equal(this.terminated, true);
+    for (const [type, listeners] of this.listeners) {
+      assert.equal(listeners.size, 0, type + " listeners remain after termination");
+    }
+  }
   publish(data) {
     for (const listener of this.listeners.get("message") ?? []) listener({ data });
   }
@@ -68,7 +73,9 @@ function error(requestId, code = "invalid-request") {
 
 async function dispatched(worker) {
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return worker.messages.findLast((message) => message.type !== "init");
+  const message = worker.messages.findLast((item) => item.type !== "init");
+  assert.ok(validateWorkerMessage(message, "requests"));
+  return message;
 }
 
 test.beforeEach(() => { FakeWorker.created = []; });
@@ -111,16 +118,19 @@ test("parseConfig preserves the JSON text and shares the active request with ana
   const text = '{"schemaVersion":3,"schemaVersion":3}';
   const failed = instance.parseConfig(text);
   const worker = FakeWorker.created[0];
-  assert.deepEqual(await dispatched(worker), { type: "parseConfig", requestId: 1, payload: text });
+  const first = await dispatched(worker);
+  assert.equal(first.type, "parseConfig");
+  assert.equal(first.payload, text);
   await assert.rejects(instance.analyze({ source: { text: "T" }, products: ["html"] }),
     errorWithCode("analysis-in-progress"));
-  worker.publish(error(1, "invalid-config"));
+  worker.publish(error(first.requestId, "invalid-config"));
   await assert.rejects(failed, errorWithCode("invalid-config"));
   assert.equal(worker.terminated, false);
   const next = instance.parseConfig('{"schemaVersion":3}');
-  assert.equal((await dispatched(worker)).requestId, 2);
+  const second = await dispatched(worker);
+  assert.notEqual(second.requestId, first.requestId);
   const parsed = { settings: {}, projectOnly: [] };
-  worker.publish(result(2, parsed));
+  worker.publish(result(second.requestId, parsed));
   assert.deepEqual(await next, parsed);
   instance.dispose();
 });
@@ -136,13 +146,13 @@ test("parseConfig rejects non-text locally and restarts the Worker after cancell
   assert.equal((await dispatched(worker)).type, "parseConfig");
   controller.abort();
   await assert.rejects(first, errorWithCode("cancelled"));
-  assert.equal(worker.terminated, true);
+  worker.assertReleased();
   const pending = instance.parseConfig(text);
   const replacement = FakeWorker.created[1];
   assert.equal((await dispatched(replacement)).payload, text);
   instance.dispose();
   await assert.rejects(pending, errorWithCode("disposed"));
-  assert.equal(replacement.terminated, true);
+  replacement.assertReleased();
   await assert.rejects(instance.parseConfig(text), errorWithCode("disposed"));
 });
 
@@ -156,17 +166,17 @@ test("analyze sends one fixed snapshot with one requestId", async () => {
   const analysis = instance.analyze(request);
   const worker = FakeWorker.created[0];
   const message = await dispatched(worker);
+  assert.deepEqual(worker.messages.map(({ type }) => type), ["init", "analyze"]);
   assert.deepEqual(Object.keys(worker.messages[0]).sort(), [
     "moduleUrl", "protocolVersion", "type", "wasmUrl",
   ]);
   assert.deepEqual(Object.keys(message).sort(), [
     "payload", "requestId", "type",
   ]);
-  assert.equal(message.requestId, 1);
   assert.notEqual(message.payload, request);
   assert.notEqual(message.payload.source, request.source);
   assert.deepEqual(message.payload, request);
-  worker.publish(result(1, { html: "done" }));
+  worker.publish(result(message.requestId, { html: "done" }));
   assert.deepEqual(await analysis, { html: "done" });
   instance.dispose();
 });
@@ -230,11 +240,6 @@ test("public Worker client rejects accessors without cloning or invoking them", 
       return {};
     },
   });
-  const unsafeFirstClone = structuredClone(request);
-  structuredClone({ payload: request });
-  assert.equal(unsafeFirstClone.resources !== undefined, true);
-  assert.equal(getterCalls, 2);
-  getterCalls = 0;
   await assert.rejects(instance.analyze(request), (error) => {
     assert.equal(error.code, "invalid-request");
     assert.equal(error.message, "the analysis request must use plain data properties and supported values");
@@ -328,8 +333,7 @@ test("Abort during initialization settles and permits a fresh worker", async () 
   const oldWorker = FakeWorker.created[0];
   controller.abort();
   await assert.rejects(aborted, errorWithCode("cancelled"));
-  assert.equal(oldWorker.terminated, true);
-  assert.equal(oldWorker.removed.length, 3);
+  oldWorker.assertReleased();
 
   const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
@@ -342,28 +346,22 @@ test("Abort during initialization settles and permits a fresh worker", async () 
 
 test("Abort during execution removes its listener and starts fresh next time", async () => {
   const controller = new AbortController();
-  let added = 0;
-  let removed = 0;
-  const originalAdd = controller.signal.addEventListener.bind(controller.signal);
-  const originalRemove = controller.signal.removeEventListener.bind(controller.signal);
-  controller.signal.addEventListener = (...args) => { ++added; return originalAdd(...args); };
-  controller.signal.removeEventListener = (...args) => { ++removed; return originalRemove(...args); };
-
   const instance = client();
   const analysis = instance.analyze({ source: { text: "first" }, products: ["html"] }, { signal: controller.signal });
   const oldWorker = FakeWorker.created[0];
   await dispatched(oldWorker);
   controller.abort();
   await assert.rejects(analysis, errorWithCode("cancelled"));
-  assert.equal(oldWorker.terminated, true);
-  assert.equal(added, 1);
-  assert.equal(removed, 1);
+  oldWorker.assertReleased();
+  assert.deepEqual(getEventListeners(controller.signal, "abort"), []);
 
-  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
+  const { signal } = new AbortController();
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] }, { signal });
   const newWorker = FakeWorker.created[1];
   const message = await dispatched(newWorker);
   newWorker.publish(result(message.requestId));
   await next;
+  assert.deepEqual(getEventListeners(signal, "abort"), []);
   instance.dispose();
 });
 
@@ -378,7 +376,7 @@ test("ordinary WASM errors settle the Promise and reuse the worker", async () =>
 
   const second = instance.analyze({ source: { text: "good" }, products: ["html"] });
   const secondMessage = await dispatched(worker);
-  assert.equal(secondMessage.requestId, firstMessage.requestId + 1);
+  assert.notEqual(secondMessage.requestId, firstMessage.requestId);
   worker.publish(result(secondMessage.requestId));
   await second;
   assert.equal(FakeWorker.created.length, 1);
@@ -395,7 +393,7 @@ test("initialization errors settle the Promise and start fresh next time", async
     error: { code: "worker-failed", message: "WASM initialization failed" },
   });
   await assert.rejects(failed, errorWithCode("worker-failed"));
-  assert.equal(oldWorker.terminated, true);
+  oldWorker.assertReleased();
 
   const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
@@ -417,7 +415,7 @@ test("fatal responses discard the worker and the next request starts fresh", asy
     error: { code: "wasm-trapped", message: "unreachable" },
   });
   await assert.rejects(first, errorWithCode("wasm-trapped"));
-  assert.equal(oldWorker.terminated, true);
+  oldWorker.assertReleased();
 
   const next = instance.analyze({ source: { text: "fresh" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
@@ -454,7 +452,7 @@ test("a mismatched requestId rejects and discards the current worker", async () 
   const message = await dispatched(worker);
   worker.publish(result(message.requestId + 1));
   await assert.rejects(analysis, errorWithCode("worker-failed"));
-  assert.equal(worker.terminated, true);
+  worker.assertReleased();
   instance.dispose();
 });
 
@@ -473,8 +471,7 @@ test("an invalid or obsolete worker response settles and discards the worker", a
         ? "unsupported-worker-protocol"
         : "worker-failed"),
     );
-    assert.equal(worker.terminated, true);
-    assert.equal(worker.removed.length, 3);
+    worker.assertReleased();
     instance.dispose();
   }
 });
@@ -493,7 +490,7 @@ test("initialization responses are rejected after analysis starts", async () => 
     await dispatched(worker);
     worker.publish(response);
     await assert.rejects(analysis, errorWithCode("worker-failed"));
-    assert.equal(worker.terminated, true);
+    worker.assertReleased();
     instance.dispose();
   }
 });
@@ -505,7 +502,7 @@ test("constructor, init postMessage, and worker errors settle the active Promise
   class PostMessageFailure extends FakeWorker { postMessage() { throw new Error("postMessage failed"); } }
   const postFailure = client(PostMessageFailure);
   await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
-  assert.equal(FakeWorker.created.at(-1).terminated, true);
+  FakeWorker.created.at(-1).assertReleased();
 
   const workerFailure = client();
   const analysis = workerFailure.analyze({ source: { text: "text" }, products: ["html"] });
@@ -513,7 +510,7 @@ test("constructor, init postMessage, and worker errors settle the active Promise
   await dispatched(worker);
   worker.fail();
   await assert.rejects(analysis, errorWithCode("worker-failed"));
-  assert.equal(worker.terminated, true);
+  worker.assertReleased();
 });
 
 test("analyze postMessage and message decoding failures settle the active Promise", async () => {
@@ -525,7 +522,7 @@ test("analyze postMessage and message decoding failures settle the active Promis
   }
   const postFailure = client(AnalyzePostFailure);
   await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
-  assert.equal(FakeWorker.created.at(-1).terminated, true);
+  FakeWorker.created.at(-1).assertReleased();
 
   const decodingFailure = client();
   const analysis = decodingFailure.analyze({ source: { text: "text" }, products: ["html"] });
@@ -533,7 +530,7 @@ test("analyze postMessage and message decoding failures settle the active Promis
   await dispatched(worker);
   worker.messageFail();
   await assert.rejects(analysis, errorWithCode("worker-failed"));
-  assert.equal(worker.terminated, true);
+  worker.assertReleased();
 });
 
 test("dispose settles the active Promise and removes all worker listeners", async () => {
@@ -542,8 +539,8 @@ test("dispose settles the active Promise and removes all worker listeners", asyn
   const worker = FakeWorker.created[0];
   instance.dispose();
   await assert.rejects(analysis, errorWithCode("disposed"));
-  assert.equal(worker.terminated, true);
-  assert.equal(worker.removed.length, 3);
+  worker.assertReleased();
+
   await assert.rejects(instance.analyze({ source: { text: "again" }, products: ["html"] }), errorWithCode("disposed"));
 });
 

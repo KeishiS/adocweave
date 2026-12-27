@@ -13,14 +13,6 @@ test("同梱WebAssemblyの位置を入口からの相対で求める", () => {
   assert.equal(wasmUrl.href, "file:///pkg/wasm/adocweave_wasm_bg.wasm");
 });
 
-test("要求を一回の走査で固定したsnapshotとして渡す", () => {
-  const request = { source: { text: "= T\n" }, products: ["html"] };
-  const payload = analysisPayload(request);
-  assert.notEqual(payload, request);
-  assert.notEqual(payload.source, request.source);
-  assert.deepEqual(payload, request);
-});
-
 test("Workerで受け取ったデータは再複製せずに検査する", () => {
   const request = { source: { text: "Text" }, products: ["symbols"] };
   const received = structuredClone(analysisPayload(request));
@@ -118,23 +110,6 @@ test("structured cloneでplain objectへ変わるinstanceを共通境界で拒�
     () => analysisPayload(new CustomRequest()),
     (error) => error.code === "invalid-request",
   );
-});
-
-test("accessorを実行せずWorkerとdirectの共通境界で拒否する", () => {
-  let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: ["html"] };
-  Object.defineProperty(request, "resources", {
-    enumerable: true,
-    get() {
-      getterCalls += 1;
-      return {};
-    },
-  });
-  assert.throws(
-    () => analysisPayload(request),
-    (error) => error.code === "invalid-request",
-  );
-  assert.equal(getterCalls, 0);
 });
 
 test("direct入口はaccessorをWASMへ渡さず共通errorを返す", async () => {
