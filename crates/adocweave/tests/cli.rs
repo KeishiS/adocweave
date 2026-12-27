@@ -106,8 +106,8 @@ fn stop_preview(child: &mut std::process::Child) {
 fn configured_resource_limit_rejects_root_before_processing() {
     let root = tempfile::tempdir().expect("root");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 4\nmax-resource-bytes = 4\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":4,"maxResourceBytes":4}}}"#,
     )
     .expect("configuration");
     std::fs::write(root.path().join("document.adoc"), "12345").expect("document");
@@ -133,8 +133,8 @@ fn each_kind_of_failure_reports_its_own_exit_code() {
     std::fs::write(root.path().join("broken.adoc"), "= Title\n\n<<missing>>\n")
         .expect("document with a diagnostic");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 4\nmax-resource-bytes = 4\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":4,"maxResourceBytes":4}}}"#,
     )
     .expect("configuration");
     let run = |arguments: &[&str]| {
@@ -178,8 +178,8 @@ fn configured_stylesheet_limit_uses_the_limit_exit_code() {
     std::fs::write(root.path().join("document.adoc"), "x\n").expect("document");
     std::fs::write(root.path().join("large.css"), "0123456789").expect("stylesheet");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 64\nmax-resource-bytes = 4\n[html]\nstylesheet-files = [\"large.css\"]\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":64,"maxResourceBytes":4},"stylesheetFiles":["large.css"]}}"#,
     )
     .expect("configuration");
 
@@ -221,15 +221,15 @@ fn only_a_misused_command_is_pointed_at_the_help_text() {
 #[test]
 fn configured_resource_limit_bounds_standard_input_while_reading() {
     let root = tempfile::tempdir().expect("root");
-    let config = root.path().join(".adocweave.toml");
+    let config = root.path().join(".adocweave.json");
     std::fs::write(
         &config,
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 4\nmax-resource-bytes = 4\n",
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":4,"maxResourceBytes":4}}}"#,
     )
     .expect("configuration");
     let mut child = adocweave()
         .current_dir(root.path())
-        .args(["check", "--config", ".adocweave.toml", "-"])
+        .args(["check", "--config", ".adocweave.json", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -257,8 +257,8 @@ fn explicit_primary_parent_does_not_expand_include_root_authority() {
     let includes = root.path().join("includes");
     std::fs::create_dir(&includes).expect("include root");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\"includes\"]\nmax-files = 2\nmax-total-bytes = 128\nmax-resource-bytes = 128\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["includes"],"maxFiles":2,"maxTotalBytes":128,"maxResourceBytes":128}}}"#,
     )
     .expect("configuration");
     std::fs::write(
@@ -302,8 +302,8 @@ fn explicit_primary_parent_does_not_expand_include_root_authority() {
 fn analysis_resource_count_includes_root_and_includes() {
     let root = tempfile::tempdir().expect("root");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\nmax-files = 1\nmax-total-bytes = 64\nmax-resource-bytes = 64\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["."],"maxFiles":1,"maxTotalBytes":64,"maxResourceBytes":64}}}"#,
     )
     .expect("configuration");
     std::fs::write(
@@ -340,10 +340,8 @@ fn multi_project_scan_applies_file_limits_per_resolved_scope() {
         let project = root.path().join(name);
         std::fs::create_dir(&project).expect("project directory");
         std::fs::write(
-            project.join(".adocweave.toml"),
-            format!(
-                "schema-version = 2\n[resources]\nmax-files = {FILES_PER_PROJECT}\nmax-total-bytes = 1048576\nmax-resource-bytes = 1024\n"
-            ),
+            project.join(".adocweave.json"),
+            serde_json::json!({"schemaVersion": 3, "project": {"resources": {"maxFiles": FILES_PER_PROJECT, "maxTotalBytes": 1048576, "maxResourceBytes": 1024}}}).to_string(),
         )
         .expect("configuration");
         for index in 0..FILES_PER_PROJECT {
@@ -383,8 +381,8 @@ fn multi_path_byte_budget_is_shared_only_within_the_resolved_project() {
     let same = root.path().join("same");
     std::fs::create_dir(&same).expect("same project");
     std::fs::write(
-        same.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 4\nmax-total-bytes = 3\nmax-resource-bytes = 3\n",
+        same.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":4,"maxTotalBytes":3,"maxResourceBytes":3}}}"#,
     )
     .expect("same config");
     std::fs::write(same.join("a.adoc"), "aa").expect("first");
@@ -406,8 +404,8 @@ fn multi_path_byte_budget_is_shared_only_within_the_resolved_project() {
         let project = root.path().join(name);
         std::fs::create_dir(&project).expect("project");
         std::fs::write(
-            project.join(".adocweave.toml"),
-            "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 3\nmax-resource-bytes = 3\n",
+            project.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":3,"maxResourceBytes":3}}}"#,
         )
         .expect("config");
         std::fs::write(project.join("document.adoc"), "xx").expect("document");
@@ -439,8 +437,8 @@ fn multi_path_include_budget_is_shared_only_within_the_resolved_project() {
     let same_files = root.path().join("same-files");
     std::fs::create_dir(&same_files).expect("file-limit project");
     std::fs::write(
-        same_files.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\nmax-files = 3\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n",
+        same_files.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["."],"maxFiles":3,"maxTotalBytes":1024,"maxResourceBytes":1024}}}"#,
     )
     .expect("file-limit config");
     std::fs::write(same_files.join("a.adoc"), FIRST_SOURCE).expect("first primary");
@@ -469,10 +467,8 @@ fn multi_path_include_budget_is_shared_only_within_the_resolved_project() {
     std::fs::create_dir(&same_bytes).expect("byte-limit project");
     let byte_limit = FIRST_SOURCE.len() + PART.len() + SECOND_SOURCE.len();
     std::fs::write(
-        same_bytes.join(".adocweave.toml"),
-        format!(
-            "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\nmax-files = 4\nmax-total-bytes = {byte_limit}\nmax-resource-bytes = {byte_limit}\n"
-        ),
+        same_bytes.join(".adocweave.json"),
+        serde_json::json!({"schemaVersion": 3, "project": {"resources": {"include": true, "roots": ["."], "maxFiles": 4, "maxTotalBytes": byte_limit, "maxResourceBytes": byte_limit}}}).to_string(),
     )
     .expect("byte-limit config");
     std::fs::write(same_bytes.join("a.adoc"), FIRST_SOURCE).expect("first primary");
@@ -503,10 +499,8 @@ fn multi_path_include_budget_is_shared_only_within_the_resolved_project() {
         std::fs::create_dir(&project).expect("independent project");
         let project_limit = PROJECT_SOURCE.len() + PART.len();
         std::fs::write(
-            project.join(".adocweave.toml"),
-            format!(
-                "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\nmax-files = 2\nmax-total-bytes = {project_limit}\nmax-resource-bytes = {project_limit}\n"
-            ),
+            project.join(".adocweave.json"),
+            serde_json::json!({"schemaVersion": 3, "project": {"resources": {"include": true, "roots": ["."], "maxFiles": 2, "maxTotalBytes": project_limit, "maxResourceBytes": project_limit}}}).to_string(),
         )
         .expect("independent config");
         std::fs::write(project.join("root.adoc"), PROJECT_SOURCE).expect("primary");
@@ -927,8 +921,8 @@ fn preview_serves_and_recovers_from_an_initial_include_read_failure() {
 #[test]
 fn preview_recovers_after_an_invalid_configuration_is_fixed() {
     let root = tempfile::tempdir().expect("root");
-    let config = root.path().join(".adocweave.toml");
-    std::fs::write(&config, "not valid TOML = [\n").expect("invalid configuration");
+    let config = root.path().join(".adocweave.json");
+    std::fs::write(&config, "{invalid JSON\n").expect("invalid configuration");
     std::fs::write(root.path().join("document.adoc"), "= RECOVERED_CONFIG\n").expect("document");
     let mut child = adocweave()
         .current_dir(root.path())
@@ -947,7 +941,7 @@ fn preview_recovers_after_an_invalid_configuration_is_fixed() {
     let address = preview_address(child.stderr.as_mut().expect("preview stderr"));
 
     assert!(preview_get(address, "/document").contains("Preview error"));
-    std::fs::write(&config, "schema-version = 2\n").expect("fixed configuration");
+    std::fs::write(&config, r#"{"schemaVersion":3}"#).expect("fixed configuration");
     preview_wait_contains(address, "/document", "RECOVERED_CONFIG");
 
     stop_preview(&mut child);
@@ -958,8 +952,8 @@ fn preview_recovers_after_an_invalid_configuration_is_fixed() {
 fn preview_recovers_after_a_configured_stylesheet_is_created() {
     let root = tempfile::tempdir().expect("root");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nstylesheet-files = [\"theme.css\"]\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"stylesheetFiles":["theme.css"]}}"#,
     )
     .expect("configuration");
     std::fs::write(root.path().join("document.adoc"), "= Preview\n").expect("document");
@@ -991,10 +985,10 @@ fn preview_recovers_after_a_configured_stylesheet_is_created() {
 #[test]
 fn preview_reloads_configuration_changes() {
     let root = tempfile::tempdir().expect("root");
-    let config = root.path().join(".adocweave.toml");
+    let config = root.path().join(".adocweave.json");
     std::fs::write(
         &config,
-        "schema-version = 2\n[html]\nstylesheet-urls = [\"https://one.example/theme.css\"]\n",
+        r#"{"schemaVersion":3,"project":{"stylesheetUrls":["https://one.example/theme.css"]}}"#,
     )
     .expect("configuration");
     std::fs::write(root.path().join("document.adoc"), "= Preview\n").expect("document");
@@ -1017,7 +1011,7 @@ fn preview_reloads_configuration_changes() {
     assert!(preview_get(address, "/document").contains("one.example"));
     std::fs::write(
         &config,
-        "schema-version = 2\n[html]\nstylesheet-urls = [\"https://two.example/theme.css\"]\n",
+        r#"{"schemaVersion":3,"project":{"stylesheetUrls":["https://two.example/theme.css"]}}"#,
     )
     .expect("updated configuration");
     let response = preview_wait_contains(address, "/document", "two.example");
@@ -1031,8 +1025,8 @@ fn preview_reloads_configuration_changes() {
 fn preview_recovers_after_a_document_exceeds_then_returns_under_its_limit() {
     let root = tempfile::tempdir().expect("root");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 8\nmax-total-bytes = 4096\nmax-resource-bytes = 128\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":8,"maxTotalBytes":4096,"maxResourceBytes":128}}}"#,
     )
     .expect("configuration");
     let document = root.path().join("document.adoc");
@@ -1600,14 +1594,14 @@ fn html_macro_settings_are_independent_and_apply_only_to_regular_html() {
 
     for (ui, space) in [(false, false), (true, false), (false, true), (true, true)] {
         std::fs::write(
-            root.path().join(".adocweave.toml"),
-            format!("schema-version = 2\n[html]\nrender-ui-macros = {ui}\npreserve-cjk-macro-space = {space}\n"),
+            root.path().join(".adocweave.json"),
+            serde_json::json!({"schemaVersion": 3, "settings": {"html": {"renderUiMacros": ui, "preserveCjkMacroSpace": space}}}).to_string(),
         )
         .expect("configuration");
         let config: serde_json::Value =
             serde_json::from_str(&run(&["config", "show"])).expect("config");
-        assert_eq!(config["html"]["renderUiMacros"], ui);
-        assert_eq!(config["html"]["preserveCjkMacroSpace"], space);
+        assert_eq!(config["settings"]["html"]["renderUiMacros"], ui);
+        assert_eq!(config["settings"]["html"]["preserveCjkMacroSpace"], space);
         let html = run(&["convert", "manual.adoc"]);
         assert_eq!(html.contains("<kbd>Ctrl+C</kbd>"), ui);
         assert_eq!(html.contains(r#"<span class="button">保存</span>"#), ui);
@@ -1646,8 +1640,8 @@ fn bibliography_labels_are_opt_in_for_regular_html_only() {
     )
     .expect("source");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nbibliography-labels = true\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"settings":{"html":{"bibliographyLabels":true}}}"#,
     )
     .expect("configuration");
     let convert = |args: &[&str]| {
@@ -1683,8 +1677,8 @@ fn convert_preserves_notes_as_a_regular_role_without_a_render_error() {
     )
     .expect("source");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nroles = [\"notes\"]\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"settings":{"html":{"roles":["notes"]}}}"#,
     )
     .expect("configuration");
 
@@ -1858,7 +1852,7 @@ fn invalid_project_config_fails_regardless_of_threshold_and_output_format() {
         .as_nanos();
     let root = std::env::temp_dir().join(format!("adocweave-invalid-config-ci-{unique}"));
     std::fs::create_dir(&root).expect("create project");
-    std::fs::write(root.join(".adocweave.toml"), "schema-version = 1\n")
+    std::fs::write(root.join(".adocweave.json"), r#"{"schemaVersion":2}"#)
         .expect("write obsolete config");
     std::fs::write(root.join("document.adoc"), "content\n").expect("write document");
 
@@ -1881,7 +1875,7 @@ fn invalid_project_config_fails_regardless_of_threshold_and_output_format() {
         );
         assert!(output.stdout.is_empty(), "{format}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("schema-version"),
+            String::from_utf8_lossy(&output.stderr).contains("schemaVersion"),
             "{format}"
         );
     }
@@ -1985,6 +1979,102 @@ fn check_rejects_unknown_ci_contract_values() {
 }
 
 #[test]
+fn portable_settings_preserve_diagnostic_positions_and_html_options() {
+    let root = tempfile::tempdir().unwrap();
+    let manual = include_str!("../../../fixtures/config/portable/manual.adoc");
+    std::fs::write(root.path().join("manual.adoc"), manual).unwrap();
+    std::fs::write(
+        root.path().join(".adocweave.json"),
+        include_str!("../../../fixtures/config/portable/.adocweave.json"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        adocweave()
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let report = run(&["check", "--format", "json", "manual.adoc"]);
+    assert_eq!(report.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "macro-boundary");
+    assert_eq!(diagnostics[0]["severity"], "error");
+    let start = manual.find("footnote:").unwrap();
+    assert_eq!(
+        diagnostics[0]["range"],
+        serde_json::json!({"start":start, "end":start+8})
+    );
+    let converted = run(&["convert", "--complete", "manual.adoc"]);
+    assert!(converted.status.success());
+    let html = String::from_utf8(converted.stdout).unwrap();
+    assert!(html.contains(r#"<p class="role-memo"><kbd>Ctrl+C</kbd>"#));
+    assert!(html.contains("これは <a "));
+    assert!(html.contains(r#"class="bibliography-anchor">[Guide]</span>"#));
+}
+
+#[test]
+fn a_cli_rule_override_preserves_the_nearest_configuration_severity() {
+    let root = tempfile::tempdir().unwrap();
+    let docs = root.path().join("docs");
+    std::fs::create_dir(&docs).unwrap();
+    let source = "説明です。footnote:[例]\n";
+    std::fs::write(root.path().join("root.adoc"), source).unwrap();
+    std::fs::write(docs.join("manual.adoc"), source).unwrap();
+    std::fs::write(
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        docs.join(".adocweave.json"),
+        r#"{
+        "schemaVersion": 3,
+        "settings": {"lint": {"rules": {"macro-boundary": {"severity": "error"}}}}
+    }"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        adocweave()
+            .current_dir(root.path())
+            .args(["check", "--format", "json"])
+            .args(args)
+            .args(["root.adoc", "docs/manual.adoc"])
+            .output()
+            .unwrap()
+    };
+    let defaults = run(&[]);
+    assert!(defaults.status.success());
+    assert_eq!(defaults.stdout, b"[]");
+    let enabled = run(&["--enable-rule", "macro-boundary"]);
+    assert_eq!(enabled.status.code(), Some(1));
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&enabled.stdout).unwrap();
+    assert_eq!(diagnostics.len(), 2);
+    for item in diagnostics {
+        assert_eq!(item["code"], "macro-boundary");
+        assert_eq!(
+            item["severity"],
+            if item["sourceId"] == "root.adoc" {
+                "warning"
+            } else {
+                "error"
+            }
+        );
+    }
+    assert!(
+        run(&[
+            "--config",
+            ".adocweave.json",
+            "--enable-rule",
+            "macro-boundary"
+        ])
+        .status
+        .success()
+    );
+}
+
+#[test]
 fn project_config_is_discovered_and_can_be_disabled_explicitly() {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1994,8 +2084,8 @@ fn project_config_is_discovered_and_can_be_disabled_explicitly() {
     let docs = root.join("docs");
     std::fs::create_dir_all(&docs).expect("create project");
     std::fs::write(
-        root.join(".adocweave.toml"),
-        include_str!("../../../fixtures/config/shared-v2/.adocweave.toml"),
+        root.join(".adocweave.json"),
+        include_str!("../../../fixtures/config/shared-v3/.adocweave.json"),
     )
     .expect("write config");
     std::fs::write(docs.join("manual.adoc"), "One\n\nTwo\n").expect("write document");
@@ -2028,8 +2118,8 @@ fn project_config_bounds_cli_diagnostics_before_json_projection() {
     let root = std::env::temp_dir().join(format!("adocweave-config-limit-cli-{unique}"));
     std::fs::create_dir(&root).expect("create project");
     std::fs::write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[lint]\nmax-line-length = 4\nmax-diagnostics = 1\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"settings":{"lint":{"maxLineLength":4}},"project":{"maxLintDiagnostics":1}}"#,
     )
     .expect("write config");
     std::fs::write(root.join("manual.adoc"), "long \n*x\n").expect("write document");
@@ -2062,8 +2152,8 @@ fn commands_validate_only_the_configuration_paths_they_consume() {
     let root = std::env::temp_dir().join(format!("adocweave-config-scope-{unique}"));
     std::fs::create_dir(&root).expect("create project");
     std::fs::write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[html]\ncomplete = true\nstylesheet-files = [\"missing.css\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"settings":{"html":{"documentMode":"complete"}},"project":{"stylesheetFiles":["missing.css"]}}"#,
     )
     .expect("write config");
     std::fs::write(root.join("manual.adoc"), "text\n").expect("write document");
@@ -2095,8 +2185,8 @@ fn configured_include_accepts_explicit_roots_without_a_redundant_flag() {
     let root = std::env::temp_dir().join(format!("adocweave-config-include-{unique}"));
     std::fs::create_dir(&root).expect("create project");
     std::fs::write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true}}}"#,
     )
     .expect("write config");
     std::fs::write(root.join("manual.adoc"), "include::part.adoc[]\n").expect("root");
@@ -2125,16 +2215,24 @@ fn config_show_reports_source_and_redacts_attribute_values() {
         .as_nanos();
     let root = std::env::temp_dir().join(format!("adocweave-config-show-{unique}"));
     std::fs::create_dir(&root).expect("create project");
-    let config = root.join("project.toml");
+    let config = root.join("project.json");
     std::fs::write(
         &config,
-        "schema-version = 2\n[analysis.attributes.token]\nvalue = \"do-not-print\"\n[math]\nextensions = [\"mathtools\", \"color\"]\n",
+        r#"{
+            "schemaVersion": 3,
+            "settings": {"syntaxMode": "strict", "html": {"documentMode": "complete"}},
+            "project": {
+                "attributes": {"token": {"value": "do-not-print"}, "hidden": {"unset": true}},
+                "maxLintDiagnostics": 1001,
+                "math": {"extensions": ["mathtools", "color"]}
+            }
+        }"#,
     )
     .expect("write config");
 
     let output = adocweave()
         .current_dir(&root)
-        .args(["config", "show", "--config", "project.toml"])
+        .args(["config", "show", "--config", "project.json"])
         .output()
         .expect("show config");
     assert!(output.status.success());
@@ -2145,9 +2243,15 @@ fn config_show_reports_source_and_redacts_attribute_values() {
         value["source"],
         config.canonicalize().unwrap().to_string_lossy().as_ref()
     );
-    assert_eq!(value["analysis"]["attributes"]["token"]["state"], "set");
+    assert_eq!(value["schemaVersion"], 3);
+    assert_eq!(value["settings"]["syntaxMode"], "strict");
+    assert_eq!(value["settings"]["html"]["documentMode"], "complete");
+    assert!(value["settings"]["lint"].get("maxDiagnostics").is_none());
+    assert_eq!(value["project"]["maxLintDiagnostics"], 1001);
+    assert_eq!(value["project"]["attributes"]["token"]["state"], "set");
+    assert_eq!(value["project"]["attributes"]["hidden"]["state"], "unset");
     assert_eq!(
-        value["math"]["extensions"],
+        value["project"]["math"]["extensions"],
         serde_json::json!(["color", "mathtools"])
     );
 
@@ -2158,8 +2262,8 @@ fn config_show_reports_source_and_redacts_attribute_values() {
 fn config_show_lists_the_roles_allowed_in_html() {
     let root = tempfile::tempdir().expect("project");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nroles = [\"memo\", \"Callout_1\", \"memo\"]\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"settings":{"html":{"roles":["memo","Callout_1","memo"]}}}"#,
     )
     .expect("configuration");
     std::fs::write(
@@ -2178,11 +2282,11 @@ fn config_show_lists_the_roles_allowed_in_html() {
     };
     let defaults: serde_json::Value =
         serde_json::from_str(&run(&["config", "show", "--no-config"])).expect("defaults");
-    assert_eq!(defaults["html"]["roles"], serde_json::json!([]));
+    assert_eq!(defaults["settings"]["html"]["roles"], serde_json::json!([]));
     let config: serde_json::Value =
         serde_json::from_str(&run(&["config", "show"])).expect("config");
     assert_eq!(
-        config["html"]["roles"],
+        config["settings"]["html"]["roles"],
         serde_json::json!(["Callout_1", "memo"])
     );
     let html = run(&["convert", "manual.adoc"]);
@@ -2576,8 +2680,8 @@ fn multi_file_format_preflights_configured_includes_before_writing() {
     let root = std::env::temp_dir().join(format!("adocweave-format-include-{unique}"));
     std::fs::create_dir(&root).expect("create project");
     std::fs::write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["."]}}}"#,
     )
     .expect("write config");
     let first = root.join("a.adoc");
@@ -2733,8 +2837,8 @@ fn local_target_permission_failure_has_stable_cli_contract() {
 fn local_target_inspection_limit_has_stable_cli_contract() {
     let root = tempfile::tempdir().expect("inspection limit directory");
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n\n[resources]\nmax-files = 1\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1}}}"#,
     )
     .expect("inspection limit configuration");
     std::fs::write(
@@ -2749,7 +2853,7 @@ fn local_target_inspection_limit_has_stable_cli_contract() {
         command.current_dir(root.path()).args([
             "check",
             "--config",
-            ".adocweave.toml",
+            ".adocweave.json",
             "--project-root",
             ".",
         ]);
@@ -2784,7 +2888,7 @@ fn local_target_inspection_limit_has_stable_cli_contract() {
         .args([
             "check",
             "--config",
-            ".adocweave.toml",
+            ".adocweave.json",
             "--no-include",
             "--project-root",
             ".",
@@ -3362,13 +3466,11 @@ fn stdin_and_include_share_the_project_retained_and_total_byte_boundary() {
     let include = b"part";
     std::fs::write(root.path().join("part.adoc"), include).expect("include");
     let total = source.len() + include.len();
-    let config = root.path().join(".adocweave.toml");
+    let config = root.path().join(".adocweave.json");
     let run = |max_files: usize, limit: usize| {
         std::fs::write(
             &config,
-            format!(
-                "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\nmax-files = {max_files}\nmax-total-bytes = {limit}\nmax-resource-bytes = {limit}\n"
-            ),
+            serde_json::json!({"schemaVersion": 3, "project": {"resources": {"include": true, "roots": ["."], "maxFiles": max_files, "maxTotalBytes": limit, "maxResourceBytes": limit}}}).to_string(),
         )
         .expect("configuration");
         let mut child = adocweave()
@@ -4267,8 +4369,8 @@ fn view_shows_the_page_in_the_palette_the_reader_named() {
 fn a_project_can_choose_the_palette_and_the_color_of_a_role() {
     let root = view_root();
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[terminal]\ntheme = \"light\"\n\n[terminal.colors]\nheading = \"bright-magenta\"\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"terminal":{"theme":"light","colors":{"heading":"bright-magenta"}}}}"#,
     )
     .expect("configuration");
 
@@ -4306,8 +4408,8 @@ fn a_project_can_choose_the_palette_and_the_color_of_a_role() {
 fn a_color_for_a_role_that_does_not_exist_is_reported() {
     let root = view_root();
     std::fs::write(
-        root.path().join(".adocweave.toml"),
-        "schema-version = 2\n[terminal.colors]\nheading-1 = \"blue\"\n",
+        root.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"terminal":{"colors":{"heading-1":"blue"}}}}"#,
     )
     .expect("configuration");
 

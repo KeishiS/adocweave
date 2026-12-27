@@ -7,9 +7,7 @@ use std::sync::Arc;
 use adocweave_core::AnalysisResult;
 use adocweave_core::preprocess::{AnalysisProjection, PreprocessedDocument};
 use adocweave_core::text::TextRange;
-use adocweave_core::{
-    Analysis, AnalysisOptions, CancellationCheck, CancellationToken, DocumentRevision, SourceId,
-};
+use adocweave_core::{Analysis, CancellationCheck, CancellationToken, DocumentRevision, SourceId};
 use adocweave_project::{ProjectLocalTargetDiagnostic, ProjectObservationAccess, ProjectRequest};
 
 #[derive(Debug)]
@@ -33,7 +31,6 @@ pub struct PreparedProjectRequest {
 pub struct DocumentAnalysisInput {
     pub revision: DocumentRevision,
     pub source: Arc<str>,
-    pub options: AnalysisOptions,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -242,28 +239,17 @@ impl DocumentStore {
         })
     }
 
-    #[cfg(test)]
     pub fn begin_open(
         &mut self,
         uri: String,
         version: i32,
         text: String,
     ) -> ProjectAnalysisSnapshot {
-        self.begin_open_with_options(uri, version, text, AnalysisOptions::default())
-    }
-
-    pub fn begin_open_with_options(
-        &mut self,
-        uri: String,
-        version: i32,
-        text: String,
-        options: AnalysisOptions,
-    ) -> ProjectAnalysisSnapshot {
         if let Some(previous) = self.documents.get(&uri) {
             previous.cancellation.cancel();
         }
         let source_id = SourceId::new(uri.clone());
-        let snapshot = self.new_snapshot(uri.clone(), source_id.clone(), version, text, options);
+        let snapshot = self.new_snapshot(uri.clone(), source_id.clone(), version, text);
         Arc::make_mut(&mut self.documents).insert(
             uri.clone(),
             DocumentState {
@@ -288,30 +274,20 @@ impl DocumentStore {
         if i64::from(version) <= current.document_input.revision.version {
             return None;
         }
-        let options = current.document_input.options.clone();
         let source_id = current.source_id.clone();
         current.cancellation.cancel();
-        let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text, options);
+        let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text);
         self.install_snapshot(uri, &snapshot);
         Some(snapshot)
     }
 
     pub fn begin_reanalysis(&mut self, uri: &str) -> Option<ProjectAnalysisSnapshot> {
-        let options = self.documents.get(uri)?.document_input.options.clone();
-        self.reconfigure(uri, options)
-    }
-
-    pub fn reconfigure(
-        &mut self,
-        uri: &str,
-        options: AnalysisOptions,
-    ) -> Option<ProjectAnalysisSnapshot> {
         let current = self.documents.get(uri)?;
         current.cancellation.cancel();
         let version = i32::try_from(current.document_input.revision.version).ok()?;
         let text = Arc::clone(&current.document_input.source);
         let source_id = current.source_id.clone();
-        let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text, options);
+        let snapshot = self.new_snapshot(uri.to_owned(), source_id, version, text);
         self.install_snapshot(uri, &snapshot);
         Some(snapshot)
     }
@@ -431,7 +407,6 @@ impl DocumentStore {
         source_id: SourceId,
         version: i32,
         source: impl Into<Arc<str>>,
-        options: AnalysisOptions,
     ) -> ProjectAnalysisSnapshot {
         let previously_published_diagnostic_uris = self.published_diagnostic_uris(&uri);
         self.next_generation = self
@@ -445,7 +420,6 @@ impl DocumentStore {
                 generation: self.next_generation,
             },
             source: source.into(),
-            options,
         };
         ProjectAnalysisSnapshot {
             uri,
@@ -468,7 +442,7 @@ mod tests {
         adocweave_core::AnalysisRequest {
             revision: snapshot.document_input.revision.clone(),
             source: snapshot.document_input.source.clone(),
-            options: snapshot.document_input.options.clone(),
+            options: Default::default(),
         }
         .analyze(&NeverCancel)
         .expect("analysis")

@@ -98,25 +98,102 @@ fn missing_include_creation_reanalyzes_the_document() {
 }
 
 #[test]
-fn project_config_creation_reanalyzes_the_document() {
+fn watched_config_creation_edits_recovery_and_removal_reanalyze_the_document() {
     let project = TestProject::new();
-    let root = project.root();
-    let document = root.join("guide.adoc");
-    let config = root.join(".adocweave.toml");
-    fs::write(&document, "= Guide\n").expect("document");
-    let document_uri = lsp::Url::from_file_path(&document).expect("document URI");
-    let config_uri = lsp::Url::from_file_path(&config).expect("config URI");
     let mut session = Session::default();
-    initialize_root(&mut session, root);
-    open(&mut session, document_uri.as_str(), 1, "= Guide\n");
-    fs::write(&config, "schema-version = 2\n").expect("config");
+    initialize_root(&mut session, project.root());
+    let source = include_str!("../../../../fixtures/config/portable/manual.adoc");
+    let settings = include_str!("../../../../fixtures/config/portable/.adocweave.json");
+    let document = project.open(&mut session, "manual.adoc", 1, source);
+    let config = project.path(".adocweave.json");
+    let diagnostics = |session: &Session| session.diagnostics(&document).unwrap().diagnostics;
+    let reload = |session: &mut Session, event: u32| {
+        let jobs = session.handle_workspace_files_changed(typed(json!({
+            "changes": [{"uri": project.uri(".adocweave.json"), "type": event}]
+        })));
+        assert_eq!(jobs.len(), 1);
+        for job in jobs {
+            adopt(session, job);
+        }
+        diagnostics(session)
+    };
+    assert!(diagnostics(&session).is_empty());
+    fs::write(&config, settings).unwrap();
+    let report = reload(&mut session, 1);
+    assert_eq!(report.len(), 1);
+    assert_eq!(
+        report[0].code,
+        Some(lsp::NumberOrString::String("macro-boundary".into()))
+    );
+    assert_eq!(report[0].severity, Some(lsp::DiagnosticSeverity::ERROR));
+    assert_eq!(
+        report[0].range,
+        lsp::Range::new(lsp::Position::new(7, 5), lsp::Position::new(7, 13))
+    );
 
-    let jobs = session.handle_workspace_files_changed(typed(json!({
-        "changes": [{"uri": config_uri, "type": 1}]
-    })));
+    let corrected = source.replace("。footnote:", "。 footnote:");
+    change(
+        &mut session,
+        document.as_str(),
+        2,
+        json!([{"text": corrected}]),
+    )
+    .unwrap();
+    assert!(diagnostics(&session).is_empty());
+    change(
+        &mut session,
+        document.as_str(),
+        3,
+        json!([{"text": source}]),
+    )
+    .unwrap();
+    assert_eq!(diagnostics(&session), report);
 
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].uri, document_uri.as_str());
+    fs::write(&config, r#"{"schemaVersion":3,"settings":false}"#).unwrap();
+    let invalid = reload(&mut session, 2);
+    assert_eq!(invalid.len(), 1);
+    assert_eq!(
+        invalid[0].code,
+        Some(lsp::NumberOrString::String("project-config-error".into()))
+    );
+    fs::write(&config, settings).unwrap();
+    assert_eq!(reload(&mut session, 2), report);
+    fs::remove_file(&config).unwrap();
+    assert!(reload(&mut session, 3).is_empty());
+}
+
+#[test]
+fn editor_rule_override_inherits_the_severity_from_the_project() {
+    let project = TestProject::new();
+    project.document(
+        ".adocweave.json",
+        r#"{
+        "schemaVersion": 3,
+        "settings": {"lint": {"rules": {"macro-boundary": {"severity": "error"}}}}
+    }"#,
+    );
+    let mut session = Session::default();
+    initialize_root(&mut session, project.root());
+    let document = project.open(&mut session, "guide.adoc", 1, "説明です。footnote:[例]\n");
+    assert!(
+        session
+            .diagnostics(&document)
+            .unwrap()
+            .diagnostics
+            .is_empty()
+    );
+    for job in session
+        .update_configuration(json!({"enabledRules":["macro-boundary"]}))
+        .unwrap()
+    {
+        adopt(&mut session, job);
+    }
+    let report = session.diagnostics(&document).unwrap();
+    assert_eq!(report.diagnostics.len(), 1);
+    assert_eq!(
+        report.diagnostics[0].severity,
+        Some(lsp::DiagnosticSeverity::ERROR)
+    );
 }
 
 #[test]
@@ -250,13 +327,13 @@ fn innermost_folder_and_file_folder_select_the_expected_authority() {
 fn config_and_local_target_changes_reanalyze_only_the_observing_document() {
     let project = TestProject::new();
     let root = project.root();
-    let config = root.join(".adocweave.toml");
+    let config = root.join(".adocweave.json");
     let target = root.join("target.adoc");
     let first = root.join("first.adoc");
     let second = root.join("second.adoc");
     fs::write(
         &config,
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     )
     .expect("config");
     fs::write(&target, "= Target\n").expect("target");
@@ -436,8 +513,8 @@ fn slide_diagnostics_refresh_when_header_attribute_resolution_changes() {
     let mut session = Session::default();
     initialize_root(&mut session, project.root());
     let config = project.document(
-        ".adocweave.toml",
-        "schema-version = 2\n[analysis.attributes.output]\nvalue = \"revealjs\"\n",
+        ".adocweave.json",
+        r#"{"schemaVersion":3,"project":{"attributes":{"output":{"value":"revealjs"}}}}"#,
     );
     let root = project.open(
         &mut session,
@@ -455,8 +532,8 @@ fn slide_diagnostics_refresh_when_header_attribute_resolution_changes() {
     );
     assert_eq!(report.diagnostics[0].range.start, lsp::Position::new(2, 0));
     project.document(
-        ".adocweave.toml",
-        "schema-version = 2\n[analysis.attributes.output]\nvalue = \"html\"\n",
+        ".adocweave.json",
+        r#"{"schemaVersion":3,"project":{"attributes":{"output":{"value":"html"}}}}"#,
     );
     let jobs = session.handle_workspace_files_changed(typed(json!({
         "changes": [{"uri": config, "type": 2}]

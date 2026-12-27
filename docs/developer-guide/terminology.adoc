@@ -44,11 +44,11 @@ AdocWeaveを呼び出すエディタやWebアプリなどです。
 
 [#strict-mode-name]
 ``strict`` モード::
-設定値 ``syntax-mode = "strict"`` を指します。
+設定値 ``settings.syntaxMode`` の ``"strict"`` を指します。
 
 [#permissive-mode-name]
 ``permissive`` モード::
-設定値 ``syntax-mode = "permissive"`` を指します。
+設定値 ``settings.syntaxMode`` の ``"permissive"`` を指します。
 両者の違いは xref:../README.adoc#syntax-mode-terminology[未対応の書式の扱い]を参照してください。
 
 [#version-wording-review]

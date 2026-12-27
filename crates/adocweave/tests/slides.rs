@@ -332,21 +332,31 @@ fn misplaced_slide_aspect_ratio_has_original_source_and_preserves_output() {
 fn configured_slide_aspect_ratio_overrides_header_values_and_unsetting() {
     for (configuration, header, expected) in [
         (
-            "value = \"4:3\"",
+            serde_json::json!({"value":"4:3"}),
             ":slides-aspect-ratio: 16:9\n",
             Some("4:3"),
         ),
-        ("value = \"16:10\"", ":slides-aspect-ratio!:\n", Some("8:5")),
-        ("value = \"auto\"", ":slides-aspect-ratio: 16:9\n", None),
-        ("unset = true", ":slides-aspect-ratio: 16:9\n", None),
+        (
+            serde_json::json!({"value":"16:10"}),
+            ":slides-aspect-ratio!:\n",
+            Some("8:5"),
+        ),
+        (
+            serde_json::json!({"value":"auto"}),
+            ":slides-aspect-ratio: 16:9\n",
+            None,
+        ),
+        (
+            serde_json::json!({"unset":true}),
+            ":slides-aspect-ratio: 16:9\n",
+            None,
+        ),
     ] {
         let root = tempfile::tempdir().unwrap();
         write(
             root.path(),
-            ".adocweave.toml",
-            &format!(
-                "schema-version = 2\n[analysis.attributes.slides-aspect-ratio]\n{configuration}\n"
-            ),
+            ".adocweave.json",
+            &serde_json::json!({"schemaVersion": 3, "project": {"attributes": {"slides-aspect-ratio": configuration}}}).to_string(),
         );
         write(
             root.path(),
@@ -473,8 +483,8 @@ fn invalid_configured_slide_aspect_ratio_is_a_usage_error() {
     let root = tempfile::tempdir().unwrap();
     write(
         root.path(),
-        ".adocweave.toml",
-        "schema-version = 2\n[analysis.attributes.slides-aspect-ratio]\nvalue = \"invalid\"\n",
+        ".adocweave.json",
+        r#"{"schemaVersion":3,"project":{"attributes":{"slides-aspect-ratio":{"value":"invalid"}}}}"#,
     );
     write(
         root.path(),
@@ -1760,8 +1770,8 @@ fn configured_math_extensions_reach_directory_single_file_and_presenter_output()
     let root = tempfile::tempdir().unwrap();
     write(
         root.path(),
-        ".adocweave.toml",
-        "schema-version = 2\n[math]\nextensions = [\"mathtools\", \"cancel\", \"color\"]\n",
+        ".adocweave.json",
+        r#"{"schemaVersion":3,"project":{"math":{"extensions":["mathtools","cancel","color"]}}}"#,
     );
     write(
         root.path(),
@@ -1829,10 +1839,10 @@ fn omitted_and_empty_math_extensions_keep_ams_but_reject_extension_commands() {
     let root = tempfile::tempdir().unwrap();
     let helper = helper_bin();
     for config in [
-        "schema-version = 2\n",
-        "schema-version = 2\n[math]\nextensions = []\n",
+        r#"{"schemaVersion":3}"#,
+        r#"{"schemaVersion":3,"project":{"math":{"extensions":[]}}}"#,
     ] {
-        write(root.path(), ".adocweave.toml", config);
+        write(root.path(), ".adocweave.json", config);
         write(
             root.path(),
             "talk.adoc",
@@ -1866,8 +1876,8 @@ fn math_color_does_not_permit_remote_paints_through_the_real_helper() {
     let root = tempfile::tempdir().unwrap();
     write(
         root.path(),
-        ".adocweave.toml",
-        "schema-version = 2\n[math]\nextensions = [\"color\"]\n",
+        ".adocweave.json",
+        r#"{"schemaVersion":3,"project":{"math":{"extensions":["color"]}}}"#,
     );
     write(
         root.path(),

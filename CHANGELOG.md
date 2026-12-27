@@ -8,6 +8,15 @@ separate changelogs for the
 [VS Code extension](https://github.com/KeishiS/adocweave/blob/main/editors/vscode/CHANGELOG.md), and
 [Zed extension](https://github.com/KeishiS/adocweave/blob/main/editors/zed/CHANGELOG.md).
 
+## [0.64.0] - 2026-12-27
+
+### Breaking changes and migration
+
+- The CLI and language server now load the nearest `.adocweave.json`. Replace `.adocweave.toml` with strict JSON containing `"schemaVersion": 3`. Old filenames are no longer discovered. The CLI still supports `--config FILE` and `--no-config`.
+- Put `syntaxMode`, `lint` and `html` under `settings`. Use camelCase names and `html.documentMode` with `"fragment"` or `"complete"`. These settings also work in WebAssembly. Omitting either rule field preserves its current value.
+- Move attributes, resource restrictions, local targets, formatting, terminal colors, stylesheets and math extensions under `project`. Use `project.maxLintDiagnostics` for the native lint limit. See the [configuration examples](https://github.com/KeishiS/adocweave/blob/v0.64.0/docs/user-guide/project-configuration.adoc).
+- `config show` now groups effective values under `settings` and `project`. Attribute values remain redacted. Rust callers should handle `ProjectConfigErrorCode::InvalidJson` in place of `InvalidToml` and can validate JSON text with `adocweave_settings::parse` without filesystem access.
+
 ## [0.63.0] - 2026-12-27
 
 ### Main changes
@@ -205,6 +214,7 @@ if let Ok(expanded) = analysis.expanded {
 }
 ```
 
+[0.64.0]: https://github.com/KeishiS/adocweave/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/KeishiS/adocweave/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/KeishiS/adocweave/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/KeishiS/adocweave/compare/v0.58.0...v0.62.0

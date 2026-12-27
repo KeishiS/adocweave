@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use adocweave_core::CancellationCheck;
 use adocweave_core::SourceId;
-use adocweave_core::output::diagnostics::{RuleSettings, lint_rule};
+use adocweave_core::output::diagnostics::lint_rule;
 use adocweave_core::preprocess::ProjectedDiagnostic;
 use adocweave_core::text::SourceDocument;
 use adocweave_project::{
@@ -860,12 +860,9 @@ impl Session {
         params: lsp::DidOpenTextDocumentParams,
     ) -> Vec<ProjectAnalysisSnapshot> {
         let document = params.text_document;
-        let mut job = self.documents.begin_open_with_options(
-            document.uri.to_string(),
-            document.version,
-            document.text,
-            self.analysis_options(),
-        );
+        let mut job =
+            self.documents
+                .begin_open(document.uri.to_string(), document.version, document.text);
         if reject_unsupported_uri(&mut job, &document.uri) {
             return vec![job];
         }
@@ -961,23 +958,6 @@ impl Session {
         documents
     }
 
-    fn analysis_options(&self) -> adocweave_core::AnalysisOptions {
-        let mut options = adocweave_core::AnalysisOptions::default();
-        for code in &self.settings.enabled_rules {
-            let Some(descriptor) = lint_rule(code) else {
-                continue;
-            };
-            options.diagnostics.lint.set_rule(
-                descriptor.id,
-                RuleSettings {
-                    enabled: true,
-                    severity: options.diagnostics.lint.rule(descriptor.id).severity,
-                },
-            );
-        }
-        options
-    }
-
     pub(crate) fn handle_workspace_files_changed(
         &mut self,
         params: lsp::DidChangeWatchedFilesParams,
@@ -1036,7 +1016,7 @@ impl Session {
         uris.iter()
             .filter_map(|uri| {
                 let parsed = lsp::Url::parse(uri).ok()?;
-                let mut snapshot = self.documents.reconfigure(uri, self.analysis_options())?;
+                let mut snapshot = self.documents.begin_reanalysis(uri)?;
                 if !reject_unsupported_uri(&mut snapshot, &parsed) {
                     self.prepare_project_snapshot(&mut snapshot);
                 }
@@ -1214,9 +1194,7 @@ impl Session {
         &mut self,
         job: &ProjectAnalysisSnapshot,
     ) -> Option<ProjectAnalysisSnapshot> {
-        let mut retry = self
-            .documents
-            .reconfigure(&job.uri, self.analysis_options())?;
+        let mut retry = self.documents.begin_reanalysis(&job.uri)?;
         self.prepare_project_snapshot(&mut retry);
         Some(retry)
     }

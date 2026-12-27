@@ -78,6 +78,15 @@
       "initialization_options": {
         "linkedProjects": ["./Cargo.toml", "./editors/zed/Cargo.toml"]
       }
+    },
+    "json-language-server": {
+      "settings": {
+        "json": {
+          "schemas": [
+            { "fileMatch": ["**/.adocweave.json"], "url": "./config/adocweave.schema.json" }
+          ]
+        }
+      }
     }
   }
 }

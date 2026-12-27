@@ -1,43 +1,46 @@
 = プロジェクト設定
 
-同じ検査規則や書式を複数の原稿に適用するには、`.adocweave.toml` を置きます。
-コマンドラインとエディタの両方から使えます。設定ファイルがなければ、組み込みの設定で動作します。
+同じ原稿をコマンドラインとエディターで検査するには、原稿の隣か親ディレクトリに
+`.adocweave.json` を置きます。設定ファイルがなければ組み込みの値を使います。
 
 [#project-configuration-example]
 == 日本語の脚注の書き間違いを見つける例
 
-新しいディレクトリに次の内容で `.adocweave.toml` を作ります。
-TOMLは、`[ ]` で項目をまとめ、`名前 = 値` の形で設定を書く形式です。
-先頭の `schema-version = 2` は設定の形式を表し、省略できません。
+次の設定を `.adocweave.json` に保存します。`schemaVersion` は必須です。
+JSONでは項目名を二重引用符で囲みます。コメントや最後の項目の後のカンマは使えません。
 
-[source,toml]
+[source,json]
 ----
-schema-version = 2
-
-[lint.rules.macro-boundary]
-enabled = true
-severity = "error"
+{
+  "schemaVersion": 3,
+  "settings": {
+    "lint": {
+      "rules": {
+        "macro-boundary": { "enabled": true, "severity": "error" }
+      }
+    }
+  }
+}
 ----
 
-`macro-boundary` は、脚注やリンクなどの記法を本文から区切る空白が必要な箇所を調べる規則です。
-この例では規則を有効にし、問題をエラーにします。
-次の原稿を `manual.adoc` として同じディレクトリに保存します。
+次の一行を `manual.adoc` に保存して検査します。
 
 [source,asciidoc]
 ----
-鳥を数えました。 footnote:[午前8時の記録です。]
+鳥を数えました。footnote:[午前8時の記録です。]
 ----
-
-句点と `footnote:` の間の空白を消して保存し、検査します。
 
 [source,console]
 ----
 adocweave check manual.adoc
 ----
 
-`error[macro-boundary]` が出たら、半角空白を戻して再実行します。今度はエラーが消えます。
-空白が必要なほかの例は xref:syntax-support.adoc#inline-macros[脚注と画面操作の表記]にあります。
-利用できる規則と既定の重要度は `adocweave rules` で確認できます。
+`error[macro-boundary]` が出ます。句点と `footnote:` の間に半角空白を入れて再実行してください。
+空白が必要な箇所は xref:compatibility.adoc#japanese-spacing[日本語と空白]を参照してください。
+
+`adocweave rules` で検査規則と既定値を確認できます。規則の有効状態と重要度は個別に指定できます。
+この例で `enabled` を省くと、`macro-boundary` は既定の無効のままです。
+`--enable-rule macro-boundary` を指定すると、重要度は `error` のまま有効になります。
 
 [#configuration-selection]
 == 使用している設定の確認
@@ -48,168 +51,155 @@ adocweave config show
 adocweave check --no-config manual.adoc
 ----
 
-`config show` は実行したディレクトリでの設定をJSONで表示します。
-`source` が設定ファイルのパスです。`null` なら設定ファイルを使っていません。
-2つ目のコマンドで設定ファイルを無視した場合と比較できます。
+`config show` は現在のディレクトリで使う設定をJSONで表示します。`source` がファイルのパスです。
+`null` なら設定ファイルを使っていません。2つ目のコマンドで設定を無視した場合と比較できます。
 
-通常は原稿のディレクトリから親へたどり、最も近い設定ファイルを1件だけ使います。
-例えば `docs/.adocweave.toml` があると、`docs/manual.adoc` の検査にはその設定を使い、
-親ディレクトリの設定は継承しません。複数の原稿をまとめて処理しても、設定は原稿ごとに決まります。
+* 原稿ごとに、原稿のあるディレクトリから親へたどって最初に見つけた設定を1件だけ使います。
+  親の設定を継承せず、取り込んだ原稿の場所でも探し直しません。
+* CLIは作業ディレクトリまで探します。`--config FILE` で指定した場合はそのファイルだけを使います。
+  `--no-config` とは併用できません。
+* エディターではLanguage Serverがワークスペースのルートまで探します。設定を作成・変更・削除すると、
+  関係する文書を再検査します。`enabledRules` に指定した規則も有効になります。
 
-コマンドラインでは実行したディレクトリまで探します。
-`--config FILE` で使用するファイルを指定できます。`--no-config` とは併用できません。
-設定ファイルは組み込みの値より、コマンドラインで指定したオプションは設定ファイルより優先されます。
-
-エディタでは、文書の検査や補完を行うLanguage Serverが、開いたフォルダまで設定を探します。
-対象は開いた文書と、そこから読み込んだり参照したりするファイルです。
-設定ファイルの作成、変更、削除を検知すると、関係する文書を解析し直します。
-エディタで `enabledRules` を指定した場合は、共有の設定に加えてその規則も有効になります。
+組み込みの値にファイルで指定した項目を適用し、最後にコマンドラインやアプリで明示した項目を適用します。
+`false` は無効化の指定です。配列を指定すると、以前の配列全体を置き換えます。
 
 [#configuration-items]
 == 用途別の設定
 
-以下の例は、必要な部分だけを同じ `.adocweave.toml` に追記できます。
-設定項目、型、指定できる値と上限は
-https://github.com/KeishiS/adocweave/blob/main/config/adocweave.schema.json[設定ファイルのJSON Schema]で確認できます。
+`settings` は解析、検査、通常HTMLに共通する設定です。WebAssemblyでも同じ設定を使えます。
+`project` はローカルのファイルや端末、整形などに使います。以下の例を組み合わせる場合は、
+同じ名前の項目を一つにまとめてください。
+link:../../config/adocweave.schema.json[JSON Schema]で指定できる値と上限を確認できます。
 
-=== 原稿によらず属性の値を固定する場合
+[#html-macros]
+=== 操作手順と和文の表示
 
-[source,toml]
+[source,json]
 ----
-[analysis.attributes.place]
-value = "中央公園"
-
-[analysis.attributes.private]
-unset = true
+{
+  "schemaVersion": 3,
+  "settings": {
+    "html": {
+      "renderUiMacros": true,
+      "preserveCjkMacroSpace": true
+    }
+  }
+}
 ----
 
-本文に `{place}` と書くと「中央公園」に置き換わります。`private` は未設定に固定されます。
-どちらも原稿から変更できません。同じ属性に `value` と `unset = true` は同時に指定できません。
-`config show` では設定の有無だけを表示し、値は表示しません。
+* `renderUiMacros` で xref:syntax-support.adoc#inline-macros[キー、ボタン、メニュー]を
+  個別に装飾できます。メニューには親項目も表示されます。
+* `preserveCjkMacroSpace` で xref:compatibility.adoc#japanese-spacing[日本語に続くマクロ]の
+  直前に入力した半角空白を残せます。改行だけの場合は間を空けません。
+
+どちらも既定では無効です。スライドと端末の表示は変わりません。
+
+[#bibliography-labels]
+=== 文献ラベルとスタイル
+
+[source,json]
+----
+{
+  "schemaVersion": 3,
+  "settings": {
+    "html": {
+      "documentMode": "complete",
+      "roles": ["observation"],
+      "bibliographyLabels": true
+    }
+  },
+  "project": { "stylesheetFiles": ["theme.css"] }
+}
+----
+
+設定ファイルの隣に `theme.css` を置くと、完全なHTML文書にCSSを埋め込みます。
+`[.observation]` を付けた段落には `role-observation` クラスが付きます。
+許可するロール名には半角英数字、`-`、`_` を使います。`config show` の `settings.html.roles` には
+原稿と同じ名前が表示され、`[]` なら許可するロールはありません。
+CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
+
+`bibliographyLabels` を有効にすると、 xref:syntax-support.adoc#math-and-references[手書きの参考文献]の
+表示名が通常HTMLで本文の自動参照と文献一覧の両方に付きます。
+表示名を省くとIDを使います。明示したリンク文字列、外部から生成した文献一覧、スライドは変わりません。
+
+=== 外部属性と整形
+
+[source,json]
+----
+{
+  "schemaVersion": 3,
+  "project": {
+    "attributes": {
+      "place": { "value": "中央公園" },
+      "private": { "unset": true }
+    },
+    "format": { "newline": "lf", "finalNewline": true, "maxConsecutiveBlankLines": 1 }
+  }
+}
+----
+
+本文の `{place}` は「中央公園」に置き換わり、`private` は未設定に固定されます。
+原稿からは変更できません。属性ごとに `value` と `unset` のどちらか一方を指定します。
+`config show` では設定の有無だけを表示し、属性値を伏せます。
+
+`adocweave format --diff manual.adoc` で改行をLFにそろえ、末尾に改行を置き、
+連続する空行を1行にまとめた場合の差分を確認できます。
+`settings.lint` は問題を報告する基準、`project.format` は整形後の書式を指定します。
 
 [#resource-paths]
 === ファイルの読み込み範囲
 
-原稿と画像をすべて `docs` 以下に置き、その親に設定ファイルを置く例です。
+原稿と画像を `docs` 以下に置き、その親に設定ファイルを置く例です。
 
-[source,toml]
+[source,json]
 ----
-[resources]
-include = true
-roots = ["docs"]
-
-[local-targets]
-enabled = true
-project-root = "docs"
+{
+  "schemaVersion": 3,
+  "project": {
+    "resources": { "include": true, "roots": ["docs"] },
+    "localTargets": { "enabled": true, "projectRoot": "docs" }
+  }
+}
 ----
 
-`resources.roots` は `include::` でほかの原稿を読み込める範囲です。
-`local-targets` は、相対リンクや画像の参照先が実在するかを調べる設定です。
-検査を有効にするときは `project-root` も指定します。ネットワーク上のファイルは取得しません。
+`project.resources.roots` は `include::` でほかの原稿を読み込める範囲です。
+`project.localTargets` で相対リンクや画像の参照先が実在するかを調べます。
+検査を有効にするときは `projectRoot` も指定します。ネットワーク上のファイルは取得しません。
 
-設定内の相対パスは設定ファイルの場所を基準にし、区切りには `/` を使います。
+相対パスの基準は設定ファイルのあるディレクトリです。区切りには `/` を使います。
 絶対パス、ドライブ名、`\` や親を指す `..` は指定できません。環境変数や `~` も展開しません。
-設定を変えても、実行時に許可されたディレクトリの外にはアクセスできません。
+設定を変えても実行時に許可されたディレクトリの外にはアクセスできません。
 
-コマンドラインで読み込みを許可する範囲は `--allow-root`、参照先を検査する範囲は `--project-root` で指定します。
-必要なディレクトリだけを指定してください。読み込み元に指定できるディレクトリは128件までです。
-ファイルは1件10 MiB、合計50 MiB、最大10,000件です。`[resources]` で上限を引き下げられます。
-`max-resource-bytes` は `max-total-bytes` 以下にします。
-
-=== 改行と空行をそろえる場合
-
-[source,toml]
-----
-[format]
-newline = "lf"
-final-newline = true
-max-consecutive-blank-lines = 1
-----
-
-`adocweave format --diff manual.adoc` で、改行をLFにそろえ、末尾に改行を置き、
-連続する空行を1行にまとめた場合の差分を確認できます。
-`[lint]` は問題を報告する条件、`[format]` は整形後の書式を指定します。
-
-=== HTMLにスタイルを適用する場合
-
-[source,toml]
-----
-[html]
-complete = true
-stylesheet-files = ["theme.css"]
-roles = ["observation"]
-----
-
-設定ファイルの隣に `theme.css` を置くと、変換時にCSSを埋め込みます。
-`[.observation]` を付けた段落には `role-observation` というクラスが付きます。
-HTMLに残せるロールは `roles` に列挙した名前だけです。名前には半角英数字、`-`、`_` を使います。
-`adocweave config show` の `html.roles` には原稿と同じ名前が表示されます。
-この例では `["observation"]`、許可するロールがない場合は `[]` です。
-CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
-
-[#html-macros]
-=== 操作手順や和文の表示を調整する場合
-
-[source,toml]
-----
-[html]
-render-ui-macros = true
-preserve-cjk-macro-space = true
-----
-
-* `render-ui-macros` を有効にすると、 xref:syntax-support.adoc#inline-macros[キー、ボタン、メニュー]を
-  個別に装飾できます。メニューには親項目も表示されます。
-* `preserve-cjk-macro-space` を有効にすると、 xref:compatibility.adoc#japanese-spacing[日本語に続くマクロ]の
-  直前に入力した半角空白が残ります。改行だけの場合は間を空けません。
-
-どちらも既定では無効です。必要な項目だけを指定できます。スライドと端末の表示は変わりません。
-
-[#bibliography-labels]
-=== 印刷する記事の文献にラベルを付ける場合
-
-[source,toml]
-----
-[html]
-bibliography-labels = true
-----
-
-xref:syntax-support.adoc#math-and-references[手書きの参考文献]に表示名を指定すると、
-通常のHTMLで本文の自動参照と文献一覧の両方に `[調査報告]` のように表示します。
-表示名を省いたときはIDを使い、数字を指定したときはその数字を保ちます。
-明示したリンク文字列、外部から生成した文献一覧、スライドの表示は変わりません。
-既定では文献一覧にラベルを追加しません。
+CLIで読み込みを許可する範囲は `--allow-root`、参照先を検査する範囲は `--project-root` で指定します。
+必要なディレクトリだけを指定してください。読み込み元は128件までです。
+ファイルは1件10 MiB、合計50 MiB、最大10,000件です。`project.resources` で上限を引き下げられます。
+`maxResourceBytes` は `maxTotalBytes` 以下にします。
 
 [#terminal-colors]
 === 端末表示の配色
 
-[source,toml]
+[source,json]
 ----
-[terminal]
-theme = "light"
-
-[terminal.colors]
-heading = "blue"
-link = "cyan"
+{
+  "schemaVersion": 3,
+  "project": {
+    "terminal": { "theme": "light", "colors": { "heading": "blue", "link": "cyan" } }
+  }
+}
 ----
 
-`adocweave view` で明るい背景向けの配色を使います。
-`--theme dark` を付けると暗い背景向けに切り替わりますが、個別に指定した見出しとリンクの色は残ります。
+`adocweave view` で明るい背景向けの配色を使います。`--theme dark` を付けると暗い背景向けに
+切り替わります。個別に指定した見出しとリンクの色は残ります。
 
 [#math-extensions]
 === スライドの数式拡張
 
-[source,toml]
-----
-[math]
-extensions = ["color", "cancel", "mathtools"]
-----
-
-スライドのLaTeX数式で色や取り消し線などを使えます。
-省略時は追加の拡張を使いません。未知の名前や重複はエラーになります。
-書き方は xref:slides.adoc#slides-math-extensions[色や記号の追加]を参照してください。
+`project.math.extensions` に拡張名を並べます。省略時は追加の拡張を使いません。
+未知の名前や重複はエラーです。 xref:slides.adoc#slides-math-extensions[設定例]を参照してください。
 
 == 設定を読み込めないとき
 
-設定ファイルは1 MiBまでです。未知の項目、未対応の `schema-version`、範囲外の値があると処理が止まります。
-エディタで診断や整形が使えなくなった場合も、`adocweave config show --config FILE` で
-設定を確認します。`FILE` を該当の設定ファイルのパスに置き換え、指摘された項目を修正してください。
+設定ファイルは1 MiBまでです。重複したキー、未知の項目、未対応の `schemaVersion`、
+範囲外の値があると処理が止まります。`adocweave config show --config FILE` の `FILE` を
+該当のファイル名に置き換えて実行し、指摘された項目や位置を確認してください。

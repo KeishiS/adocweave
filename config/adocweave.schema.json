@@ -3,7 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "analysis": {
+    "project": {
       "additionalProperties": false,
       "properties": {
         "attributes": {
@@ -11,21 +11,11 @@
             "additionalProperties": false,
             "oneOf": [
               {
-                "not": {
-                  "required": [
-                    "unset"
-                  ]
-                },
                 "required": [
                   "value"
                 ]
               },
               {
-                "not": {
-                  "required": [
-                    "value"
-                  ]
-                },
                 "required": [
                   "unset"
                 ]
@@ -41,11 +31,331 @@
             },
             "type": "object"
           },
-          "default": {},
           "type": "object"
         },
-        "syntax-mode": {
-          "default": "permissive",
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "finalNewline": {
+              "type": "boolean"
+            },
+            "maxConsecutiveBlankLines": {
+              "default": 1,
+              "maximum": 4294967295,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "newline": {
+              "enum": [
+                "lf",
+                "crlf"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "localTargets": {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "required": [
+                  "projectRoot"
+                ]
+              }
+            }
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "projectRoot": {
+              "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\\x00]+$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "math": {
+          "additionalProperties": false,
+          "properties": {
+            "extensions": {
+              "items": {
+                "description": "Optional bundled TeX extensions, in deterministic loading order.",
+                "oneOf": [
+                  {
+                    "const": "color",
+                    "description": "Colored mathematical expressions.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "cancel",
+                    "description": "Cancellation marks.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mathtools",
+                    "description": "Additional AMS-compatible mathematical notation.",
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "type": "object"
+        },
+        "maxLintDiagnostics": {
+          "default": 1000,
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "properties": {
+            "include": {
+              "type": "boolean"
+            },
+            "maxFiles": {
+              "default": 10000,
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxResourceBytes": {
+              "default": 10485760,
+              "maximum": 10485760,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxTotalBytes": {
+              "default": 52428800,
+              "maximum": 52428800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "roots": {
+              "items": {
+                "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\\x00]+$",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "stylesheetFiles": {
+          "items": {
+            "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\\x00]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stylesheetUrls": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "terminal": {
+          "additionalProperties": false,
+          "properties": {
+            "colors": {
+              "additionalProperties": {
+                "description": "One of the colors every terminal has, or the one it was already using.",
+                "enum": [
+                  "default",
+                  "black",
+                  "red",
+                  "green",
+                  "yellow",
+                  "blue",
+                  "magenta",
+                  "cyan",
+                  "white",
+                  "bright-black",
+                  "bright-red",
+                  "bright-green",
+                  "bright-yellow",
+                  "bright-blue",
+                  "bright-magenta",
+                  "bright-cyan",
+                  "bright-white"
+                ],
+                "type": "string"
+              },
+              "propertyNames": {
+                "enum": [
+                  "text",
+                  "document-title",
+                  "heading",
+                  "metadata",
+                  "marker",
+                  "rule",
+                  "caption",
+                  "muted",
+                  "monospace",
+                  "code",
+                  "math",
+                  "link",
+                  "reference",
+                  "unresolved-reference",
+                  "admonition-note",
+                  "admonition-tip",
+                  "admonition-important",
+                  "admonition-warning",
+                  "admonition-caution",
+                  "quote",
+                  "attribution",
+                  "table-header",
+                  "table-border",
+                  "footnote-marker",
+                  "footnote-text",
+                  "media-placeholder",
+                  "unsupported"
+                ]
+              },
+              "type": "object"
+            },
+            "theme": {
+              "description": "A palette written for the background a terminal is read on.",
+              "enum": [
+                "dark",
+                "light"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "schemaVersion": {
+      "const": 3,
+      "type": "integer"
+    },
+    "settings": {
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "html": {
+          "additionalProperties": false,
+          "properties": {
+            "bibliographyLabels": {
+              "type": "boolean"
+            },
+            "documentMode": {
+              "enum": [
+                "fragment",
+                "complete"
+              ],
+              "type": "string"
+            },
+            "preserveCjkMacroSpace": {
+              "type": "boolean"
+            },
+            "renderUiMacros": {
+              "type": "boolean"
+            },
+            "roles": {
+              "items": {
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "lint": {
+          "additionalProperties": false,
+          "properties": {
+            "maxConsecutiveBlankLines": {
+              "default": 2,
+              "maximum": 4294967295,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxLineLength": {
+              "default": 100,
+              "maximum": 4294967295,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "rules": {
+              "additionalProperties": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "severity": {
+                    "enum": [
+                      "warning",
+                      "error",
+                      "information",
+                      "hint"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "propertyNames": {
+                "enum": [
+                  "asciidoc-file-link",
+                  "attribute-expansion",
+                  "duplicate-anchor",
+                  "duplicate-heading-id",
+                  "excessive-blank-lines",
+                  "heading-marker-space",
+                  "inconsistent-list",
+                  "invalid-anchor",
+                  "invalid-attribute",
+                  "invalid-catalog",
+                  "invalid-cross-reference",
+                  "invalid-document-structure",
+                  "invalid-heading-level",
+                  "invalid-list-presentation",
+                  "invalid-stem",
+                  "invalid-table",
+                  "invalid-url-scheme",
+                  "line-too-long",
+                  "macro-boundary",
+                  "missing-source-language",
+                  "monospace-boundary",
+                  "nesting-limit-exceeded",
+                  "non-asciidoc-xref",
+                  "protected-attribute",
+                  "trailing-whitespace",
+                  "unclosed-block",
+                  "unclosed-inline",
+                  "undefined-attribute",
+                  "unprocessed-directive",
+                  "unresolved-cross-reference",
+                  "unused-attribute"
+                ]
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "syntaxMode": {
           "enum": [
             "permissive",
             "strict"
@@ -54,323 +364,10 @@
         }
       },
       "type": "object"
-    },
-    "format": {
-      "additionalProperties": false,
-      "properties": {
-        "final-newline": {
-          "type": "boolean"
-        },
-        "max-consecutive-blank-lines": {
-          "default": 1,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "newline": {
-          "enum": [
-            "lf",
-            "cr-lf"
-          ],
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "html": {
-      "additionalProperties": false,
-      "properties": {
-        "bibliography-labels": {
-          "default": false,
-          "type": "boolean"
-        },
-        "complete": {
-          "default": false,
-          "type": "boolean"
-        },
-        "preserve-cjk-macro-space": {
-          "default": false,
-          "type": "boolean"
-        },
-        "render-ui-macros": {
-          "default": false,
-          "type": "boolean"
-        },
-        "roles": {
-          "default": [],
-          "description": "HTMLへ`role-<name>` classとして出力するblock roleの名前。列挙していないroleは出力しません。",
-          "items": {
-            "pattern": "^[A-Za-z0-9_-]+$",
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "stylesheet-files": {
-          "default": [],
-          "items": {
-            "description": "プロジェクトディレクトリの内側を指す、`/`区切りの相対パス。",
-            "minLength": 1,
-            "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$",
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "stylesheet-urls": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "lint": {
-      "additionalProperties": false,
-      "properties": {
-        "max-consecutive-blank-lines": {
-          "default": 2,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "max-diagnostics": {
-          "default": 1000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "max-line-length": {
-          "default": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "rules": {
-          "additionalProperties": {
-            "additionalProperties": false,
-            "properties": {
-              "enabled": {
-                "type": "boolean"
-              },
-              "severity": {
-                "enum": [
-                  "error",
-                  "warning",
-                  "information",
-                  "hint"
-                ],
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "default": {},
-          "propertyNames": {
-            "enum": [
-              "asciidoc-file-link",
-              "attribute-expansion",
-              "duplicate-anchor",
-              "duplicate-heading-id",
-              "excessive-blank-lines",
-              "heading-marker-space",
-              "inconsistent-list",
-              "invalid-anchor",
-              "invalid-attribute",
-              "invalid-catalog",
-              "invalid-cross-reference",
-              "invalid-document-structure",
-              "invalid-heading-level",
-              "invalid-list-presentation",
-              "invalid-stem",
-              "invalid-table",
-              "invalid-url-scheme",
-              "line-too-long",
-              "macro-boundary",
-              "missing-source-language",
-              "monospace-boundary",
-              "nesting-limit-exceeded",
-              "non-asciidoc-xref",
-              "protected-attribute",
-              "trailing-whitespace",
-              "unclosed-block",
-              "unclosed-inline",
-              "undefined-attribute",
-              "unprocessed-directive",
-              "unresolved-cross-reference",
-              "unused-attribute"
-            ]
-          },
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
-    "local-targets": {
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "enabled": {
-                "const": true
-              }
-            },
-            "required": [
-              "enabled"
-            ]
-          },
-          "then": {
-            "required": [
-              "project-root"
-            ]
-          }
-        }
-      ],
-      "properties": {
-        "enabled": {
-          "default": false,
-          "type": "boolean"
-        },
-        "project-root": {
-          "description": "プロジェクトディレクトリの内側を指す、`/`区切りの相対パス。",
-          "minLength": 1,
-          "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "math": {
-      "additionalProperties": false,
-      "properties": {
-        "extensions": {
-          "default": [],
-          "items": {
-            "enum": [
-              "color",
-              "cancel",
-              "mathtools"
-            ],
-            "type": "string"
-          },
-          "type": "array",
-          "uniqueItems": true
-        }
-      },
-      "type": "object"
-    },
-    "resources": {
-      "additionalProperties": false,
-      "properties": {
-        "include": {
-          "default": true,
-          "type": "boolean"
-        },
-        "max-files": {
-          "default": 10000,
-          "maximum": 10000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "max-resource-bytes": {
-          "default": 10485760,
-          "maximum": 10485760,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "max-total-bytes": {
-          "default": 52428800,
-          "maximum": 52428800,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "roots": {
-          "default": [],
-          "items": {
-            "description": "プロジェクトディレクトリの内側を指す、`/`区切りの相対パス。",
-            "minLength": 1,
-            "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$",
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "schema-version": {
-      "const": 2,
-      "type": "integer"
-    },
-    "terminal": {
-      "additionalProperties": false,
-      "properties": {
-        "colors": {
-          "additionalProperties": {
-            "enum": [
-              "default",
-              "black",
-              "red",
-              "green",
-              "yellow",
-              "blue",
-              "magenta",
-              "cyan",
-              "white",
-              "bright-black",
-              "bright-red",
-              "bright-green",
-              "bright-yellow",
-              "bright-blue",
-              "bright-magenta",
-              "bright-cyan",
-              "bright-white"
-            ],
-            "type": "string"
-          },
-          "default": {},
-          "propertyNames": {
-            "enum": [
-              "text",
-              "document-title",
-              "heading",
-              "metadata",
-              "marker",
-              "rule",
-              "caption",
-              "muted",
-              "monospace",
-              "code",
-              "math",
-              "link",
-              "reference",
-              "unresolved-reference",
-              "admonition-note",
-              "admonition-tip",
-              "admonition-important",
-              "admonition-warning",
-              "admonition-caution",
-              "quote",
-              "attribution",
-              "table-header",
-              "table-border",
-              "footnote-marker",
-              "footnote-text",
-              "media-placeholder",
-              "unsupported"
-            ]
-          },
-          "type": "object"
-        },
-        "theme": {
-          "enum": [
-            "dark",
-            "light"
-          ],
-          "type": "string"
-        }
-      },
-      "type": "object"
     }
   },
   "required": [
-    "schema-version"
+    "schemaVersion"
   ],
   "title": "AdocWeave project configuration",
   "type": "object"
