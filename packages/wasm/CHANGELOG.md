@@ -2,33 +2,36 @@
 
 ## [0.59.0] - 2026-12-27
 
-### Input handling
-
-- The Node.js and Worker clients capture the request when `analyze` is called, before initialization or other asynchronous work. The WebAssembly boundary no longer copies the full request a second time.
-- Supply plain objects and use strings for enum values. Sparse arrays, arrays in place of objects, and object-shaped enum values are rejected with `invalid-request`.
-- The public request schema stays at 22 and the Worker protocol stays at 4. Deploy `worker/` and `wasm/` together. The internal binding now expects a validated snapshot. Use the package entry points for all requests.
-
-## [0.58.0] - 2026-12-27
-
 ### Breaking changes and migration
 
-- Install matching declarations, Worker and WASM files. The public schema is 22 and the Worker protocol is 4.
-- Request results by name, for example `products: ["html", "diagnostics"]`. Empty arrays, duplicates, unknown names and the old object form are invalid.
-- Use `await parseConfig(text)` in Node.js or `await client.parseConfig(text)` in the browser to validate a version 3 JSON project file. Pass the returned `settings` to `analyze`. The `projectOnly` list identifies settings that require the native project. No files or URLs are opened.
-- Move `source.syntaxMode` to `settings.syntaxMode`, rule settings to `settings.lint.rules` and shared HTML options to `settings.html`. Move `roles.allowed` to `settings.html.roles`. Use `overrides` for per-request changes. Set `enabled: true` explicitly to enable a disabled rule. Invalid role names are rejected.
-- Move `maxDiagnostics`, `authoredUrls`, `protectedAttributes`, the old `resources` access controls and host-specific HTML options to `policy`. Use `policy.unknownRole` for the previous `roles.unknown`. The response still contains only the requested results.
+Upgrade the Worker, WASM files and TypeScript declarations together. The public schema changes from 20 to 22 and the Worker protocol from 3 to 4.
 
-## [0.57.0] - 2026-12-27
+- List the results you want in `products`. The old object form, empty arrays, duplicate names and unknown names are rejected. The response still contains only the requested results.
+- Move `source.syntaxMode` to `settings.syntaxMode`, diagnostic rules to `settings.lint.rules` and shared HTML options to `settings.html`. Replace `roles.allowed` with `settings.html.roles`. Invalid role names are rejected.
+- Use `overrides` for a single request. Set `enabled: true` explicitly to enable a disabled rule. Changing severity alone preserves the existing enablement.
+- Move `maxDiagnostics`, `protectedAttributes`, `authoredUrls`, `safeMode`, `allowedSchemes`, `includes` and host-specific HTML options such as `renderDocumentTitle` and `sectionHeadingLevel` to `policy`. Use `policy.unknownRole` for the former `roles.unknown`.
 
-### Main changes
+### Shared settings
 
-- Set `products.html.renderUiMacros` to `true` for `kbd`, `span.button` and `span.menu` with the full menu path. Inline code still uses `code`.
-- Set `products.html.preserveCjkMacroSpace` to `true` to retain an explicit space between CJK text and an inline macro. Soft wraps, forced breaks and diagnostic ranges are unchanged. Both options default to `false`.
+Pass the original text of a version 3 `.adocweave.json` file to `parseConfig` in Node.js or `client.parseConfig` in the browser. The returned `settings` can be reused. `projectOnly` lists native settings by name. Parsing the configuration does not open files or fetch URLs.
+
+```js
+import { analyze, parseConfig } from "@adocweave/wasm/direct";
+
+const { settings } = await parseConfig('{"schemaVersion":3,"settings":{"html":{"roles":["memo"]}}}');
+const { html, diagnostics } = await analyze({
+  source: { text: "[.memo]\nUse kbd:[Ctrl+C]." },
+  products: ["html", "diagnostics"],
+  settings,
+  overrides: { html: { renderUiMacros: true } }
+});
+```
+
+### HTML and input handling
+
+- Enable `settings.html.renderUiMacros` for `kbd`, `span.button` and `span.menu` with the full menu path. Enable `settings.html.preserveCjkMacroSpace` to retain an explicit space before an inline macro after CJK text. Both default to `false`.
 - Read `data-checked` on `span.checklist-marker` for the strings `"true"` and `"false"`. The markers remain static and keep their visible symbols.
-
-### Migration
-
-- The public protocol now uses schema 21. Replace `worker/` and `wasm/` together and use the matching TypeScript declarations. Existing requests work unchanged. Older versions reject the new keys.
+- Both public clients capture the request when `analyze` is called. Supply plain objects and string enum values. Sparse arrays and arrays in place of objects are rejected with `invalid-request`. Use the package entry points for all requests.
 
 ## [0.56.1] - 2026-12-27
 
