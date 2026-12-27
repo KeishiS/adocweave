@@ -144,8 +144,8 @@ pub mod output {
             HtmlSlideScope, HtmlSlideSelections, MathLanguagePolicy, RenderPolicy,
             ResourceCapabilities, RolePolicy, SectionHeadingLevel, SourceLanguagePolicy,
             StylesheetPolicy, StylesheetSource, UnknownRole, UnknownSourceLanguage,
-            UnresolvedReferencePresentation, is_role_name, render, render_regions,
-            render_slide_regions, render_with_inputs,
+            UnresolvedReferencePresentation, checked_during_analysis, is_role_name, render,
+            render_regions, render_slide_regions, render_with_inputs,
         };
         pub use crate::rendered_content::{
             ContentValidationError, ResolvedMath, ResolvedRichCitation, RichInline, ValidatedMath,

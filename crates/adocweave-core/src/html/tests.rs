@@ -3145,3 +3145,56 @@ fn embedded_images_cannot_change_authored_links_or_bypass_resource_checks() {
             .contains("<img")
     );
 }
+
+#[test]
+fn combined_reports_follow_the_local_reference_rule_and_keep_render_only_checks() {
+    let source = concat!(
+        "<<missing>> xref:#[bad] xref:guide.adoc#absent[other] ",
+        "footnote:[<<inside>>] link:javascript:alert(1)[unsafe]\n"
+    );
+    for enabled in [true, false] {
+        let mut options = crate::AnalysisOptions::default();
+        for rule in [
+            crate::lint::UNRESOLVED_CROSS_REFERENCE,
+            crate::lint::INVALID_CROSS_REFERENCE,
+        ] {
+            options.diagnostics.lint.set_rule(
+                rule,
+                crate::lint::RuleSettings {
+                    enabled,
+                    severity: Severity::Error,
+                },
+            );
+        }
+        let analysis = crate::Engine::new(options).analyze(source).unwrap();
+        let rendered = super::render(analysis.document(), &RenderPolicy::default());
+        let mut skipped = Vec::new();
+        let mut retained = Vec::new();
+        for diagnostic in &rendered.diagnostics {
+            let range = diagnostic.range;
+            let target = &source[range.start().to_usize()..range.end().to_usize()];
+            if super::checked_during_analysis(&analysis, diagnostic) {
+                skipped.push(target);
+            } else {
+                retained.push((diagnostic.code.as_str(), target));
+            }
+        }
+        assert_eq!(skipped, ["missing", "#"]);
+        assert_eq!(
+            retained,
+            [
+                ("unresolved-cross-reference", "guide.adoc#absent"),
+                ("unresolved-cross-reference", "inside"),
+                ("invalid-url-scheme", "javascript:alert(1)"),
+            ]
+        );
+        assert_eq!(
+            analysis
+                .diagnostics()
+                .iter()
+                .filter(|item| item.severity == Severity::Error)
+                .count(),
+            if enabled { 2 } else { 0 }
+        );
+    }
+}

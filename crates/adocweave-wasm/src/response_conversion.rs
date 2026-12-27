@@ -3,9 +3,9 @@
 use std::fmt::Write as _;
 
 use adocweave_core::output::diagnostics::{
-    Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, INVALID_CROSS_REFERENCE,
-    UNRESOLVED_CROSS_REFERENCE, sort_diagnostics,
+    Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, sort_diagnostics,
 };
+use adocweave_core::output::html::checked_during_analysis;
 use adocweave_core::output::projection::{
     self, BlockPresentationKind as CoreBlockPresentationKind, FormulaKind as CoreFormulaKind,
     ProjectedText, SearchTextKind as CoreSearchTextKind,
@@ -37,29 +37,6 @@ pub(crate) fn wasm_syntax(analysis: &adocweave_core::Analysis) -> String {
         .expect("writing to a String cannot fail");
     }
     output
-}
-
-// The lint pass owns malformed and unresolved local references, even when
-// disabled or capped. The renderer also reports unresolved external targets
-// under the same code, so the code alone cannot identify a duplicate.
-fn checked_during_analysis(
-    analysis: &adocweave_core::Analysis,
-    diagnostic: &CoreDiagnostic,
-) -> bool {
-    let code = diagnostic.code.as_str();
-    if code != UNRESOLVED_CROSS_REFERENCE.as_str() && code != INVALID_CROSS_REFERENCE.as_str() {
-        return false;
-    }
-    // Reference targets occur in source order, before any nested label text.
-    let references = analysis.references();
-    let Ok(index) = references.binary_search_by_key(&diagnostic.range, |r| r.target_range) else {
-        return false;
-    };
-    match &references[index].target {
-        Some(CoreReferenceKey::Local { .. }) => code == UNRESOLVED_CROSS_REFERENCE.as_str(),
-        None => code == INVALID_CROSS_REFERENCE.as_str(),
-        _ => false,
-    }
 }
 
 pub(crate) fn wasm_diagnostics(

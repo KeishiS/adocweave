@@ -259,6 +259,31 @@ pub struct HtmlOutput {
     pub heading_ids: Vec<HeadingId>,
 }
 
+/// Whether a rendering diagnostic belongs to a reference already checked by
+/// the analyzer. When combining both reports, omit such rendering diagnostics
+/// even if their lint rule was disabled or the analysis reached its limit.
+/// Host resolution, footnote bodies and output URL checks remain independent.
+pub fn checked_during_analysis(analysis: &crate::Analysis, diagnostic: &Diagnostic) -> bool {
+    use crate::lint::{INVALID_CROSS_REFERENCE, UNRESOLVED_CROSS_REFERENCE};
+
+    let code = diagnostic.code.as_str();
+    if code != UNRESOLVED_CROSS_REFERENCE.as_str() && code != INVALID_CROSS_REFERENCE.as_str() {
+        return false;
+    }
+    // Reference targets occur in source order, before any nested label text.
+    let references = analysis.references();
+    let Ok(index) = references.binary_search_by_key(&diagnostic.range, |r| r.target_range) else {
+        return false;
+    };
+    match &references[index].target {
+        Some(crate::reference::ReferenceKey::Local { .. }) => {
+            code == UNRESOLVED_CROSS_REFERENCE.as_str()
+        }
+        None => code == INVALID_CROSS_REFERENCE.as_str(),
+        _ => false,
+    }
+}
+
 pub fn render(document: &crate::document::Document, policy: &RenderPolicy) -> HtmlOutput {
     render_with_inputs(document, policy, &RenderInputs::default())
 }
