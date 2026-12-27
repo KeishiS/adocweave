@@ -179,9 +179,21 @@ CLIとnpmパッケージは別々にバージョンを管理します。更新�
 
 LaTeX数式や外部の文献データを使う場合は、作成する側にNode.jsと
 ``@adocweave/slides-helper`` が必要です。閲覧する側には不要です。
+link:../../packages/slides-helper/package.json[対応するNode.jsのバージョン]を確認してから、
+次のコマンドで導入します。
 
-ソースから試すときは、<<build-cli,CLIと同じリポジトリ>>の直下で次を実行します。
-後の例で使う ``ADOCWEAVE_SLIDES_HELPER`` は、この端末で有効です。
+[source,console]
+----
+npm install --global --ignore-scripts @adocweave/slides-helper
+----
+
+``adocweave-slides-helper`` が ``PATH`` にあれば、CLIから自動で使えます。
+別の場所に導入した場合の指定方法は link:../../packages/slides-helper/README.md[補助プログラムの使い方]、
+原稿の例は xref:slides.adoc#slides-math-citations[数式と引用]を参照してください。
+
+=== ソースから試す場合
+
+<<build-cli,CLIと同じリポジトリ>>の直下で依存パッケージを導入し、この端末で使う補助プログラムを指定します。
 
 [source,console]
 ----
@@ -195,9 +207,3 @@ PowerShellでは2行目を次のように置き換えます。
 ----
 $env:ADOCWEAVE_SLIDES_HELPER = (Resolve-Path packages/slides-helper/bin.mjs).Path
 ----
-
-Node.jsの条件は link:../../packages/slides-helper/package.json[パッケージの設定]にあります。
-
-対応するバージョンがnpmに公開されている場合の導入と、使うプログラムの選択順は
-link:../../packages/slides-helper/README.md[スライド用補助パッケージの使い方]、
-原稿の例は xref:slides.adoc#slides-math-citations[数式と引用]を参照してください。

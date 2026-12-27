@@ -156,27 +156,3 @@ Nixの依存は``nix flake update``で更新します。整形結果が変わる
 == 配布担当者向けの案内
 
 準備から公開後の確認までは xref:docs/developer-guide/release-distribution.adoc[配布ガイド]にまとめています。
-
-[#candidate-checks]
-xref:docs/developer-guide/release-distribution.adoc#candidate-checks[公開せずに配布候補を試す]
-
-[#tag]
-xref:docs/developer-guide/release-distribution.adoc#distribution-verification[タグの作成前に対象コミットを確認する]
-
-[#vscode-release]
-xref:docs/developer-guide/release-distribution.adoc#vscode-release[VS Code拡張の公開]
-
-[#open-vsx-publication]
-xref:docs/developer-guide/release-distribution.adoc#open-vsx-publication[Open VSXの認証]
-
-[#marketplace-publication]
-xref:docs/developer-guide/release-distribution.adoc#marketplace-publication[Visual Studio Marketplaceの認証]
-
-[#npm-publication]
-xref:docs/developer-guide/release-distribution.adoc#npm-publication[npmへの公開とtextlintの確認]
-
-[#wasm-npm-publication]
-xref:docs/developer-guide/release-distribution.adoc#wasm-npm-publication[WebAssemblyの確認]
-
-[#slides-helper-npm-publication]
-xref:docs/developer-guide/release-distribution.adoc#slides-helper-npm-publication[スライド用補助パッケージの初回登録]

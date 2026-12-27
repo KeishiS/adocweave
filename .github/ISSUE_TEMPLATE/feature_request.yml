@@ -2,11 +2,6 @@ name: 機能提案
 description: 新しい機能や改善を提案します
 title: "[提案] "
 body:
-  - type: markdown
-    attributes:
-      value: |
-        提案ありがとうございます。目的と利用場面が分かるように記載してください。
-
   - type: checkboxes
     id: existing-issue
     attributes:
@@ -26,8 +21,8 @@ body:
   - type: textarea
     id: proposal
     attributes:
-      label: 提案内容
-      description: 期待する動作や利用例を記載してください。
+      label: 提案する変更
+      description: どの機能をどう変えたいか記載してください。
     validations:
       required: true
 
@@ -36,10 +31,6 @@ body:
     attributes:
       label: 現在の動作・結果
       description: 具体的な入力や操作を挙げ、それに対する現在の動作と結果を記載してください。
-      placeholder: |
-        入力または操作:
-        現在の動作:
-        現在の出力または結果:
     validations:
       required: true
 
@@ -48,9 +39,6 @@ body:
     attributes:
       label: 期待する動作・結果
       description: 同じ入力や操作に対して期待する動作と結果を、具体例で記載してください。
-      placeholder: |
-        期待する動作:
-        期待する出力または結果:
     validations:
       required: true
 
@@ -62,9 +50,12 @@ body:
         - AsciiDoc構文
         - CLI
         - Language Server
+        - VS Code拡張
         - Zed拡張
         - Rust API
         - WebAssembly・Web Worker
+        - textlintプラグイン
+        - スライド用補助パッケージ
         - 配布・導入
         - ドキュメント
         - その他

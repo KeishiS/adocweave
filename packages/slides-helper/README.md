@@ -6,13 +6,13 @@ AdocWeaveでスライドを作成するときに、LaTeX数式を静的なSVGに
 
 通常は [スライドの作成と配布](https://github.com/KeishiS/adocweave/blob/main/docs/user-guide/slides.adoc) の手順で原稿を用意します。本文と手書きの参考文献だけなら、この補助プログラムは起動しません。
 
-ソースから試すときは [CLIと同じリポジトリでの準備](https://github.com/KeishiS/adocweave/blob/main/docs/user-guide/release-installation.adoc#slides-helper-installation) に従います。対応するバージョンがnpmに公開済みなら、[変更履歴](https://github.com/KeishiS/adocweave/blob/main/CHANGELOG.md)で組み合わせを確認し、`X.Y.Z` を置き換えます。Node.jsの条件は [package.json](./package.json) にあります。
+対応するNode.jsのバージョンは [package.json](./package.json) で確認できます。
 
 ```console
-npm install --global --ignore-scripts @adocweave/slides-helper@X.Y.Z
+npm install --global --ignore-scripts @adocweave/slides-helper
 ```
 
-CLIは `--slides-helper`、環境変数 `ADOCWEAVE_SLIDES_HELPER`、`PATH` 上の `adocweave-slides-helper` の順で探します。原稿のディレクトリを自動探索したり、npmから自動で取得したりしません。信頼できる実行ファイルか `bin.mjs` の絶対パスを指定してください。更新と復旧は同じコマンドでバージョンを変え、削除には `npm uninstall --global @adocweave/slides-helper` を使います。
+CLIは `--slides-helper`、環境変数 `ADOCWEAVE_SLIDES_HELPER`、`PATH` 上の `adocweave-slides-helper` の順で探します。原稿のディレクトリを自動探索したり、npmから自動で取得したりしません。信頼できる実行ファイルか `bin.mjs` の絶対パスを指定してください。バージョンを固定する場合はパッケージ名の末尾に `@X.Y.Z` を付けます。削除には `npm uninstall --global @adocweave/slides-helper` を使います。
 
 ## 直接呼び出す場合
 
