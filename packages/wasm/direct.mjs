@@ -3,9 +3,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { analysisPayload, configPayload, parseWasmError } from "./analysis.mjs";
+import { analysisPayload, bindingError, configPayload, parseWasmError } from "./analysis.mjs";
 import { AdocWeaveError } from "./client.mjs";
-import { PROTOCOL_SCHEMA_VERSION } from "./worker-protocol.mjs";
 
 export function defaultDirectAssetUrls(baseUrl = import.meta.url) {
   const base = new URL("./", baseUrl);
@@ -15,7 +14,7 @@ export function defaultDirectAssetUrls(baseUrl = import.meta.url) {
   };
 }
 
-export async function createDirectAnalyzer(assets = defaultDirectAssetUrls()) {
+async function loadWasm(assets = defaultDirectAssetUrls()) {
   const {
     moduleUrl,
     wasmUrl,
@@ -34,22 +33,15 @@ export async function createDirectAnalyzer(assets = defaultDirectAssetUrls()) {
       message: `AdocWeave WASM could not be initialized: ${cause?.message ?? cause}`,
     });
   }
-  if (wasm.protocolSchemaVersion?.() !== PROTOCOL_SCHEMA_VERSION) {
-    throw new AdocWeaveError({
-      code: "unsupported-worker-protocol",
-      message: `expected WASM protocol schema ${PROTOCOL_SCHEMA_VERSION}`,
-    });
-  }
-  for (const method of ["analyze", "parseConfig"]) {
-    if (typeof wasm[method] !== "function") {
-      throw new AdocWeaveError({
-        code: "worker-failed",
-        message: `AdocWeave WASM ${method} export is missing`,
-      });
-    }
-  }
+  const error = bindingError(wasm);
+  if (error) throw new AdocWeaveError(error);
+  return wasm;
+}
+
+export async function createDirectAnalyzer(assets) {
+  const wasm = await loadWasm(assets);
   return {
-    analyze: request => run(() => wasm.analyze(analysisPayload(request))),
+    analyze: request => run(() => wasm.analyzeSnapshot(analysisPayload(request))),
     parseConfig: text => run(() => wasm.parseConfig(configPayload(text))),
   };
 }
@@ -57,15 +49,15 @@ export async function createDirectAnalyzer(assets = defaultDirectAssetUrls()) {
 let shared = null;
 
 export async function analyze(request) {
-  shared ??= createDirectAnalyzer();
-  const analyzer = await shared;
-  return analyzer.analyze(request);
+  const payload = run(() => analysisPayload(request));
+  const wasm = await (shared ??= loadWasm());
+  return run(() => wasm.analyzeSnapshot(payload));
 }
 
 export async function parseConfig(text) {
-  shared ??= createDirectAnalyzer();
-  const analyzer = await shared;
-  return analyzer.parseConfig(text);
+  const payload = run(() => configPayload(text));
+  const wasm = await (shared ??= loadWasm());
+  return run(() => wasm.parseConfig(payload));
 }
 
 function run(operation) {

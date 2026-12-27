@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -19,7 +19,7 @@ where
 }
 
 #[cfg(target_arch = "wasm32")]
-fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -49,16 +49,6 @@ fn present_settings<'de, D: serde::Deserializer<'de>>(
 #[cfg(not(target_arch = "wasm32"))]
 use present as present_settings;
 
-// Serde also accepts {"html": null} for a unit variant. On the public
-// boundary a product is always a string.
-fn product_names<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Product>, D::Error> {
-    let names = Vec::<String>::deserialize(input)?;
-    names
-        .into_iter()
-        .map(|name| Product::deserialize(serde::de::value::StringDeserializer::new(name)))
-        .collect()
-}
-
 serde_object! {
     #[cfg_attr(
         feature = "ts-rs",
@@ -69,7 +59,6 @@ serde_object! {
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct AnalyzeRequest as AnalyzeRequestObject {
         pub source: SourceInput,
-        #[wire_field(serde(deserialize_with = "product_names"))]
         pub products: Vec<Product>,
         #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present_settings", skip_serializing_if = "Option::is_none"))]
@@ -284,9 +273,10 @@ serde_object! {
 
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, Eq, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(remote = "Self", rename_all = "kebab-case")]
 pub enum IncludeHandling {
     #[default]
     Expand,
     Preserve,
 }
+crate::object_deserialize::string_enum!(IncludeHandling);

@@ -6,6 +6,8 @@
 npm install @adocweave/wasm
 ```
 
+Node.js では `@adocweave/wasm/direct`、ブラウザーでは `AdocWeaveClient` を使います。どちらも `analyze` を呼び出した時点で入力を検査し、そのときの値で原稿を解析します。`wasm/` 内の関数は検査済みのデータを受け取る内部実装です。直接呼び出さないでください。
+
 ## Node.jsでHTMLを作る
 
 次の内容を `convert.mjs` に保存し、`node convert.mjs` を実行します。`direct` は同じプロセスで原稿を順に処理します。

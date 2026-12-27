@@ -31,6 +31,7 @@ xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 
 * xref:0002-host-extension-boundary.adoc[0002　利用側と解析器の分担]
 * xref:0003-runtime-adapters.adoc[0003　実行環境ごとの処理の分離]
+* xref:0057-wasm-request-snapshot.adoc[0057　WebAssemblyへ渡す要求の固定]
 * xref:0042-wasm-public-contract.adoc[0042　WebAssemblyの要求・応答・エラー]（一部有効）
 * xref:0022-rust-first-wasm-protocol.adoc[0022　Rustの型からのTypeScript宣言の生成]（一部有効）
 * xref:0029-browser-worker-boundary.adoc[0029　ブラウザーとWeb Workerの分担]（一部有効）

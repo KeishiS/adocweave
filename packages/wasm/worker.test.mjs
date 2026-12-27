@@ -8,12 +8,12 @@ import {
   validateWorkerMessage,
 } from "./worker-protocol.mjs";
 
-function moduleUrl(analyzeBody, { initBody = "", schemaVersion = PROTOCOL_SCHEMA_VERSION, parseBody = "return {};" } = {}) {
+function moduleUrl(analyzeBody, { initBody = "", schemaVersion = PROTOCOL_SCHEMA_VERSION, parseBody = "return {};", legacy = false } = {}) {
   const source = `
     export default async function init() { ${initBody} }
     export function protocolSchemaVersion() { return ${schemaVersion}; }
     export function parseConfig(text) { ${parseBody} }
-    export function analyze(request) { ${analyzeBody} }
+    export function ${legacy ? "analyze" : "analyzeSnapshot"}(request) { ${analyzeBody} }
   `;
   return `data:text/javascript,${encodeURIComponent(source)}`;
 }
@@ -123,6 +123,7 @@ test("WASM initialization and schema failures publish an error and close the wor
   for (const [moduleOptions, wasmModuleUrl] of [
     [{ initBody: 'throw new Error("initialization failed");' }, undefined],
     [{ schemaVersion: PROTOCOL_SCHEMA_VERSION + 1 }, undefined],
+    [{ legacy: true }, undefined],
     [undefined, new URL(`./missing-worker-module-${Date.now()}.mjs`, import.meta.url).href],
   ]) {
     const state = await harness("return {};", moduleOptions, wasmModuleUrl);
@@ -209,25 +210,23 @@ test("ordinary structured WASM errors do not close the worker", async () => {
   } finally { state.restore(); }
 });
 
-test("null and primitive requests return invalid-request without closing", async () => {
-  const state = await harness(`
-    if (request === null || typeof request !== "object") {
-      throw { code: "invalid-request", message: "invalid request" };
-    }
-    return { html: request.source.text };
-  `);
+test("untrusted Worker messages are checked before using the internal WASM binding", async () => {
+  const state = await harness("return { html: request.source.text };");
   try {
-    for (const [index, payload] of [null, 1, "text"].entries()) {
+    const request = { source: { text: "Text" }, products: ["html"] };
+    for (const [index, [payload, code]] of [
+      [null, "invalid-request"],
+      [{ ...request, policy: { maxDiagnostics: null } }, "invalid-request"],
+      [{ ...request, policy: { protectedAttributes: { a: undefined } } }, "invalid-request"],
+      [{ ...request, settings: { html: { roles: new Array(20_001) } } }, "input-limit-exceeded"],
+    ].entries()) {
       await state.analyze(index + 1, payload);
-      assert.deepEqual(state.messages[index + 1], {
-        type: "error",
-        requestId: index + 1,
-        error: { code: "invalid-request", message: "invalid request" },
-      });
+      assert.equal(state.messages[index + 1].type, "error");
+      assert.equal(state.messages[index + 1].error.code, code);
       assert.equal(state.closes, 0);
     }
-    await state.analyze(4);
-    assert.equal(state.messages[4].type, "result");
+    await state.analyze(5);
+    assert.equal(state.messages[5].type, "result");
   } finally { state.restore(); }
 });
 

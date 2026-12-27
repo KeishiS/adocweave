@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.59.0] - 2026-12-27
+
+### Input handling
+
+- The Node.js and Worker clients capture the request when `analyze` is called, before initialization or other asynchronous work. The WebAssembly boundary no longer copies the full request a second time.
+- Supply plain objects and use strings for enum values. Sparse arrays, arrays in place of objects, and object-shaped enum values are rejected with `invalid-request`.
+- The public request schema stays at 22 and the Worker protocol stays at 4. Deploy `worker/` and `wasm/` together. The internal binding now expects a validated snapshot. Use the package entry points for all requests.
+
 ## [0.58.0] - 2026-12-27
 
 ### Breaking changes and migration

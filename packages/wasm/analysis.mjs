@@ -1,6 +1,5 @@
-// WorkerとNodeの入口は、同じ上限内で固定したdata propertyだけの要求objectを渡します。
-
-import { PROCESSING_ERROR_CODES } from "./worker-protocol.mjs";
+// Validate caller-owned data and capture each property before any asynchronous work.
+import { PROCESSING_ERROR_CODES, PROTOCOL_SCHEMA_VERSION } from "./worker-protocol.mjs";
 
 const MAX_DEPTH = 128;
 const MAX_ARRAY_LENGTH = 20_000;
@@ -18,107 +17,123 @@ class SnapshotLimitError extends Error {
   }
 }
 
+// Internal WASM exports can change independently of the public request schema.
+// Check both before accepting data, including when only one file is stale.
+export function bindingError(wasm) {
+  if (wasm.protocolSchemaVersion?.() !== PROTOCOL_SCHEMA_VERSION) {
+    return {
+      code: "unsupported-worker-protocol",
+      message: `expected WASM protocol schema ${PROTOCOL_SCHEMA_VERSION}`,
+    };
+  }
+  for (const method of ["analyzeSnapshot", "parseConfig"]) {
+    if (typeof wasm[method] !== "function") {
+      return { code: "worker-failed", message: `AdocWeave WASM ${method} export is missing` };
+    }
+  }
+  return null;
+}
+
 // Keep the original text intact so Rust can report duplicate keys and locations.
 export function configPayload(text) {
   if (typeof text !== "string") {
     throw { code: "invalid-request", message: "configuration text must be a string" };
   }
-  return analysisPayload(text);
+  if (text.length > 1_048_576) {
+    throw { code: "input-limit-exceeded", message: "configuration exceeds 1 MiB" };
+  }
+  return text;
 }
 
 export function analysisPayload(request) {
+  return inspect(request, true);
+}
+
+// A Worker may receive messages without AdocWeaveClient. postMessage already
+// copied the data, so verify it in place without building another snapshot.
+export function receivedPayload(request) {
+  return inspect(request, false);
+}
+
+function inspect(request, copy) {
   try {
-    return snapshot(request, new WeakSet(), 0, {
+    return visit(request, {
+      copy,
+      ancestors: new WeakSet(),
       nodes: 0,
       keys: 0,
       stringUtf16Units: 0,
       stringUtf8Bytes: 0,
-    });
+    }, 0);
   } catch (cause) {
     if (cause instanceof SnapshotLimitError) {
-      throw {
-        code: "input-limit-exceeded",
-        message: cause.message,
-      };
+      throw { code: "input-limit-exceeded", message: cause.message };
     }
     throw {
       code: "invalid-request",
-      message: "the analysis request must be structured-cloneable",
+      message: "the analysis request must use plain data properties and supported values",
     };
   }
 }
 
-function snapshot(value, ancestors, depth, budget) {
+function visit(value, state, depth, key, attribute = false) {
   if (depth >= MAX_DEPTH) limit("request nesting depth");
-  budget.nodes += 1;
-  if (budget.nodes > MAX_TOTAL_NODES) limit("request node count");
+  if (++state.nodes > MAX_TOTAL_NODES) limit("request node count");
 
   if (typeof value === "string") {
-    inspectString(value, MAX_STRING_UTF16_UNITS, budget);
+    inspectString(value, MAX_STRING_UTF16_UNITS, state);
     return value;
   }
-  if (
-    value === null || value === undefined || typeof value === "boolean" ||
-    typeof value === "number" || typeof value === "bigint"
-  ) {
+  // serde-wasm-bindgen treats both null and undefined as an absent Option.
+  // An unset attribute or a cleared bibliography is an explicit null.
+  if (value === null) {
+    if (attribute || key === "bibliography") return value;
+    invalid();
+  }
+  if (value === undefined) {
+    if (attribute) invalid();
     return value;
   }
-  if (typeof value !== "object") invalid();
-  if (ancestors.has(value)) invalid();
+  if (typeof value === "boolean" || Number.isFinite(value)) return value;
+  if (typeof value !== "object" || state.ancestors.has(value)) invalid();
 
   const array = Array.isArray(value);
   const prototype = Object.getPrototypeOf(value);
   if (
     (array && prototype !== Array.prototype) ||
     (!array && prototype !== Object.prototype && prototype !== null)
-  ) {
-    invalid();
-  }
+  ) invalid();
 
-  ancestors.add(value);
-  try {
-    return array
-      ? snapshotArray(value, ancestors, depth, budget)
-      : snapshotObject(value, ancestors, depth, budget);
-  } finally {
-    ancestors.delete(value);
+  state.ancestors.add(value);
+  const keys = ownStringKeys(value, state, array);
+  let result = value;
+  let length;
+  if (array) {
+    length = dataPropertyDescriptor(value, "length", false).value;
+    if (!Number.isInteger(length) || length < 0) invalid();
+    if (length > MAX_ARRAY_LENGTH) limit("request array length");
+    if (keys.length !== length + 1) invalid();
+    if (state.copy) result = new Array(length);
+  } else if (state.copy) {
+    result = {};
   }
-}
-
-function snapshotArray(value, ancestors, depth, budget) {
-  const keys = ownStringKeys(value, budget, true);
-  const lengthDescriptor = dataPropertyDescriptor(value, "length", false);
-  const length = lengthDescriptor.value;
-  if (
-    typeof length !== "number" || !Number.isFinite(length) || length < 0 ||
-    !Number.isInteger(length)
-  ) {
-    invalid();
-  }
-  if (length > MAX_ARRAY_LENGTH) limit("request array length");
-
-  const result = new Array(length);
-  for (const key of keys) {
-    if (key === "length") continue;
-    const index = Number(key);
-    if (!Number.isInteger(index) || index < 0 || String(index) !== key || index >= length) {
-      invalid();
+  const attributes = key === "attributes" || key === "protectedAttributes";
+  for (const name of keys) {
+    if (array) {
+      if (name === "length") continue;
+      const index = Number(name);
+      if (!Number.isInteger(index) || index < 0 || String(index) !== name || index >= length) invalid();
     }
-    const descriptor = dataPropertyDescriptor(value, key, true);
-    const field = snapshot(descriptor.value, ancestors, depth + 1, budget);
-    defineDataProperty(result, key, field);
+    const descriptor = dataPropertyDescriptor(value, name, true);
+    const field = visit(descriptor.value, state, depth + 1, name, attributes);
+    if (state.copy) {
+      // Neither an inherited setter nor the special __proto__ setter can run.
+      Object.defineProperty(result, name, {
+        __proto__: null, value: field, writable: true, enumerable: true, configurable: true,
+      });
+    }
   }
-  return result;
-}
-
-function snapshotObject(value, ancestors, depth, budget) {
-  const keys = ownStringKeys(value, budget);
-  const result = {};
-  for (const key of keys) {
-    const descriptor = dataPropertyDescriptor(value, key, true);
-    const field = snapshot(descriptor.value, ancestors, depth + 1, budget);
-    defineDataProperty(result, key, field);
-  }
+  state.ancestors.delete(value);
   return result;
 }
 
@@ -144,17 +159,6 @@ function dataPropertyDescriptor(value, key, requireEnumerable) {
   if (descriptor === undefined || !Object.hasOwn(descriptor, "value")) invalid();
   if (requireEnumerable && descriptor.enumerable !== true) invalid();
   return descriptor;
-}
-
-function defineDataProperty(target, key, value) {
-  const descriptor = Object.create(null);
-  descriptor.value = value;
-  descriptor.writable = true;
-  descriptor.enumerable = true;
-  descriptor.configurable = true;
-  if (!Reflect.defineProperty(target, key, descriptor)) {
-    invalid();
-  }
 }
 
 function inspectString(value, maximumUtf16Units, budget) {

@@ -114,6 +114,10 @@ export async function checkConfig({ analyze, parseConfig }) {
   assert.deepEqual(projectOnly, ["project.format"]);
   assert.deepEqual(settings, JSON.parse(config).settings);
   const request = { source, products: ["html", "diagnostics"], settings };
+  const editing = { source: { text: "Before" }, products: ["html"] };
+  const pending = analyze(editing);
+  editing.source.text = "After";
+  assert.equal((await pending).html, "<p>Before</p>\n");
   const original = structuredClone(request);
   const result = await analyze(request);
   assert.match(result.html, /class="role-memo"/u);
@@ -185,6 +189,14 @@ export async function checkConfig({ analyze, parseConfig }) {
     { products: [] },
     { products: ["html", "html"] },
     { products: ["unknown"] },
+    { source: [["text", "Text"]] },
+    { source: { text: "Text", attributes: { hidden: undefined } } },
+    { settings: { html: { roles: undefined } } },
+    { policy: { protectedAttributes: [] } },
+    { resources: { documents: [] } },
+    { policy: { maxDiagnostics: null } },
+    { policy: { safeMode: { safe: undefined } } },
+    { policy: { mathLanguages: [{ latex: undefined }] } },
     { settings: { html: { roles: [".memo"] } }, overrides: { html: { roles: [] } } },
     { overrides: { lint: { maxDiagnostics: 9999 } } },
     { overrides: { html: { activeUrls: { allowedSchemes: [] } } } },

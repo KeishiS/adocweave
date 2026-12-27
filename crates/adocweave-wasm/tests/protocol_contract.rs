@@ -94,6 +94,8 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
         json!({ "source": { "text": "Text" }, "products": ["canonicalAst", "document"] }),
         json!({ "source": { "text": "Text" }, "products": [false] }),
         json!({ "source": { "text": "Text" }, "products": [{"html": null}] }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "safeMode": { "safe": null } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "mathLanguages": [{ "latex": null }] } }),
         json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "renderDocumentTitle": null } }),
         json!({ "source": { "text": "Text" }, "products": ["html"], "settings": { "html": { "renderUiMacros": null } } }),
         json!({ "source": { "text": "Text" }, "products": ["html"], "overrides": { "html": { "preserveCjkMacroSpace": "true" } } }),

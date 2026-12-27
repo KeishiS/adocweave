@@ -274,12 +274,11 @@ mod bindings {
         to_js(&config)
     }
 
-    #[wasm_bindgen(js_name = analyze)]
-    pub fn analyze_js(request: JsValue) -> Result<JsValue, JsValue> {
-        let request = js_input::preflight(&request)
-            .and_then(|request| {
-                deserialize_request(serde_wasm_bindgen::Deserializer::from(request))
-            })
+    /// Internal binding. Only pass plain data checked by the direct or Worker
+    /// entry point, never the caller's object with accessors or proxies.
+    #[wasm_bindgen(js_name = analyzeSnapshot)]
+    pub fn analyze_snapshot(request: JsValue) -> Result<JsValue, JsValue> {
+        let request = deserialize_request(serde_wasm_bindgen::Deserializer::from(request))
             .map_err(error_to_js)?;
         let response = analyze_request(request, &NeverCancel).map_err(error_to_js)?;
         to_js(&response)
