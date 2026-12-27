@@ -1,0 +1,19 @@
+= 利用例
+
+[.memo]
+kbd:[Ctrl+C]、 btn:[保存]、 menu:ファイル[保存]、 `file.txt`
+
+これは https://example.org/[GitHub] の例です。
+
+説明です。footnote:[例]
+
+* [x] 既読
+** [ ] 未読
+* 通常
+
+参照は <<book>> です。
+
+[bibliography]
+== 文献
+
+* [[[book,Guide]]] Guide.

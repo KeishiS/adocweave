@@ -187,12 +187,18 @@ fn workspace_crates_have_the_final_dependency_direction() {
         fs::read_to_string(root.join("crates/adocweave-lsp/Cargo.toml")).expect("LSP manifest");
     let project = fs::read_to_string(root.join("crates/adocweave-project/Cargo.toml"))
         .expect("project manifest");
+    let settings = fs::read_to_string(root.join("crates/adocweave-settings/Cargo.toml"))
+        .expect("settings manifest");
     let wasm = fs::read_to_string(root.join("crates/adocweave-wasm/Cargo.toml"))
         .expect("WebAssembly manifest");
     let textlint = fs::read_to_string(root.join("crates/adocweave-textlint/Cargo.toml"))
         .expect("textlint manifest");
 
     assert_eq!(workspace_dependencies(&core), BTreeSet::new());
+    assert_eq!(
+        workspace_dependencies(&settings),
+        BTreeSet::from(["adocweave-core"])
+    );
     assert_eq!(
         workspace_dependencies(&cli),
         BTreeSet::from(["adocweave-core", "adocweave-lsp", "adocweave-project"])
@@ -216,10 +222,12 @@ fn workspace_crates_have_the_final_dependency_direction() {
 }
 
 #[test]
-fn core_source_does_not_access_the_environment() {
-    let source_root = repository_root().join("crates/adocweave-core/src");
+fn core_and_settings_do_not_access_the_environment() {
     let mut files = Vec::new();
-    collect_rust_files(&source_root, &mut files);
+    for package in ["adocweave-core", "adocweave-settings"] {
+        let source_root = repository_root().join("crates").join(package).join("src");
+        collect_rust_files(&source_root, &mut files);
+    }
     for path in files {
         let source = fs::read_to_string(&path).expect("core source");
         for forbidden in [

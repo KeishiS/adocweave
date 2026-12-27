@@ -5,6 +5,7 @@ members = [
   "crates/adocweave-core",
   "crates/adocweave-lsp",
   "crates/adocweave-project",
+  "crates/adocweave-settings",
   "crates/adocweave-textlint",
   "crates/adocweave-wasm",
 ]

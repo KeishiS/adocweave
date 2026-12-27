@@ -12,7 +12,8 @@ xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 * xref:0004-joint-syntax-and-fact-recognition.adoc[0004　構文と原文情報の同時認識]
 * xref:0010-position-dependent-document-attributes.adoc[0010　記述位置ごとの属性の解決]
 * xref:0024-include-processing-by-default.adoc[0024　includeの既定の動作]
-* xref:0045-project-owned-configuration.adoc[0045　プロジェクト設定の決定]
+* xref:0055-shared-settings.adoc[0055　プロジェクトとWebAssemblyで共用する設定]
+* xref:0045-project-owned-configuration.adoc[0045　プロジェクト設定の決定]（一部有効）
 * xref:0046-project-owned-local-filesystem.adoc[0046　ローカルファイルの読み書き]
 * xref:0009-public-configuration-boundaries.adoc[0009　公開設定と検査方針の分担]（一部有効）
 * xref:0011-versioned-project-configuration.adoc[0011　設定形式とファイルの読み取り範囲]（一部有効）
@@ -30,7 +31,7 @@ xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 
 * xref:0002-host-extension-boundary.adoc[0002　利用側と解析器の分担]
 * xref:0003-runtime-adapters.adoc[0003　実行環境ごとの処理の分離]
-* xref:0042-wasm-public-contract.adoc[0042　WebAssemblyの要求・応答・エラー]
+* xref:0042-wasm-public-contract.adoc[0042　WebAssemblyの要求・応答・エラー]（一部有効）
 * xref:0022-rust-first-wasm-protocol.adoc[0022　Rustの型からのTypeScript宣言の生成]（一部有効）
 * xref:0029-browser-worker-boundary.adoc[0029　ブラウザーとWeb Workerの分担]（一部有効）
 * xref:0018-textlint-txtast-backend.adoc[0018　textlint向けの文章構造の生成]（一部有効）

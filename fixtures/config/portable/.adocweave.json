@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 3,
+  "settings": {
+    "lint": {
+      "rules": {
+        "macro-boundary": { "enabled": true, "severity": "error" }
+      }
+    },
+    "html": {
+      "roles": ["memo"],
+      "bibliographyLabels": true,
+      "renderUiMacros": true,
+      "preserveCjkMacroSpace": true
+    }
+  },
+  "project": {
+    "format": { "finalNewline": true }
+  }
+}
