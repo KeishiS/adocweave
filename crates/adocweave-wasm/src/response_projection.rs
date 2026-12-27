@@ -2,7 +2,7 @@ use std::io;
 
 use adocweave_core::SourceId;
 
-use crate::response_conversion::{wasm_diagnostics, wasm_document_symbols, wasm_text_range};
+use crate::response_conversion::{wasm_document_symbols, wasm_text_range};
 use crate::{
     AdocWeaveError, AnalyzeResult, AttributeBindingQuery, AttributeExpansionError,
     AttributeQueryResult, AttributeReferenceQuery, AttributeValueContinuation,
@@ -13,14 +13,14 @@ use crate::{
 
 pub(crate) struct ResponseProducts {
     pub(crate) syntax: Option<String>,
-    pub(crate) html: Option<adocweave_core::output::html::HtmlOutput>,
+    pub(crate) html: Option<String>,
     pub(crate) attribute_occurrences:
         Option<Vec<adocweave_core::semantic::DocumentAttributeOccurrence>>,
     pub(crate) attribute_queries: Option<adocweave_core::semantic::AttributeQueryProduct>,
     pub(crate) header_attributes: Option<Vec<(String, String)>>,
     pub(crate) final_attributes: Option<Vec<(String, String)>>,
     pub(crate) resource_queries: Option<Vec<adocweave_core::resolution::ResourceQuery>>,
-    pub(crate) diagnostics: Option<Vec<adocweave_core::output::diagnostics::Diagnostic>>,
+    pub(crate) diagnostics: Option<Vec<crate::Diagnostic>>,
     pub(crate) symbols: Option<Vec<adocweave_core::semantic::DocumentSymbol>>,
     pub(crate) document: Option<crate::DocumentView>,
 }
@@ -30,15 +30,9 @@ pub(crate) fn project_response(
     source_id: Option<&SourceId>,
     attribute_projection: Option<&adocweave_core::preprocess::AnalysisProjection>,
 ) -> Result<AnalyzeResult, AdocWeaveError> {
-    let diagnostics = products.diagnostics.map(|mut diagnostics| {
-        if let Some(html) = &products.html {
-            diagnostics.extend(html.diagnostics.iter().cloned());
-        }
-        wasm_diagnostics(&diagnostics)
-    });
     Ok(AnalyzeResult {
         syntax: products.syntax,
-        html: products.html.map(|output| output.html),
+        html: products.html,
         attribute_occurrences: products.attribute_occurrences.map(|occurrences| {
             occurrences
                 .iter()
@@ -85,7 +79,7 @@ pub(crate) fn project_response(
                 })
                 .collect()
         }),
-        diagnostics,
+        diagnostics: products.diagnostics,
         symbols: products.symbols.map(wasm_document_symbols),
         document: products.document.map(Some),
     })

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.1] - 2026-12-27
+
+### Fixed
+
+- When `html` and `diagnostics` report the same unresolved local reference or malformed reference, the analysis rule now controls the single diagnostic. Rendering-only issues, including references that need host resolution, remain separate.
+- `maxDiagnostics` now caps the combined result in source order, including render-only diagnostics. Set it to `0` to return an empty array while still generating HTML. The Worker and `direct` entry points keep protocol schema 20.
+
 ## [0.56.0] - 2026-12-26
 
 ### Breaking changes and migration

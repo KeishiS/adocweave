@@ -254,6 +254,81 @@ fn html_and_diagnostics_options_share_the_same_request() {
 }
 
 #[test]
+fn html_preserves_analysis_rules_for_local_references() {
+    let source = json!({ "text": "<<bad>> と xref:#bad[here]\n" });
+    for settings in [
+        json!(true),
+        json!({ "rules": { "unresolved-cross-reference": { "enabled": false } } }),
+        json!({ "rules": { "unresolved-cross-reference": { "severity": "error" } } }),
+        json!({ "maxDiagnostics": 1 }),
+        json!({ "maxDiagnostics": 0 }),
+    ] {
+        let run = |products: Value| {
+            analyze(json!({ "source": source, "products": products })).expect("valid request")
+        };
+        let lint = run(json!({ "diagnostics": settings }));
+        let both = run(json!({ "diagnostics": settings, "html": true }));
+        assert_eq!(both["diagnostics"], lint["diagnostics"], "{settings}");
+        assert_eq!(both["html"], "<p>bad とhere</p>\n");
+    }
+}
+
+#[test]
+fn malformed_references_keep_the_analysis_diagnostic() {
+    let source = json!({ "text": "xref:#[here]" });
+    let lint = analyze(json!({ "source": source, "products": { "diagnostics": true } }))
+        .expect("analysis");
+    let both =
+        analyze(json!({ "source": source, "products": { "diagnostics": true, "html": true } }))
+            .expect("analysis and HTML");
+    assert_eq!(both["diagnostics"], lint["diagnostics"]);
+    assert_eq!(both["diagnostics"][0]["code"], "invalid-cross-reference");
+}
+
+#[test]
+fn html_keeps_host_resolution_notices_and_limits_the_combined_result() {
+    let run = |limit| {
+        analyze(json!({
+            "source": { "text": "xref:guide.adoc#missing[other] <<local>>\n" },
+            "products": {
+                "html": true,
+                "diagnostics": {
+                    "rules": { "unresolved-cross-reference": { "severity": "error" } },
+                    "maxDiagnostics": limit,
+                },
+            },
+        }))
+        .expect("valid request")
+    };
+    let both = run(10);
+    let diagnostics = both["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0]["code"], "unresolved-cross-reference");
+    assert_eq!(diagnostics[0]["range"]["start"], 5);
+    assert_eq!(diagnostics[0]["severity"], "warning");
+    assert_eq!(diagnostics[1]["severity"], "error");
+    assert_eq!(run(1)["diagnostics"], json!([diagnostics[0]]));
+    assert_eq!(run(0)["diagnostics"], json!([]));
+}
+
+#[test]
+fn render_only_references_survive_even_when_local_lint_is_disabled() {
+    let response = analyze(json!({
+        "source": { "text": "<<bad>> and footnote:[<<no>>]." },
+        "products": {
+            "html": true,
+            "diagnostics": { "rules": { "unresolved-cross-reference": { "enabled": false } } }
+        }
+    }))
+    .expect("analysis and HTML");
+    let diagnostics = response["diagnostics"].as_array().expect("diagnostics");
+    // The footnote body is checked only when it is rendered.
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["range"], json!({ "start": 24, "end": 26 }));
+    assert_eq!(diagnostics[0]["code"], "unresolved-cross-reference");
+}
+
+#[test]
 fn resources_expand_includes_and_supply_render_inputs() {
     let response = analyze(json!({
         "source": { "text": "include::chapter.adoc[]", "id": "main.adoc" },

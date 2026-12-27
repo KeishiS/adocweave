@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use adocweave_core::output::diagnostics::{
-    Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, Severity as CoreSeverity,
-    sort_diagnostics,
+    Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, INVALID_CROSS_REFERENCE,
+    Severity as CoreSeverity, UNRESOLVED_CROSS_REFERENCE, sort_diagnostics,
 };
 use adocweave_core::output::projection::{
     self, BlockPresentationKind as CoreBlockPresentationKind, FormulaKind as CoreFormulaKind,
@@ -39,11 +39,50 @@ pub(crate) fn wasm_syntax(analysis: &adocweave_core::Analysis) -> String {
     output
 }
 
-pub(crate) fn wasm_diagnostics(diagnostics: &[CoreDiagnostic]) -> Vec<Diagnostic> {
-    let mut diagnostics = diagnostics.to_vec();
+// The lint pass owns malformed and unresolved local references, even when
+// disabled or capped. The renderer also reports unresolved external targets
+// under the same code, so the code alone cannot identify a duplicate.
+fn checked_during_analysis(
+    analysis: &adocweave_core::Analysis,
+    diagnostic: &CoreDiagnostic,
+) -> bool {
+    let code = diagnostic.code.as_str();
+    if code != UNRESOLVED_CROSS_REFERENCE.as_str() && code != INVALID_CROSS_REFERENCE.as_str() {
+        return false;
+    }
+    // Reference targets occur in source order, before any nested label text.
+    let references = analysis.references();
+    let Ok(index) = references.binary_search_by_key(&diagnostic.range, |r| r.target_range) else {
+        return false;
+    };
+    match &references[index].target {
+        Some(CoreReferenceKey::Local { .. }) => code == UNRESOLVED_CROSS_REFERENCE.as_str(),
+        None => code == INVALID_CROSS_REFERENCE.as_str(),
+        _ => false,
+    }
+}
+
+pub(crate) fn wasm_diagnostics(
+    analysis: &adocweave_core::Analysis,
+    rendered: &[CoreDiagnostic],
+    limit: usize,
+) -> Vec<Diagnostic> {
+    // Both inputs are sorted. Only their first 'limit' entries can survive.
+    let render_only = rendered
+        .iter()
+        .filter(|diagnostic| !checked_during_analysis(analysis, diagnostic))
+        .take(limit);
+    let mut diagnostics: Vec<_> = analysis
+        .diagnostics()
+        .iter()
+        .take(limit)
+        .chain(render_only)
+        .cloned()
+        .collect();
     sort_diagnostics(&mut diagnostics);
     diagnostics
         .into_iter()
+        .take(limit)
         .map(|diagnostic| Diagnostic {
             id: diagnostic.id.as_str().to_owned(),
             code: diagnostic.code.as_str().to_owned(),

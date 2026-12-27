@@ -159,7 +159,10 @@ function checkTextlint() {
 }
 
 async function checkWasm() {
+  cpSync(join(dir, "check-diagnostics.mjs"), join(consumer, "check-diagnostics.mjs"));
   const script = 'import { analyze } from "@adocweave/wasm/direct";'
+    + 'import { checkDiagnostics } from "./check-diagnostics.mjs";'
+    + 'await checkDiagnostics(analyze);'
     + 'console.log((await analyze({source:{text:"= Test"},products:{html:true}})).html);';
   assert.match(exec(process.execPath, ["--input-type=module", "-e", script], { cwd: consumer }), /<h1.*Test/);
   const { withStaticSite } = await import("../browser.mjs");
@@ -167,6 +170,9 @@ async function checkWasm() {
     await page.goto(base + "example/index.html?smoke", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.locator("#preview").filter({ hasText: "Latest browser result" }).waitFor();
     assert.equal(await page.evaluate(() => globalThis.adocweaveAbortSettled), true);
+    const { checkDiagnostics } = await import("../../packages/wasm/check-diagnostics.mjs");
+    await checkDiagnostics(request =>
+      page.evaluate(input => globalThis.adocweaveExample.client.analyze(input), request));
   });
 }
 
