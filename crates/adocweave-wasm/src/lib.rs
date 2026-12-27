@@ -38,7 +38,7 @@ pub use request_wire::{
     HtmlOptions, IncludeHandling, ProductRequest, ResourceCapabilities, ResourceInput, RoleOptions,
     RuleOptions, SourceInput, SourceLanguageOptions, Stylesheet,
 };
-use response_conversion::{wasm_document_projection, wasm_syntax};
+use response_conversion::{wasm_diagnostics, wasm_document_projection, wasm_syntax};
 use response_projection::{ResponseProducts, enforce_output_limit, project_response};
 pub use response_wire::*;
 pub use shared_wire::{MathLanguage, Severity};
@@ -94,9 +94,17 @@ fn execute_request(
             &render_inputs,
         )
     });
+    let lint = &request.processing_options.analysis().diagnostics.lint;
     let products = ResponseProducts {
         syntax: requested.syntax.map(|()| wasm_syntax(&analysis.analysis)),
-        html,
+        diagnostics: requested.diagnostics.map(|_| {
+            wasm_diagnostics(
+                &analysis.analysis,
+                html.as_ref().map_or(&[], |output| &output.diagnostics),
+                lint.max_diagnostics,
+            )
+        }),
+        html: html.map(|output| output.html),
         attribute_occurrences: requested
             .attribute_occurrences
             .map(|()| analysis.analysis.document_attribute_occurrences().to_vec()),
@@ -123,9 +131,6 @@ fn execute_request(
         resource_queries: requested
             .resource_queries
             .map(|()| analysis.analysis.resource_queries()),
-        diagnostics: requested
-            .diagnostics
-            .map(|_| analysis.analysis.diagnostics().to_vec()),
         symbols: requested
             .symbols
             .map(|()| adocweave_core::semantic::document_symbols(analysis.analysis.document())),
