@@ -1,8 +1,8 @@
-// Workerの封筒では、解析要求を内部requestId一つだけで識別します。
+// 解析と設定の読み取りを共通のrequestIdで識別します。
 // payloadとresultのschemaはWebAssembly境界で検査します。
 
-export const PROTOCOL_SCHEMA_VERSION = 21;
-export const WORKER_PROTOCOL_VERSION = 3;
+export const PROTOCOL_SCHEMA_VERSION = 22;
+export const WORKER_PROTOCOL_VERSION = 4;
 
 const string = (value) => typeof value === "string";
 const u32 = (value) => Number.isInteger(value) && value >= 0 && value <= 4294967295;
@@ -11,6 +11,7 @@ const object = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const PROCESSING_ERROR_CODES = new Set([
   "invalid-request",
+  "invalid-config",
   "input-limit-exceeded",
   "output-limit-exceeded",
   "analysis-failed",
@@ -33,6 +34,10 @@ const ENVELOPES = {
       protocolVersion: u32,
       moduleUrl: string,
       wasmUrl: string,
+    },
+    parseConfig: {
+      requestId: u32,
+      payload: string,
     },
     analyze: {
       requestId: u32,
@@ -76,6 +81,5 @@ function matches(value, fields) {
 export function validateWorkerMessage(value, direction) {
   const variants = ENVELOPES[direction];
   if (variants === undefined || !object(value) || typeof value.type !== "string") return false;
-  const fields = variants[value.type];
-  return fields !== undefined && matches(value, fields);
+  return Object.hasOwn(variants, value.type) && matches(value, variants[value.type]);
 }

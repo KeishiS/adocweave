@@ -68,7 +68,7 @@ function error(requestId, code = "invalid-request") {
 
 async function dispatched(worker) {
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return worker.messages.findLast((message) => message.type === "analyze");
+  return worker.messages.findLast((message) => message.type !== "init");
 }
 
 test.beforeEach(() => { FakeWorker.created = []; });
@@ -87,12 +87,13 @@ test("public entry resolves assets without eager work", () => {
     assert.equal(urls.wasmUrl.href, new URL("wasm/adocweave_wasm_bg.wasm", root).href);
   }
   assert.equal(FakeWorker.created.length, 0);
-  assert.ok(Number.isSafeInteger(PROTOCOL_SCHEMA_VERSION));
+  assert.equal(PROTOCOL_SCHEMA_VERSION, 22);
+  assert.equal(WORKER_PROTOCOL_VERSION, 4);
 });
 
 test("public entry exposes the current module interface", async () => {
   assert.deepEqual(Object.getOwnPropertyNames(AdocWeaveClient.prototype).sort(), [
-    "analyze", "constructor", "dispose",
+    "analyze", "constructor", "dispose", "parseConfig",
   ]);
   const exports = await import("./index.mjs");
   assert.deepEqual(Object.keys(exports).sort(), [
@@ -105,11 +106,51 @@ test("public entry exposes the current module interface", async () => {
   ]);
 });
 
+test("parseConfig preserves the JSON text and shares the active request with analyze", async () => {
+  const instance = client();
+  const text = '{"schemaVersion":3,"schemaVersion":3}';
+  const failed = instance.parseConfig(text);
+  const worker = FakeWorker.created[0];
+  assert.deepEqual(await dispatched(worker), { type: "parseConfig", requestId: 1, payload: text });
+  await assert.rejects(instance.analyze({ source: { text: "T" }, products: ["html"] }),
+    errorWithCode("analysis-in-progress"));
+  worker.publish(error(1, "invalid-config"));
+  await assert.rejects(failed, errorWithCode("invalid-config"));
+  assert.equal(worker.terminated, false);
+  const next = instance.parseConfig('{"schemaVersion":3}');
+  assert.equal((await dispatched(worker)).requestId, 2);
+  const parsed = { settings: {}, projectOnly: [] };
+  worker.publish(result(2, parsed));
+  assert.deepEqual(await next, parsed);
+  instance.dispose();
+});
+
+test("parseConfig rejects non-text locally and restarts the Worker after cancellation", async () => {
+  const instance = client();
+  await assert.rejects(instance.parseConfig({}), errorWithCode("invalid-request"));
+  assert.equal(FakeWorker.created.length, 0);
+  const text = '{"schemaVersion":3}';
+  const controller = new AbortController();
+  const first = instance.parseConfig(text, { signal: controller.signal });
+  const worker = FakeWorker.created[0];
+  assert.equal((await dispatched(worker)).type, "parseConfig");
+  controller.abort();
+  await assert.rejects(first, errorWithCode("cancelled"));
+  assert.equal(worker.terminated, true);
+  const pending = instance.parseConfig(text);
+  const replacement = FakeWorker.created[1];
+  assert.equal((await dispatched(replacement)).payload, text);
+  instance.dispose();
+  await assert.rejects(pending, errorWithCode("disposed"));
+  assert.equal(replacement.terminated, true);
+  await assert.rejects(instance.parseConfig(text), errorWithCode("disposed"));
+});
+
 test("analyze sends one fixed snapshot with one requestId", async () => {
   const instance = client();
   const request = {
     source: { text: "include::part.adoc[]" },
-    products: { html: true },
+    products: ["html"],
     resources: { documents: { "part.adoc": "text" } },
   };
   const analysis = instance.analyze(request);
@@ -134,7 +175,7 @@ test("public Worker client sends the fixed value before a later Proxy trap mutat
   const instance = client();
   const source = { text: "Text" };
   let getterCalls = 0;
-  const request = new Proxy({ source, products: { symbols: true } }, {
+  const request = new Proxy({ source, products: ["symbols"] }, {
     getOwnPropertyDescriptor(target, key) {
       if (key === "products") {
         Object.defineProperty(source, "text", {
@@ -167,7 +208,7 @@ test("public Worker client rejects fixed input limits on the main thread", async
   for (const request of [
     new Array(20_001),
     deep,
-    { source: { text: "x".repeat(16 * 1024 * 1024 + 1) }, products: { symbols: true } },
+    { source: { text: "x".repeat(16 * 1024 * 1024 + 1) }, products: ["symbols"] },
   ]) {
     await assert.rejects(
       instance.analyze(request),
@@ -181,7 +222,7 @@ test("public Worker client rejects fixed input limits on the main thread", async
 test("public Worker client rejects accessors without cloning or invoking them", async () => {
   const instance = client();
   let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: { html: true } };
+  const request = { source: { text: "Text" }, products: ["html"] };
   Object.defineProperty(request, "resources", {
     enumerable: true,
     get() {
@@ -206,9 +247,9 @@ test("public Worker client rejects accessors without cloning or invoking them", 
 
 test("a second analysis is rejected without disturbing the active request", async () => {
   const instance = client();
-  const first = instance.analyze({ source: { text: "first" }, products: { html: true } });
+  const first = instance.analyze({ source: { text: "first" }, products: ["html"] });
   await assert.rejects(
-    instance.analyze({ source: { text: "second" }, products: { html: true } }),
+    instance.analyze({ source: { text: "second" }, products: ["html"] }),
     errorWithCode("analysis-in-progress"),
   );
   const worker = FakeWorker.created[0];
@@ -224,7 +265,7 @@ test("a pre-aborted signal rejects with the common cancelled error", async () =>
   controller.abort();
   const instance = client();
   await assert.rejects(
-    instance.analyze({ source: { text: "text" }, products: { html: true } }, { signal: controller.signal }),
+    instance.analyze({ source: { text: "text" }, products: ["html"] }, { signal: controller.signal }),
     errorWithCode("cancelled"),
   );
   assert.equal(FakeWorker.created.length, 0);
@@ -236,14 +277,14 @@ test("a request that cannot be cloned is invalid without terminating a worker", 
   await assert.rejects(
     instance.analyze({
       source: { text: "text" },
-      products: { html: true },
+      products: ["html"],
       invalid: () => {},
     }),
     errorWithCode("invalid-request"),
   );
   assert.equal(FakeWorker.created.length, 0);
 
-  const next = instance.analyze({ source: { text: "next" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const worker = FakeWorker.created[0];
   const message = await dispatched(worker);
   worker.publish(result(message.requestId));
@@ -265,13 +306,13 @@ test("a DataCloneError from postMessage does not terminate the worker", async ()
   }
   const instance = client(CloneFailureWorker);
   await assert.rejects(
-    instance.analyze({ source: { text: "first" }, products: { html: true } }),
+    instance.analyze({ source: { text: "first" }, products: ["html"] }),
     errorWithCode("invalid-request"),
   );
   const worker = FakeWorker.created[0];
   assert.equal(worker.terminated, false);
 
-  const next = instance.analyze({ source: { text: "next" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const message = await dispatched(worker);
   worker.publish(result(message.requestId));
   await next;
@@ -283,14 +324,14 @@ test("Abort during initialization settles and permits a fresh worker", async () 
   class SlowWorker extends FakeWorker { autoReady = false; }
   const controller = new AbortController();
   const instance = client(SlowWorker);
-  const aborted = instance.analyze({ source: { text: "first" }, products: { html: true } }, { signal: controller.signal });
+  const aborted = instance.analyze({ source: { text: "first" }, products: ["html"] }, { signal: controller.signal });
   const oldWorker = FakeWorker.created[0];
   controller.abort();
   await assert.rejects(aborted, errorWithCode("cancelled"));
   assert.equal(oldWorker.terminated, true);
   assert.equal(oldWorker.removed.length, 3);
 
-  const next = instance.analyze({ source: { text: "next" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
   newWorker.publish({ protocolVersion: WORKER_PROTOCOL_VERSION, type: "ready" });
   const message = await dispatched(newWorker);
@@ -309,7 +350,7 @@ test("Abort during execution removes its listener and starts fresh next time", a
   controller.signal.removeEventListener = (...args) => { ++removed; return originalRemove(...args); };
 
   const instance = client();
-  const analysis = instance.analyze({ source: { text: "first" }, products: { html: true } }, { signal: controller.signal });
+  const analysis = instance.analyze({ source: { text: "first" }, products: ["html"] }, { signal: controller.signal });
   const oldWorker = FakeWorker.created[0];
   await dispatched(oldWorker);
   controller.abort();
@@ -318,7 +359,7 @@ test("Abort during execution removes its listener and starts fresh next time", a
   assert.equal(added, 1);
   assert.equal(removed, 1);
 
-  const next = instance.analyze({ source: { text: "next" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
   const message = await dispatched(newWorker);
   newWorker.publish(result(message.requestId));
@@ -328,14 +369,14 @@ test("Abort during execution removes its listener and starts fresh next time", a
 
 test("ordinary WASM errors settle the Promise and reuse the worker", async () => {
   const instance = client();
-  const first = instance.analyze({ source: { text: "bad" }, products: { html: true } });
+  const first = instance.analyze({ source: { text: "bad" }, products: ["html"] });
   const worker = FakeWorker.created[0];
   const firstMessage = await dispatched(worker);
   worker.publish(error(firstMessage.requestId));
   await assert.rejects(first, errorWithCode("invalid-request"));
   assert.equal(worker.terminated, false);
 
-  const second = instance.analyze({ source: { text: "good" }, products: { html: true } });
+  const second = instance.analyze({ source: { text: "good" }, products: ["html"] });
   const secondMessage = await dispatched(worker);
   assert.equal(secondMessage.requestId, firstMessage.requestId + 1);
   worker.publish(result(secondMessage.requestId));
@@ -347,7 +388,7 @@ test("ordinary WASM errors settle the Promise and reuse the worker", async () =>
 test("initialization errors settle the Promise and start fresh next time", async () => {
   class SlowWorker extends FakeWorker { autoReady = false; }
   const instance = client(SlowWorker);
-  const failed = instance.analyze({ source: { text: "first" }, products: { html: true } });
+  const failed = instance.analyze({ source: { text: "first" }, products: ["html"] });
   const oldWorker = FakeWorker.created[0];
   oldWorker.publish({
     type: "initialization-error",
@@ -356,7 +397,7 @@ test("initialization errors settle the Promise and start fresh next time", async
   await assert.rejects(failed, errorWithCode("worker-failed"));
   assert.equal(oldWorker.terminated, true);
 
-  const next = instance.analyze({ source: { text: "next" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "next" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
   newWorker.publish({ protocolVersion: WORKER_PROTOCOL_VERSION, type: "ready" });
   const message = await dispatched(newWorker);
@@ -367,7 +408,7 @@ test("initialization errors settle the Promise and start fresh next time", async
 
 test("fatal responses discard the worker and the next request starts fresh", async () => {
   const instance = client();
-  const first = instance.analyze({ source: { text: "trap" }, products: { html: true } });
+  const first = instance.analyze({ source: { text: "trap" }, products: ["html"] });
   const oldWorker = FakeWorker.created[0];
   const message = await dispatched(oldWorker);
   oldWorker.publish({
@@ -378,7 +419,7 @@ test("fatal responses discard the worker and the next request starts fresh", asy
   await assert.rejects(first, errorWithCode("wasm-trapped"));
   assert.equal(oldWorker.terminated, true);
 
-  const next = instance.analyze({ source: { text: "fresh" }, products: { html: true } });
+  const next = instance.analyze({ source: { text: "fresh" }, products: ["html"] });
   const newWorker = FakeWorker.created[1];
   const nextMessage = await dispatched(newWorker);
   newWorker.publish(result(nextMessage.requestId));
@@ -389,14 +430,14 @@ test("fatal responses discard the worker and the next request starts fresh", asy
 test("old worker events cannot settle a current request", async () => {
   const controller = new AbortController();
   const instance = client();
-  const oldAnalysis = instance.analyze({ source: { text: "old" }, products: { html: true } }, { signal: controller.signal });
+  const oldAnalysis = instance.analyze({ source: { text: "old" }, products: ["html"] }, { signal: controller.signal });
   const oldWorker = FakeWorker.created[0];
   const oldMessage = await dispatched(oldWorker);
   const staleListener = [...oldWorker.listeners.get("message")][0];
   controller.abort();
   await assert.rejects(oldAnalysis, errorWithCode("cancelled"));
 
-  const current = instance.analyze({ source: { text: "current" }, products: { html: true } });
+  const current = instance.analyze({ source: { text: "current" }, products: ["html"] });
   const currentWorker = FakeWorker.created[1];
   const currentMessage = await dispatched(currentWorker);
   staleListener({ data: result(oldMessage.requestId, { html: "stale" }) });
@@ -408,7 +449,7 @@ test("old worker events cannot settle a current request", async () => {
 
 test("a mismatched requestId rejects and discards the current worker", async () => {
   const instance = client();
-  const analysis = instance.analyze({ source: { text: "text" }, products: { html: true } });
+  const analysis = instance.analyze({ source: { text: "text" }, products: ["html"] });
   const worker = FakeWorker.created[0];
   const message = await dispatched(worker);
   worker.publish(result(message.requestId + 1));
@@ -423,7 +464,7 @@ test("an invalid or obsolete worker response settles and discards the worker", a
     { type: "ready", protocolVersion: WORKER_PROTOCOL_VERSION - 1 },
   ]) {
     const instance = client();
-    const analysis = instance.analyze({ source: { text: "text" }, products: { html: true } });
+    const analysis = instance.analyze({ source: { text: "text" }, products: ["html"] });
     const worker = FakeWorker.created.at(-1);
     worker.publish(response);
     await assert.rejects(
@@ -447,7 +488,7 @@ test("initialization responses are rejected after analysis starts", async () => 
     },
   ]) {
     const instance = client();
-    const analysis = instance.analyze({ source: { text: "text" }, products: { html: true } });
+    const analysis = instance.analyze({ source: { text: "text" }, products: ["html"] });
     const worker = FakeWorker.created.at(-1);
     await dispatched(worker);
     worker.publish(response);
@@ -459,15 +500,15 @@ test("initialization responses are rejected after analysis starts", async () => 
 
 test("constructor, init postMessage, and worker errors settle the active Promise", async () => {
   const constructorFailure = client(class { constructor() { throw new Error("constructor failed"); } });
-  await assert.rejects(constructorFailure.analyze({ source: { text: "text" }, products: { html: true } }), errorWithCode("worker-failed"));
+  await assert.rejects(constructorFailure.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
 
   class PostMessageFailure extends FakeWorker { postMessage() { throw new Error("postMessage failed"); } }
   const postFailure = client(PostMessageFailure);
-  await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: { html: true } }), errorWithCode("worker-failed"));
+  await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
   assert.equal(FakeWorker.created.at(-1).terminated, true);
 
   const workerFailure = client();
-  const analysis = workerFailure.analyze({ source: { text: "text" }, products: { html: true } });
+  const analysis = workerFailure.analyze({ source: { text: "text" }, products: ["html"] });
   const worker = FakeWorker.created.at(-1);
   await dispatched(worker);
   worker.fail();
@@ -483,11 +524,11 @@ test("analyze postMessage and message decoding failures settle the active Promis
     }
   }
   const postFailure = client(AnalyzePostFailure);
-  await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: { html: true } }), errorWithCode("worker-failed"));
+  await assert.rejects(postFailure.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
   assert.equal(FakeWorker.created.at(-1).terminated, true);
 
   const decodingFailure = client();
-  const analysis = decodingFailure.analyze({ source: { text: "text" }, products: { html: true } });
+  const analysis = decodingFailure.analyze({ source: { text: "text" }, products: ["html"] });
   const worker = FakeWorker.created.at(-1);
   await dispatched(worker);
   worker.messageFail();
@@ -497,13 +538,13 @@ test("analyze postMessage and message decoding failures settle the active Promis
 
 test("dispose settles the active Promise and removes all worker listeners", async () => {
   const instance = client();
-  const analysis = instance.analyze({ source: { text: "text" }, products: { html: true } });
+  const analysis = instance.analyze({ source: { text: "text" }, products: ["html"] });
   const worker = FakeWorker.created[0];
   instance.dispose();
   await assert.rejects(analysis, errorWithCode("disposed"));
   assert.equal(worker.terminated, true);
   assert.equal(worker.removed.length, 3);
-  await assert.rejects(instance.analyze({ source: { text: "again" }, products: { html: true } }), errorWithCode("disposed"));
+  await assert.rejects(instance.analyze({ source: { text: "again" }, products: ["html"] }), errorWithCode("disposed"));
 });
 
 test("SSR import and client construction remain lazy", async () => {
@@ -514,7 +555,7 @@ test("SSR import and client construction remain lazy", async () => {
     const instance = new imported.AdocWeaveClient({
       workerUrl: "worker.mjs", moduleUrl: "wasm.js", wasmUrl: "wasm.wasm",
     });
-    await assert.rejects(instance.analyze({ source: { text: "text" }, products: { html: true } }), errorWithCode("worker-failed"));
+    await assert.rejects(instance.analyze({ source: { text: "text" }, products: ["html"] }), errorWithCode("worker-failed"));
   } finally {
     globalThis.Worker = originalWorker;
   }
@@ -535,6 +576,7 @@ test("public lifecycle guard accepts only lifecycle error codes", () => {
   }
   for (const code of [
     "invalid-request",
+    "invalid-config",
     "input-limit-exceeded",
     "output-limit-exceeded",
     "analysis-failed",

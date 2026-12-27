@@ -160,20 +160,42 @@ function checkTextlint() {
 
 async function checkWasm() {
   const checks = import.meta.resolve("../../packages/wasm/check-diagnostics.mjs");
-  const script = 'import { analyze } from "@adocweave/wasm/direct";'
-    + 'const { checkDiagnostics, checkHtmlOptions } = await import(process.argv[1]);'
-    + 'await checkDiagnostics(analyze); await checkHtmlOptions(analyze);'
-    + 'console.log((await analyze({source:{text:"= Test"},products:{html:true}})).html);';
-  assert.match(exec(process.execPath, ["--input-type=module", "-e", script, checks], { cwd: consumer }), /<h1.*Test/);
+  const script = `
+    import * as api from "@adocweave/wasm/direct";
+    const { checkDiagnostics, checkHtmlOptions, checkConfig } = await import(process.argv[1]);
+    await checkDiagnostics(api.analyze);
+    await checkHtmlOptions(api.analyze);
+    console.log(JSON.stringify(await checkConfig(api)));
+  `;
+  const direct = JSON.parse(exec(process.execPath,
+    ["--input-type=module", "-e", script, checks], { cwd: consumer }));
+  assert.match(direct.html, /<h1.*利用例/u);
   const { withStaticSite } = await import("../browser.mjs");
   await withStaticSite(installed, "/", async (page, base) => {
     await page.goto(base + "example/index.html?smoke", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.locator("#preview").filter({ hasText: "Latest browser result" }).waitFor();
     assert.equal(await page.evaluate(() => globalThis.adocweaveAbortSettled), true);
-    const { checkDiagnostics, checkHtmlOptions } = await import(checks);
-    const analyze = request => page.evaluate(input => globalThis.adocweaveExample.client.analyze(input), request);
+    const { checkDiagnostics, checkHtmlOptions, checkConfig } = await import(checks);
+    // Preserve the API error code across Playwright's evaluation boundary.
+    const invoke = method => async input => {
+      const reply = await page.evaluate(async ({ method, input }) => {
+        try {
+          return { result: await globalThis.adocweaveExample.client[method](input) };
+        } catch ({ code, message }) {
+          return { error: { code, message } };
+        }
+      }, { method, input });
+      if (reply.error) throw Object.assign(new Error(reply.error.message), { code: reply.error.code });
+      return reply.result;
+    };
+    const analyze = invoke("analyze");
     await checkDiagnostics(analyze);
     await checkHtmlOptions(analyze);
+    const requests = [];
+    page.on("request", request => requests.push(request.url()));
+    const worker = await checkConfig({ analyze, parseConfig: invoke("parseConfig") });
+    assert.deepEqual(worker, direct);
+    assert.deepEqual(requests, [], "Parsing settings must not fetch external files");
   });
 }
 
@@ -183,6 +205,7 @@ try {
     for (const file of ["package.json", "package-lock.json", "tsconfig.json", "index.html", "main.ts"]) {
       cpSync(join("tools/web-consumer", file), join(consumer, file));
     }
+    cpSync(join(dir, "typecheck/package-usage.mts"), join(consumer, "package-usage.mts"));
     npm(consumer, "ci", "--include=dev");
   } else {
     writeFileSync(join(consumer, "package.json"), '{"private":true}');

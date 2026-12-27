@@ -95,10 +95,12 @@ name = "adocweave-wasm"
 version = "0.64.0"
 dependencies = [
  "adocweave-core",
+ "adocweave-settings",
  "js-sys",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "serde_path_to_error",
  "tl",
  "ts-rs",
  "wasm-bindgen",

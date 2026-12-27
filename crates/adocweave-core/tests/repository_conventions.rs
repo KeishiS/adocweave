@@ -213,7 +213,7 @@ fn workspace_crates_have_the_final_dependency_direction() {
     );
     assert_eq!(
         workspace_dependencies(&wasm),
-        BTreeSet::from(["adocweave-core"])
+        BTreeSet::from(["adocweave-core", "adocweave-settings"])
     );
     assert_eq!(
         workspace_dependencies(&textlint),

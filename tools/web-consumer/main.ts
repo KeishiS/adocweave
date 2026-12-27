@@ -1,4 +1,4 @@
-import { AdocWeaveClient, AdocWeaveError, defaultAssetUrls } from "@adocweave/wasm";
+import { AdocWeaveClient, AdocWeaveError, defaultAssetUrls, type Settings } from "@adocweave/wasm";
 
 const entry = new URL(`${import.meta.env.BASE_URL}worker/index.mjs`, location.origin);
 const client = new AdocWeaveClient(defaultAssetUrls(entry));
@@ -7,6 +7,7 @@ const status = document.querySelector("output");
 const preview = document.querySelector("iframe");
 if (!source || !status || !preview) throw new Error("Missing preview controls");
 let active: AbortController | undefined;
+let settings: Settings | undefined;
 
 source.addEventListener("input", async () => {
   active?.abort();
@@ -14,12 +15,20 @@ source.addEventListener("input", async () => {
   active = controller;
   status.value = "loading";
   try {
+    const { signal } = controller;
+    settings ??= (
+      await client.parseConfig('{"schemaVersion":3,"settings":{"html":{"renderUiMacros":true}}}', {
+        signal,
+      })
+    ).settings;
     const { html } = await client.analyze(
       {
         source: { text: source.value, attributes: { toc: "" } },
-        products: { html: { sectionHeadingLevel: "h2" } },
+        products: ["html"],
+        settings,
+        policy: { sectionHeadingLevel: "h2" },
       },
-      { signal: controller.signal },
+      { signal },
     );
     if (html === undefined) throw new Error("No rendered HTML");
     if (active !== controller) return;

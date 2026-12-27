@@ -6,7 +6,7 @@ import {
   validateWorkerMessage,
 } from "./worker-protocol.mjs";
 
-let analyze = null;
+let api = null;
 let state = "new";
 
 self.onmessage = async ({ data }) => {
@@ -42,11 +42,13 @@ self.onmessage = async ({ data }) => {
       if (wasm.protocolSchemaVersion?.() !== PROTOCOL_SCHEMA_VERSION) {
         throw new Error("incompatible AdocWeave WASM protocol schema");
       }
-      if (typeof wasm.analyze !== "function") {
-        throw new Error("AdocWeave WASM analyze export is missing");
+      for (const method of ["analyze", "parseConfig"]) {
+        if (typeof wasm[method] !== "function") {
+          throw new Error(`AdocWeave WASM ${method} export is missing`);
+        }
       }
       if (state !== "initializing") return;
-      analyze = wasm.analyze;
+      api = wasm;
       state = "ready";
       publish({
         protocolVersion: WORKER_PROTOCOL_VERSION,
@@ -59,7 +61,7 @@ self.onmessage = async ({ data }) => {
   }
 
   const { requestId } = data;
-  if (state !== "ready" || analyze === null) {
+  if (state !== "ready" || api === null) {
     fatal(requestId, {
       code: "worker-failed",
       message: "AdocWeave worker was not initialized",
@@ -68,7 +70,7 @@ self.onmessage = async ({ data }) => {
   }
 
   try {
-    const result = analyze(data.payload);
+    const result = api[data.type](data.payload);
     publish({
       type: "result",
       requestId,

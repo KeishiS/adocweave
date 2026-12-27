@@ -29,43 +29,64 @@ struct Budget {
     string_utf8_bytes: u64,
 }
 
+// Bound allocation before copying a JavaScript string. The shared parser
+// checks its exact UTF-8 byte length, which can exceed its UTF-16 length.
+pub(crate) fn config_text(value: &JsValue) -> Result<String, AdocWeaveError> {
+    if !value.is_string() {
+        return Err(invalid_request("parseConfig requires a string"));
+    }
+    let text: &JsString = value.unchecked_ref();
+    if text.length() as usize > adocweave_settings::MAX_CONFIG_BYTES {
+        return Err(limit_error("configuration length"));
+    }
+    char::decode_utf16(text.iter())
+        .collect::<Result<String, _>>()
+        .map_err(|_| AdocWeaveError {
+            code: "invalid-config".to_owned(),
+            message: "configuration contains invalid UTF-16".to_owned(),
+        })
+}
+
+struct Inspection {
+    ancestors: Set,
+    object_prototype: Object,
+    array_prototype: Object,
+    budget: Budget,
+}
+
 pub(crate) fn preflight(value: &JsValue) -> Result<JsValue, AdocWeaveError> {
-    let ancestors = Set::new(&JsValue::UNDEFINED);
-    let plain_object_prototype = prototype_of(&Object::new().into())?;
-    let plain_array_prototype = prototype_of(&Array::new().into())?;
-    snapshot(
-        value,
-        &ancestors,
-        plain_object_prototype.as_ref(),
-        plain_array_prototype.as_ref(),
-        0,
-        false,
-        false,
-        &mut Budget::default(),
-    )
+    let mut inspection = Inspection {
+        ancestors: Set::new(&JsValue::UNDEFINED),
+        object_prototype: prototype_of(&Object::new().into())?,
+        array_prototype: prototype_of(&Array::new().into())?,
+        budget: Budget::default(),
+    };
+    snapshot(value, &mut inspection, 0, false, false)
 }
 
 fn snapshot(
     value: &JsValue,
-    ancestors: &Set,
-    plain_object_prototype: &JsValue,
-    plain_array_prototype: &JsValue,
+    inspection: &mut Inspection,
     depth: u16,
     allow_null: bool,
     map_null_values: bool,
-    budget: &mut Budget,
 ) -> Result<JsValue, AdocWeaveError> {
     if depth >= MAX_DEPTH {
         return Err(limit_error("request nesting depth"));
     }
-    budget.nodes = budget
+    inspection.budget.nodes = inspection
+        .budget
         .nodes
         .checked_add(1)
         .filter(|count| *count <= MAX_TOTAL_NODES)
         .ok_or_else(|| limit_error("request node count"))?;
 
     if value.is_string() {
-        inspect_string(value.unchecked_ref(), MAX_STRING_UTF16_UNITS, budget)?;
+        inspect_string(
+            value.unchecked_ref(),
+            MAX_STRING_UTF16_UNITS,
+            &mut inspection.budget,
+        )?;
         return Ok(value.clone());
     }
     if value.is_null() {
@@ -88,31 +109,16 @@ fn snapshot(
 
     let is_array = checked_is_array(value)
         .map_err(|_| invalid_request("request object type could not be inspected"))?;
-    if ancestors.has(value) {
+    if inspection.ancestors.has(value) {
         return Err(invalid_request("request must not contain a cycle"));
     }
-    ancestors.add(value);
+    inspection.ancestors.add(value);
     let result = if is_array {
-        snapshot_array(
-            value,
-            ancestors,
-            plain_object_prototype,
-            plain_array_prototype,
-            depth,
-            budget,
-        )
+        snapshot_array(value, inspection, depth)
     } else {
-        snapshot_object(
-            value,
-            ancestors,
-            plain_object_prototype,
-            plain_array_prototype,
-            depth,
-            map_null_values,
-            budget,
-        )
+        snapshot_object(value, inspection, depth, map_null_values)
     };
-    ancestors.delete(value);
+    inspection.ancestors.delete(value);
     result
 }
 
@@ -143,31 +149,29 @@ fn inspect_string(
     Ok(())
 }
 
+pub(crate) fn check_array_length(length: usize) -> Result<(), AdocWeaveError> {
+    if length > MAX_ARRAY_LENGTH as usize {
+        return Err(limit_error("request array length"));
+    }
+    Ok(())
+}
+
 fn snapshot_array(
     value: &JsValue,
-    ancestors: &Set,
-    plain_object_prototype: &JsValue,
-    plain_array_prototype: &JsValue,
+    inspection: &mut Inspection,
     depth: u16,
-    budget: &mut Budget,
 ) -> Result<JsValue, AdocWeaveError> {
     let prototype = prototype_of(value)?;
-    if !Object::is(prototype.as_ref(), plain_array_prototype) {
+    if !Object::is(prototype.as_ref(), inspection.array_prototype.as_ref()) {
         return Err(invalid_request("request arrays must be plain arrays"));
     }
-    let keys = own_string_keys(
-        value,
-        budget,
-        "request arrays must not have symbol properties",
-    )?;
+    let keys = own_string_keys(value, &mut inspection.budget, true)?;
     let length_key = JsValue::from_str("length");
     let length = data_property_value(value, &length_key, false)?
         .as_f64()
         .filter(|length| length.is_finite() && *length >= 0.0 && length.fract() == 0.0)
         .ok_or_else(|| invalid_request("request array length is invalid"))?;
-    if length > f64::from(MAX_ARRAY_LENGTH) {
-        return Err(limit_error("request array length"));
-    }
+    check_array_length(length as usize)?;
     let length = length as u32;
     let result = Array::new_with_length(length);
     let result_object: &Object = result.unchecked_ref();
@@ -181,16 +185,7 @@ fn snapshot_array(
             .filter(|index| index.to_string() == key_text && *index < length)
             .ok_or_else(|| invalid_request("request arrays must not have custom properties"))?;
         let field = data_property_value(value, &key, true)?;
-        let field = snapshot(
-            &field,
-            ancestors,
-            plain_object_prototype,
-            plain_array_prototype,
-            depth + 1,
-            false,
-            false,
-            budget,
-        )?;
+        let field = snapshot(&field, inspection, depth + 1, false, false)?;
         define_data_property(result_object, &key, &field)?;
     }
     Ok(result.into())
@@ -198,23 +193,18 @@ fn snapshot_array(
 
 fn snapshot_object(
     value: &JsValue,
-    ancestors: &Set,
-    plain_object_prototype: &JsValue,
-    plain_array_prototype: &JsValue,
+    inspection: &mut Inspection,
     depth: u16,
     map_null_values: bool,
-    budget: &mut Budget,
 ) -> Result<JsValue, AdocWeaveError> {
     let prototype = prototype_of(value)?;
     let prototype_value: &JsValue = prototype.as_ref();
-    if !prototype_value.is_null() && !Object::is(prototype_value, plain_object_prototype) {
+    if !prototype_value.is_null()
+        && !Object::is(prototype_value, inspection.object_prototype.as_ref())
+    {
         return Err(invalid_request("request objects must be plain objects"));
     }
-    let keys = own_string_keys(
-        value,
-        budget,
-        "request objects must not have symbol properties",
-    )?;
+    let keys = own_string_keys(value, &mut inspection.budget, false)?;
     let result = Object::new();
     for (key, key_text) in keys {
         let field = data_property_value(value, &key, true)?;
@@ -225,13 +215,10 @@ fn snapshot_object(
         }
         let field = snapshot(
             &field,
-            ancestors,
-            plain_object_prototype,
-            plain_array_prototype,
+            inspection,
             depth + 1,
             map_null_values || key_text == "bibliography",
             matches!(key_text.as_str(), "attributes" | "protectedAttributes"),
-            budget,
         )?;
         define_data_property(&result, &key, &field)?;
     }
@@ -241,26 +228,31 @@ fn snapshot_object(
 fn own_string_keys(
     value: &JsValue,
     budget: &mut Budget,
-    symbol_error: &'static str,
+    is_array: bool,
 ) -> Result<Vec<(JsValue, String)>, AdocWeaveError> {
     // ECMAScript has no lazy own-key API. Reflect.ownKeys necessarily creates the
     // complete key array; the property-count check bounds all subsequent WASM
     // traversal, string conversion, and snapshot allocation.
     let keys = Reflect::own_keys(value)
         .map_err(|_| invalid_request("request object keys could not be inspected"))?;
-    if keys.length() > MAX_OBJECT_KEYS {
+    // Reflect.ownKeys includes the non-configurable "length" of every
+    // array. Its value is checked separately from the element count.
+    let count = keys.length().saturating_sub(u32::from(is_array));
+    if count > MAX_OBJECT_KEYS {
         return Err(limit_error("request object key count"));
     }
     budget.keys = budget
         .keys
-        .checked_add(keys.length())
+        .checked_add(count)
         .filter(|count| *count <= MAX_TOTAL_KEYS)
         .ok_or_else(|| limit_error("request object key count"))?;
 
     let mut result = Vec::with_capacity(keys.length() as usize);
     for key in keys.iter() {
         if !key.is_string() {
-            return Err(invalid_request(symbol_error));
+            return Err(invalid_request(
+                "request objects and arrays must not have symbol properties",
+            ));
         }
         let key_string: &JsString = key.unchecked_ref();
         inspect_string(key_string, MAX_PROPERTY_NAME_UTF16_UNITS, budget)?;

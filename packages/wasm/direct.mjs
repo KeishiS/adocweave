@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { analysisPayload, parseWasmError } from "./analysis.mjs";
+import { analysisPayload, configPayload, parseWasmError } from "./analysis.mjs";
 import { AdocWeaveError } from "./client.mjs";
 import { PROTOCOL_SCHEMA_VERSION } from "./worker-protocol.mjs";
 
@@ -40,13 +40,18 @@ export async function createDirectAnalyzer(assets = defaultDirectAssetUrls()) {
       message: `expected WASM protocol schema ${PROTOCOL_SCHEMA_VERSION}`,
     });
   }
-  if (typeof wasm.analyze !== "function") {
-    throw new AdocWeaveError({
-      code: "worker-failed",
-      message: "AdocWeave WASM analyze export is missing",
-    });
+  for (const method of ["analyze", "parseConfig"]) {
+    if (typeof wasm[method] !== "function") {
+      throw new AdocWeaveError({
+        code: "worker-failed",
+        message: `AdocWeave WASM ${method} export is missing`,
+      });
+    }
   }
-  return { analyze: (request) => runAnalysis(wasm.analyze, request) };
+  return {
+    analyze: request => run(() => wasm.analyze(analysisPayload(request))),
+    parseConfig: text => run(() => wasm.parseConfig(configPayload(text))),
+  };
 }
 
 let shared = null;
@@ -57,9 +62,15 @@ export async function analyze(request) {
   return analyzer.analyze(request);
 }
 
-function runAnalysis(analyze, request) {
+export async function parseConfig(text) {
+  shared ??= createDirectAnalyzer();
+  const analyzer = await shared;
+  return analyzer.parseConfig(text);
+}
+
+function run(operation) {
   try {
-    return analyze(analysisPayload(request));
+    return operation();
   } catch (cause) {
     const wasmError = parseWasmError(cause);
     if (wasmError !== null) throw new AdocWeaveError(wasmError);

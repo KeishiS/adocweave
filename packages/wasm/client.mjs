@@ -1,4 +1,4 @@
-import { analysisPayload, parseWasmError } from "./analysis.mjs";
+import { analysisPayload, configPayload, parseWasmError } from "./analysis.mjs";
 import { WORKER_PROTOCOL_VERSION, validateWorkerMessage } from "./worker-protocol.mjs";
 
 export class AdocWeaveClient {
@@ -25,7 +25,15 @@ export class AdocWeaveClient {
     };
   }
 
-  analyze(request, { signal } = {}) {
+  analyze(request, options) {
+    return this.#request("analyze", request, options);
+  }
+
+  parseConfig(text, options) {
+    return this.#request("parseConfig", text, options);
+  }
+
+  #request(type, request, { signal } = {}) {
     if (this.#disposed) {
       return Promise.reject(new AdocWeaveError({
         code: "disposed",
@@ -35,7 +43,7 @@ export class AdocWeaveClient {
     if (this.#active !== null) {
       return Promise.reject(new AdocWeaveError({
         code: "analysis-in-progress",
-        message: "an analysis is already in progress",
+        message: "a request is already in progress",
       }));
     }
     if (signal?.aborted) return Promise.reject(abortError());
@@ -43,7 +51,7 @@ export class AdocWeaveClient {
     const requestId = this.#allocateRequestId();
     let payload;
     try {
-      payload = analysisPayload(request);
+      payload = type === "parseConfig" ? configPayload(request) : analysisPayload(request);
     } catch (cause) {
       const requestError = parseWasmError(cause);
       return Promise.reject(new AdocWeaveError(requestError ?? {
@@ -77,7 +85,7 @@ export class AdocWeaveClient {
         active.worker = worker;
         try {
           worker.postMessage({
-            type: "analyze",
+            type,
             requestId,
             payload,
           });
@@ -319,6 +327,6 @@ function asClientError(error) {
 function abortError() {
   return new AdocWeaveError({
     code: "cancelled",
-    message: "The analysis was cancelled",
+    message: "The request was cancelled",
   });
 }

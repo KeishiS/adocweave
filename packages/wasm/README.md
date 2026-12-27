@@ -15,10 +15,37 @@ import { analyze } from "@adocweave/wasm/direct";
 
 const { html } = await analyze({
   source: { text: "= 観察記録\n\n朝の気温は *18度* でした。" },
-  products: { html: true },
+  products: ["html"],
 });
 console.log(html);
 ```
+
+## CLI やエディターとの設定の共用
+
+設定ファイルを読み込むのは利用側です。`parseConfig` には JSON の原文を渡します。`settings` は何度でも使えます。`projectOnly` にはローカル環境で使う項目の名前だけが入り、パスや属性値は含まれません。
+
+```javascript
+import { readFile } from "node:fs/promises";
+import { analyze, parseConfig } from "@adocweave/wasm/direct";
+
+const config = await readFile(".adocweave.json", "utf8");
+const { settings, projectOnly } = await parseConfig(config);
+const result = await analyze({
+  source: { text: "操作は kbd:[Ctrl+C] です。" },
+  products: ["html", "diagnostics"],
+  settings,
+  overrides: { html: { renderUiMacros: true } },
+});
+console.log(result.html, projectOnly);
+```
+
+ブラウザーでは同じクライアントの `await client.parseConfig(text)` と `await client.analyze(request)` を使います。公開する設定に秘密情報を含めないでください。
+
+- `products` には必要な結果の名前を重複なく並べます。診断だけが必要なら `["diagnostics"]` と指定します。
+- `overrides` はその呼び出しで指定した項目だけを上書きします。検査規則の `enabled` と `severity` は個別に継承し、配列は置き換えます。`roles: []` で許可するロールを解除できます。
+- `policy` はアプリが指定する条件です。例えば `policy.maxDiagnostics` を `0` にすると診断の返却を止め、要求したHTMLはそのまま生成します。
+
+[設定ファイルの例](https://github.com/KeishiS/adocweave/blob/main/docs/user-guide/project-configuration.adoc)を参照してください。
 
 ## 診断の行と列
 
@@ -29,7 +56,7 @@ import { analyze, SourceIndex } from "@adocweave/wasm/direct";
 
 const text = "= T\n\nあ😀 <<missing>>\n";
 const index = new SourceIndex(text);
-const { diagnostics } = await analyze({ source: { text }, products: { diagnostics: true } });
+const { diagnostics } = await analyze({ source: { text }, products: ["diagnostics"] });
 for (const { range } of diagnostics) {
   console.log(index.positionAt(range.start));
 }
@@ -56,7 +83,7 @@ const controller = new AbortController();
 try {
   const result = await client.analyze({
     source: { text: "= 観察記録\n\n朝の気温" },
-    products: { html: true, diagnostics: true },
+    products: ["html", "diagnostics"],
   }, { signal: controller.signal });
   console.log(result.html, result.diagnostics);
 } finally {
@@ -93,12 +120,11 @@ node node_modules/@adocweave/wasm/example/article.mjs > article.html
 import { analyze } from "@adocweave/wasm/direct";
 
 const text = "= 観察記録\n:category: 気象\n\n== 朝の気温\n\n18度でした。";
-const products = {
-  html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
-  document: true,
-  headerAttributes: true,
-};
-const result = await analyze({ source: { text }, products });
+const result = await analyze({
+  source: { text },
+  products: ["html", "document", "headerAttributes"],
+  policy: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
+});
 console.log(result.html, result.document.structure.headings);
 console.log(new Map(result.headerAttributes).get("category"));
 ```
@@ -107,12 +133,12 @@ console.log(new Map(result.headerAttributes).get("category"));
 
 目次の表示名は `result.document.structure.headings` の `displayTitle` をIDで引きます。本文で上書きされる前の属性は `new Map(result.headerAttributes)` で参照できます。テンプレートに埋め込む文字列はHTML用にエスケープしてください。
 
-手書きの参考文献を含む記事を印刷する場合は、`products.html` に `bibliographyLabels: true` を指定します。本文の自動参照と一覧の両方に `[Smith 2025]` のようなラベルが付きます。自分で指定したリンクの文字列はそのまま残ります。
+手書きの参考文献を含む記事を印刷する場合は、`settings.html` に `bibliographyLabels: true` を指定します。本文の自動参照と一覧の両方に `[Smith 2025]` のようなラベルが付きます。自分で指定したリンクの文字列はそのまま残ります。
 
-操作手順や和文の表示は、Worker と `direct` のどちらでも `products.html` で調整できます。
+操作手順や和文の表示は、Worker と `direct` のどちらでも `settings.html` で調整できます。
 
 ```javascript
-const products = { html: { renderUiMacros: true, preserveCjkMacroSpace: true } };
+const settings = { html: { renderUiMacros: true, preserveCjkMacroSpace: true } };
 ```
 
 - `renderUiMacros` を有効にすると、キーは `kbd`、ボタンは `span.button`、階層を含むメニューは `span.menu` になります。通常のインラインコードは `code` のままです。
@@ -120,9 +146,9 @@ const products = { html: { renderUiMacros: true, preserveCjkMacroSpace: true } }
 
 どちらも既定では無効です。チェックリストの状態は設定にかかわらず `span.checklist-marker` の `dataset.checked` から文字列 `"true"` または `"false"` として取得できます。
 
-## 従来の構文木からの移行
+## 型と配布ファイル
 
-0.54.1（通信形式16）から0.56.0（通信形式20）へ移行するときは、`worker/` と `wasm/` を一緒に更新し、型定義もそろえます。`products` から `canonicalAst` を削除してください。`false` でも項目が残っていると `invalid-request` になります。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。JSONの木をたどる用途には、Rustの `Analysis::document()` を検討してください。
+`worker/` と `wasm/` は同じ版の型定義と一緒に更新します。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。
 
 導入したバージョンの型定義、[WebAssembly API](https://github.com/KeishiS/adocweave/blob/main/docs/developer-guide/core-profile.adoc#wasm-api)、[変更履歴](https://github.com/KeishiS/adocweave/blob/main/packages/wasm/CHANGELOG.md)で対応範囲を確認できます。
 

@@ -1,34 +1,28 @@
 use std::collections::BTreeSet;
 
-use adocweave_core::output::diagnostics::{LintConfig, RuleSettings, Severity, lint_rule};
 use adocweave_core::output::html::{
-    ExternalLinkPresentation, HtmlDocumentMode, MathLanguagePolicy, RenderPolicy,
-    ResourceCapabilities as CoreResourceCapabilities, RolePolicy,
-    SectionHeadingLevel as CoreSectionHeadingLevel, SourceLanguagePolicy, StylesheetPolicy,
+    ExternalLinkPresentation, RenderPolicy, SectionHeadingLevel as CoreSectionHeadingLevel,
     StylesheetSource, UnknownRole as CoreUnknownRole,
     UnknownSourceLanguage as CoreUnknownSourceLanguage,
     UnresolvedReferencePresentation as CoreUnresolvedReferencePresentation,
 };
 use adocweave_core::preprocess::{EffectiveProcessingOptions, PreprocessOptions, ResourceSnapshot};
-use adocweave_core::resolution::{ActiveUrlPolicy, AuthoredUrlPolicy};
-use adocweave_core::{
-    AnalysisLimits, AnalysisOptions, DiagnosticProfile, SourceId, SyntaxMode as CoreSyntaxMode,
-    SyntaxOptions,
-};
+use adocweave_core::{AnalysisOptions, SourceId};
 
 use crate::preprocess_wire::resource_snapshot;
 use crate::render_input_normalization::{self, NormalizedRenderInputs};
 use crate::render_input_wire::RenderInputs;
 use crate::{
-    AdocWeaveError, AnalyzeRequest, DiagnosticOptions, DocumentMode, HtmlOptions, IncludeHandling,
-    MathLanguage, ProductRequest, ResourceInput, SafeMode, SectionHeadingLevel, Stylesheet,
-    SyntaxMode, UnknownRole, UnknownSourceLanguage, UnresolvedReferencePresentation,
+    AdocWeaveError, AnalyzeRequest, IncludeHandling, MathLanguage, Policy, Product, ResourceInput,
+    SafeMode, SectionHeadingLevel, Stylesheet, UnknownRole, UnknownSourceLanguage,
+    UnresolvedReferencePresentation,
 };
 
 pub(crate) struct ExecutionRequest {
     pub(crate) source: String,
     pub(crate) source_id: Option<SourceId>,
-    pub(crate) requested_products: ProductRequest,
+    pub(crate) requested_products: BTreeSet<Product>,
+    pub(crate) max_diagnostics: usize,
     pub(crate) render_inputs: NormalizedRenderInputs,
     pub(crate) snapshot: ResourceSnapshot,
     pub(crate) processing_options: EffectiveProcessingOptions,
@@ -40,49 +34,65 @@ pub(crate) fn convert(request: AnalyzeRequest) -> Result<ExecutionRequest, AdocW
     if request.products.is_empty() {
         return Err(invalid_request("products must request at least one result"));
     }
+    let mut requested_products = BTreeSet::new();
+    for product in request.products {
+        if !requested_products.insert(product) {
+            return Err(invalid_request("products must not contain duplicates"));
+        }
+    }
     validate_identifier(request.source.id.as_deref(), "source.id")?;
     validate_attribute_names(request.source.attributes.as_ref())?;
-    validate_product_options(&request.products)?;
 
     let source_id = request.source.id.map(SourceId::new);
     let resources = request.resources.unwrap_or_default();
     validate_resources(&resources)?;
 
-    let diagnostics = diagnostic_profile(request.products.diagnostics.as_ref())?;
-    let analysis_limits = AnalysisLimits::default();
-    let analysis_options = AnalysisOptions {
-        syntax: SyntaxOptions {
-            syntax_mode: match request.source.syntax_mode.unwrap_or_default() {
-                SyntaxMode::Permissive => CoreSyntaxMode::Permissive,
-                SyntaxMode::Strict => CoreSyntaxMode::Strict,
-            },
-            limits: analysis_limits,
-        },
-        diagnostics,
+    let mut analysis_options = AnalysisOptions {
         attributes: request.source.attributes.unwrap_or_default(),
+        ..AnalysisOptions::default()
     };
-
-    let preprocess_options = PreprocessOptions {
+    let mut render_policy = RenderPolicy::default();
+    if let Some(settings) = &request.settings {
+        settings
+            .apply(&mut analysis_options, &mut render_policy)
+            .map_err(|error| invalid_request(error.to_string()))?;
+    }
+    if let Some(overrides) = &request.overrides {
+        overrides
+            .apply(&mut analysis_options, &mut render_policy)
+            .map_err(|mut error| {
+                if let Some(path) = error
+                    .field
+                    .as_deref()
+                    .and_then(|path| path.strip_prefix("settings."))
+                {
+                    error.field = Some(format!("overrides.{path}"));
+                }
+                invalid_request(error.to_string())
+            })?;
+    }
+    let analysis_limits = analysis_options.syntax.limits;
+    let mut preprocess_options = PreprocessOptions {
         source_id: source_id.clone(),
         base_uri: resources.base_uri,
-        safe_mode: match resources.safe_mode.unwrap_or_default() {
-            SafeMode::Unsafe => adocweave_core::preprocess::SafeMode::Unsafe,
-            SafeMode::Server => adocweave_core::preprocess::SafeMode::Server,
-            SafeMode::Safe => adocweave_core::preprocess::SafeMode::Safe,
-            SafeMode::Secure => adocweave_core::preprocess::SafeMode::Secure,
-        },
-        allowed_schemes: resources
-            .allowed_schemes
-            .unwrap_or_default()
-            .into_iter()
-            .map(|scheme| scheme.to_ascii_lowercase())
-            .collect(),
         attributes: analysis_options.attributes.clone(),
-        enable_includes: !matches!(resources.includes, Some(IncludeHandling::Preserve)),
-        max_attribute_expansion_depth: analysis_options.syntax.limits.max_attribute_expansion_depth,
-        max_attribute_expansion_bytes: analysis_options.syntax.limits.max_attribute_expansion_bytes,
+        max_attribute_expansion_depth: analysis_limits.max_attribute_expansion_depth,
+        max_attribute_expansion_bytes: analysis_limits.max_attribute_expansion_bytes,
         ..PreprocessOptions::default()
     };
+    let policy = request.policy.unwrap_or_default();
+    let max_diagnostics = policy.max_diagnostics.unwrap_or(1000);
+    if max_diagnostics > 1000 {
+        return Err(invalid_request(
+            "policy.maxDiagnostics must be between 0 and 1000",
+        ));
+    }
+    apply_policy(
+        policy,
+        &mut preprocess_options,
+        &mut analysis_options,
+        &mut render_policy,
+    )?;
     let processing_options = EffectiveProcessingOptions::new(analysis_options, preprocess_options)
         .map_err(|error| invalid_request(error.to_string()))?;
 
@@ -100,13 +110,13 @@ pub(crate) fn convert(request: AnalyzeRequest) -> Result<ExecutionRequest, AdocW
         &request.source.text,
         &analysis_limits,
     )?;
-    let render_policy = render_policy(request.products.html.as_ref())?;
     let snapshot = resource_snapshot(documents);
 
     Ok(ExecutionRequest {
         source: request.source.text,
         source_id,
-        requested_products: request.products,
+        requested_products,
+        max_diagnostics: max_diagnostics as usize,
         render_inputs,
         snapshot,
         processing_options,
@@ -116,204 +126,134 @@ pub(crate) fn convert(request: AnalyzeRequest) -> Result<ExecutionRequest, AdocW
     })
 }
 
-fn diagnostic_profile(
-    options: Option<&DiagnosticOptions>,
-) -> Result<DiagnosticProfile, AdocWeaveError> {
-    let Some(options) = options else {
-        return Ok(DiagnosticProfile::default());
-    };
-    let mut lint = LintConfig::default();
-    lint.protected_attributes = options.protected_attributes.clone().unwrap_or_default();
-    if let Some(authored_urls) = &options.authored_urls {
-        let defaults = AuthoredUrlPolicy::default();
-        lint.authored_url_policy = AuthoredUrlPolicy {
-            allowed_schemes: authored_urls
-                .allowed_schemes
-                .clone()
-                .unwrap_or_else(|| defaults.allowed_schemes.into_iter().collect())
-                .into_iter()
-                .map(|scheme| scheme.to_ascii_lowercase())
-                .collect(),
-            allow_relative: authored_urls
-                .allow_relative
-                .unwrap_or(defaults.allow_relative),
+// Host permissions and host-specific presentation choices are applied last.
+// They are never read from an untrusted configuration file.
+fn apply_policy(
+    policy: Policy,
+    preprocess: &mut PreprocessOptions,
+    analysis: &mut AnalysisOptions,
+    html: &mut RenderPolicy,
+) -> Result<(), AdocWeaveError> {
+    if let Some(mode) = policy.safe_mode {
+        preprocess.safe_mode = match mode {
+            SafeMode::Unsafe => adocweave_core::preprocess::SafeMode::Unsafe,
+            SafeMode::Server => adocweave_core::preprocess::SafeMode::Server,
+            SafeMode::Safe => adocweave_core::preprocess::SafeMode::Safe,
+            SafeMode::Secure => adocweave_core::preprocess::SafeMode::Secure,
         };
     }
-    lint.max_diagnostics = usize::try_from(options.max_diagnostics.unwrap_or(1000))
-        .expect("u32 fits usize on supported targets");
-    if lint.max_diagnostics > 1000 {
-        return Err(invalid_request("maxDiagnostics must be between 0 and 1000"));
+    if let Some(includes) = policy.includes {
+        preprocess.enable_includes = matches!(includes, IncludeHandling::Expand);
     }
-    for (code, settings) in options.rules.clone().unwrap_or_default() {
-        let Some(descriptor) = lint_rule(&code) else {
-            return Err(invalid_request(format!("unknown lint rule: {code}")));
+    if let Some(schemes) = policy.allowed_schemes {
+        preprocess.allowed_schemes = validated_schemes(&schemes, "policy.allowedSchemes")?;
+    }
+    let lint = &mut analysis.diagnostics.lint;
+    if let Some(protected) = policy.protected_attributes {
+        validate_attribute_names(Some(&protected))?;
+        lint.protected_attributes = protected;
+    }
+    if let Some(urls) = policy.authored_urls {
+        let authored = &mut lint.authored_url_policy;
+        if let Some(schemes) = urls.allowed_schemes {
+            authored.allowed_schemes =
+                validated_schemes(&schemes, "policy.authoredUrls.allowedSchemes")?;
+        }
+        authored.allow_relative = urls.allow_relative.unwrap_or(authored.allow_relative);
+    }
+    if let Some(urls) = policy.active_urls {
+        let active = &mut html.active_urls;
+        if let Some(schemes) = urls.allowed_schemes {
+            active.allowed_schemes =
+                validated_schemes(&schemes, "policy.activeUrls.allowedSchemes")?;
+        }
+        active.allow_authored_relative = urls
+            .allow_authored_relative
+            .unwrap_or(active.allow_authored_relative);
+        active.allow_resolved_relative = urls
+            .allow_resolved_relative
+            .unwrap_or(active.allow_resolved_relative);
+        active.allow_resolved_root_relative = urls
+            .allow_resolved_root_relative
+            .unwrap_or(active.allow_resolved_root_relative);
+        active.allow_data_uris = urls.allow_data_uris.unwrap_or(active.allow_data_uris);
+    }
+    if let Some(links) = policy.external_links {
+        html.external_links = if links.open_in_new_context.unwrap_or(false) {
+            ExternalLinkPresentation::NewContext {
+                noreferrer: links.noreferrer.unwrap_or(false),
+            }
+        } else {
+            ExternalLinkPresentation::SameContext
         };
-        lint.set_rule(
-            descriptor.id,
-            RuleSettings {
-                enabled: settings.enabled.unwrap_or(true),
-                severity: match settings.severity.unwrap_or(crate::Severity::Warning) {
-                    crate::Severity::Error => Severity::Error,
-                    crate::Severity::Warning => Severity::Warning,
-                    crate::Severity::Information => Severity::Information,
-                    crate::Severity::Hint => Severity::Hint,
-                },
-            },
-        );
     }
-    Ok(DiagnosticProfile { lint })
-}
-
-fn render_policy(options: Option<&HtmlOptions>) -> Result<RenderPolicy, AdocWeaveError> {
-    let Some(options) = options else {
-        return Ok(RenderPolicy::default());
-    };
-    let defaults = RenderPolicy::default();
-    let active_urls = options.active_urls.as_ref().map_or_else(
-        || defaults.active_urls.clone(),
-        |options| {
-            let policy_defaults = ActiveUrlPolicy::default();
-            ActiveUrlPolicy {
-                allowed_schemes: options
-                    .allowed_schemes
-                    .clone()
-                    .unwrap_or_else(|| policy_defaults.allowed_schemes.into_iter().collect())
-                    .into_iter()
-                    .map(|scheme| scheme.to_ascii_lowercase())
-                    .collect::<BTreeSet<_>>(),
-                allow_authored_relative: options
-                    .allow_authored_relative
-                    .unwrap_or(policy_defaults.allow_authored_relative),
-                allow_resolved_relative: options
-                    .allow_resolved_relative
-                    .unwrap_or(policy_defaults.allow_resolved_relative),
-                allow_resolved_root_relative: options
-                    .allow_resolved_root_relative
-                    .unwrap_or(policy_defaults.allow_resolved_root_relative),
-                allow_data_uris: options
-                    .allow_data_uris
-                    .unwrap_or(policy_defaults.allow_data_uris),
-            }
-        },
-    );
-    let external_links = options.external_links.as_ref().map_or_else(
-        || defaults.external_links,
-        |options| {
-            if options.open_in_new_context.unwrap_or(false) {
-                ExternalLinkPresentation::NewContext {
-                    noreferrer: options.noreferrer.unwrap_or(false),
-                }
-            } else {
-                ExternalLinkPresentation::SameContext
-            }
-        },
-    );
-    let source_languages = options.source_languages.as_ref().map_or_else(
-        || defaults.source_languages.clone(),
-        |options| SourceLanguagePolicy {
-            allowed: options.allowed.clone().map(|languages| {
-                languages
+    if let Some(languages) = policy.source_languages {
+        if let Some(allowed) = languages.allowed {
+            html.source_languages.allowed = Some(
+                allowed
                     .into_iter()
                     .map(|language| language.to_ascii_lowercase())
-                    .collect()
-            }),
-            unknown: match options.unknown.unwrap_or_default() {
+                    .collect(),
+            );
+        }
+        if let Some(unknown) = languages.unknown {
+            html.source_languages.unknown = match unknown {
                 UnknownSourceLanguage::PreserveSanitized => {
                     CoreUnknownSourceLanguage::PreserveSanitized
                 }
                 UnknownSourceLanguage::OmitClass => CoreUnknownSourceLanguage::OmitClass,
                 UnknownSourceLanguage::Diagnostic => CoreUnknownSourceLanguage::Diagnostic,
-            },
-        },
-    );
-    let roles = options.roles.as_ref().map_or_else(
-        || defaults.roles.clone(),
-        |options| RolePolicy {
-            allowed: options
-                .allowed
-                .clone()
-                .unwrap_or_default()
-                .into_iter()
-                .collect(),
-            unknown: match options.unknown.unwrap_or_default() {
-                UnknownRole::Silent => CoreUnknownRole::Silent,
-                UnknownRole::Diagnostic => CoreUnknownRole::Diagnostic,
-            },
-        },
-    );
-    let math_languages = MathLanguagePolicy {
-        allowed: options
-            .math_languages
-            .clone()
-            .unwrap_or_else(|| {
-                vec![
-                    MathLanguage::Latex,
-                    MathLanguage::AsciiMath,
-                    MathLanguage::Typst,
-                ]
-            })
+            };
+        }
+    }
+    if let Some(unknown) = policy.unknown_role {
+        html.roles.unknown = match unknown {
+            UnknownRole::Silent => CoreUnknownRole::Silent,
+            UnknownRole::Diagnostic => CoreUnknownRole::Diagnostic,
+        };
+    }
+    if let Some(languages) = policy.math_languages {
+        html.math_languages.allowed = languages
             .into_iter()
             .map(|language| match language {
                 MathLanguage::Latex => adocweave_core::semantic::MathLanguage::Latex,
                 MathLanguage::AsciiMath => adocweave_core::semantic::MathLanguage::AsciiMath,
                 MathLanguage::Typst => adocweave_core::semantic::MathLanguage::Typst,
             })
-            .collect(),
-    };
-    let resource_defaults = defaults.resources;
-    let resources = options
-        .resource_capabilities
-        .as_ref()
-        .map_or(resource_defaults, |options| CoreResourceCapabilities {
-            images: options.images.unwrap_or(resource_defaults.images),
-            media: options.media.unwrap_or(resource_defaults.media),
-        });
-    let stylesheets = options.stylesheets.clone().unwrap_or_default();
-    Ok(RenderPolicy {
-        active_urls,
-        external_links,
-        source_languages,
-        roles,
-        math_languages,
-        unresolved_references: match options.unresolved_references.unwrap_or_default() {
+            .collect();
+    }
+    if let Some(resources) = policy.resource_capabilities {
+        html.resources.images = resources.images.unwrap_or(html.resources.images);
+        html.resources.media = resources.media.unwrap_or(html.resources.media);
+    }
+    if let Some(unresolved) = policy.unresolved_references {
+        html.unresolved_references = match unresolved {
             UnresolvedReferencePresentation::Target => CoreUnresolvedReferencePresentation::Target,
             UnresolvedReferencePresentation::LabelOnly => {
                 CoreUnresolvedReferencePresentation::LabelOnly
             }
             UnresolvedReferencePresentation::Hidden => CoreUnresolvedReferencePresentation::Hidden,
-        },
-        resources,
-        bibliography_labels: options
-            .bibliography_labels
-            .unwrap_or(defaults.bibliography_labels),
-        render_ui_macros: options
-            .render_ui_macros
-            .unwrap_or(defaults.render_ui_macros),
-        preserve_cjk_macro_space: options
-            .preserve_cjk_macro_space
-            .unwrap_or(defaults.preserve_cjk_macro_space),
-        render_document_title: options
-            .render_document_title
-            .unwrap_or(defaults.render_document_title),
-        section_heading_level: match options.section_heading_level.unwrap_or_default() {
+        };
+    }
+    if let Some(level) = policy.section_heading_level {
+        html.section_heading_level = match level {
             SectionHeadingLevel::H1 => CoreSectionHeadingLevel::H1,
             SectionHeadingLevel::H2 => CoreSectionHeadingLevel::H2,
-        },
-        document_mode: match options.document_mode.unwrap_or_default() {
-            DocumentMode::Fragment => HtmlDocumentMode::Fragment,
-            DocumentMode::Complete => HtmlDocumentMode::Complete,
-        },
-        stylesheets: StylesheetPolicy {
-            sources: stylesheets
-                .into_iter()
-                .map(|stylesheet| match stylesheet {
-                    Stylesheet::Inline { css } => StylesheetSource::Inline(css),
-                    Stylesheet::External { url } => StylesheetSource::External(url),
-                })
-                .collect(),
-            ..StylesheetPolicy::default()
-        },
-    })
+        };
+    }
+    html.render_document_title = policy
+        .render_document_title
+        .unwrap_or(html.render_document_title);
+    if let Some(stylesheets) = policy.stylesheets {
+        html.stylesheets.sources = stylesheets
+            .into_iter()
+            .map(|stylesheet| match stylesheet {
+                Stylesheet::Inline { css } => StylesheetSource::Inline(css),
+                Stylesheet::External { url } => StylesheetSource::External(url),
+            })
+            .collect();
+    }
+    Ok(())
 }
 
 fn validate_identifier(value: Option<&str>, field: &str) -> Result<(), AdocWeaveError> {
@@ -353,38 +293,10 @@ fn validate_resources(resources: &ResourceInput) -> Result<(), AdocWeaveError> {
     if let Some(base_uri) = &resources.base_uri {
         validate_absolute_uri(base_uri, "resources.baseUri")?;
     }
-    validate_schemes(
-        resources.allowed_schemes.as_deref(),
-        "resources.allowedSchemes",
-    )?;
     Ok(())
 }
 
-fn validate_product_options(products: &ProductRequest) -> Result<(), AdocWeaveError> {
-    if let Some(diagnostics) = &products.diagnostics {
-        validate_schemes(
-            diagnostics
-                .authored_urls
-                .as_ref()
-                .and_then(|options| options.allowed_schemes.as_deref()),
-            "products.diagnostics.authoredUrls.allowedSchemes",
-        )?;
-    }
-    if let Some(html) = &products.html {
-        validate_schemes(
-            html.active_urls
-                .as_ref()
-                .and_then(|options| options.allowed_schemes.as_deref()),
-            "products.html.activeUrls.allowedSchemes",
-        )?;
-    }
-    Ok(())
-}
-
-fn validate_schemes(schemes: Option<&[String]>, field: &str) -> Result<(), AdocWeaveError> {
-    let Some(schemes) = schemes else {
-        return Ok(());
-    };
+fn validated_schemes(schemes: &[String], field: &str) -> Result<BTreeSet<String>, AdocWeaveError> {
     let mut unique = BTreeSet::new();
     for scheme in schemes {
         let normalized = scheme.to_ascii_lowercase();
@@ -401,14 +313,14 @@ fn validate_schemes(schemes: Option<&[String]>, field: &str) -> Result<(), AdocW
             )));
         }
     }
-    Ok(())
+    Ok(unique)
 }
 
 fn validate_absolute_uri(value: &str, field: &str) -> Result<(), AdocWeaveError> {
     let Some((scheme, remainder)) = value.split_once(':') else {
         return Err(invalid_request(format!("{field} must be an absolute URI")));
     };
-    validate_schemes(Some(&[scheme.to_owned()]), field)?;
+    validated_schemes(&[scheme.to_owned()], field)?;
     if remainder.is_empty() || value.chars().any(char::is_control) {
         return Err(invalid_request(format!("{field} must be an absolute URI")));
     }

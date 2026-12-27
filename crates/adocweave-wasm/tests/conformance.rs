@@ -10,7 +10,7 @@ fn syntax_contains_the_native_tree_and_utf8_token_ranges() {
         .expect("native analysis");
     let request: AnalyzeRequest = serde_json::from_value(json!({
         "source": { "text": source },
-        "products": { "syntax": true }
+        "products": ["syntax"]
     }))
     .expect("request");
     let boundary = analyze_request(request, &NeverCancel).expect("boundary analysis");
@@ -32,7 +32,7 @@ fn native_and_wasm_boundary_produce_the_same_html() {
     .html;
     let request: AnalyzeRequest = serde_json::from_value(json!({
         "source": { "text": source },
-        "products": { "html": true }
+        "products": ["html"]
     }))
     .expect("request");
     let boundary = analyze_request(request, &NeverCancel).expect("boundary analysis");

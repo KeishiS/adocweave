@@ -20,11 +20,8 @@ v1.0, 2026-01-01
 戻る <<first,一つ目>>。
 `,
   },
-  products: {
-    html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
-    headerAttributes: true,
-    document: true,
-  },
+  products: ["html", "headerAttributes", "document"],
+  policy: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
 };
 
 function escape(value) {

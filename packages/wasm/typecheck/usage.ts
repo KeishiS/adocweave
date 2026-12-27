@@ -1,9 +1,12 @@
+import * as direct from "../direct.mjs";
 import {
   AdocWeaveClient,
   SourceIndex,
   AdocWeaveError,
   type AdocWeaveLifecycleErrorCode,
   type AnalyzeRequest,
+  type ParsedConfig,
+  type Settings,
   PROTOCOL_SCHEMA_VERSION,
   defaultAssetUrls,
   isAdocWeaveLifecycleError,
@@ -32,25 +35,36 @@ const client = new AdocWeaveClient({
 async function render(source: string) {
   const index = new SourceIndex(source);
   try {
+    const config: ParsedConfig = await client.parseConfig('{"schemaVersion":3}', {
+      signal: new AbortController().signal,
+    });
+    const overrides: Settings = {
+      syntaxMode: "permissive",
+      lint: {
+        rules: { "macro-boundary": { enabled: true, severity: "warning" } },
+        maxLineLength: 90, maxConsecutiveBlankLines: 2,
+      },
+      html: {
+        documentMode: "fragment", roles: ["memo"], bibliographyLabels: true,
+        renderUiMacros: true, preserveCjkMacroSpace: true,
+      },
+    };
     const result = await client.analyze({
       source: { text: source, id: "editor.adoc" },
-      products: {
-        html: {
-          activeUrls: { allowedSchemes: ["http", "https"] },
-          documentMode: "fragment",
-          renderDocumentTitle: false,
-          bibliographyLabels: true,
-          renderUiMacros: true,
-          preserveCjkMacroSpace: true,
-          sectionHeadingLevel: "h2",
-        },
-        diagnostics: true,
-        syntax: true,
-        document: true,
-        headerAttributes: true,
-        finalAttributes: true,
+      products: ["html", "diagnostics", "syntax", "document", "headerAttributes", "finalAttributes"],
+      settings: config.settings,
+      overrides,
+      policy: {
+        activeUrls: { allowedSchemes: ["http", "https"] },
+        renderDocumentTitle: false, sectionHeadingLevel: "h2",
+        unknownRole: "diagnostic", maxDiagnostics: 50,
       },
     });
+    const { settings, projectOnly } = await direct.parseConfig('{"schemaVersion":3}');
+    console.log(projectOnly, await direct.analyze({ source: { text: source }, products: ["html"], settings }));
+    const local = await direct.createDirectAnalyzer();
+    const localConfig: ParsedConfig = local.parseConfig('{"schemaVersion":3}');
+    void localConfig;
     for (const issue of result.diagnostics ?? []) {
       console.log(index.positionAt(issue.range.start), issue.message);
     }
@@ -65,17 +79,21 @@ async function render(source: string) {
 }
 
 void render("= Typed");
+// @ts-expect-error Result selection no longer embeds settings.
+void client.analyze({ source: { text: "Text" }, products: { html: true } });
+// @ts-expect-error The caller controls the diagnostic count, not the configuration.
+void client.analyze({ source: { text: "Text" }, products: ["diagnostics"], settings: { lint: { maxDiagnostics: 1 } } });
 // @ts-expect-error A request cannot select the removed syntax tree.
-void client.analyze({ source: { text: "Text" }, products: { syntax: true, canonicalAst: true } });
+void client.analyze({ source: { text: "Text" }, products: ["syntax", "canonicalAst"] });
 const request: AnalyzeRequest = {
   source: { text: "include::part.adoc[]" },
-  products: { html: true },
+  products: ["html"],
   resources: { documents: { "part.adoc": "Text" } },
 };
 void client.analyze(request, { signal: new AbortController().signal });
 const renderDefaultsRequest: AnalyzeRequest = {
   source: { text: "Text" },
-  products: { html: true },
+  products: ["html"],
   resources: {
     references: [{
       sourceStart: 0,
@@ -99,7 +117,8 @@ const renderDefaultsRequest: AnalyzeRequest = {
 void client.analyze(renderDefaultsRequest);
 const explicitUndefinedRequest: AnalyzeRequest = {
   source: { text: "Text", attributes: undefined },
-  products: { diagnostics: { protectedAttributes: undefined }, html: true },
+  products: ["diagnostics", "html"],
+  policy: { protectedAttributes: undefined },
   resources: {
     references: [{
       sourceStart: 0,
@@ -127,16 +146,15 @@ const invalidSourceAttribute: AnalyzeRequest = {
       invalid: undefined,
     },
   },
-  products: { html: true },
+  products: ["html"],
 };
 const invalidProtectedAttribute: AnalyzeRequest = {
   source: { text: "Text" },
-  products: {
-    diagnostics: {
-      protectedAttributes: {
-        // @ts-expect-error Protected attribute entries accept string or null, not undefined.
-        invalid: undefined,
-      },
+  products: ["diagnostics"],
+  policy: {
+    protectedAttributes: {
+      // @ts-expect-error Protected attribute entries accept string or null, not undefined.
+      invalid: undefined,
     },
   },
 };

@@ -14,7 +14,7 @@ test("同梱WebAssemblyの位置を入口からの相対で求める", () => {
 });
 
 test("要求を一回の走査で固定したsnapshotとして渡す", () => {
-  const request = { source: { text: "= T\n" }, products: { html: true } };
+  const request = { source: { text: "= T\n" }, products: ["html"] };
   const payload = analysisPayload(request);
   assert.notEqual(payload, request);
   assert.notEqual(payload.source, request.source);
@@ -24,7 +24,7 @@ test("要求を一回の走査で固定したsnapshotとして渡す", () => {
 test("後方のProxy trapが検査済みdata propertyを変えても元要求を再読しない", () => {
   const source = { text: "Text" };
   let getterCalls = 0;
-  const request = new Proxy({ source, products: { symbols: true } }, {
+  const request = new Proxy({ source, products: ["symbols"] }, {
     getOwnPropertyDescriptor(target, key) {
       if (key === "products") {
         Object.defineProperty(source, "text", {
@@ -92,7 +92,7 @@ test("JS snapshotはWASMと同じ固定上限でdescriptor走査を停止する"
 
 test("cloneできない要求をinvalid-requestとして拒否する", () => {
   assert.throws(
-    () => analysisPayload({ source: { text: "Text" }, products: { html: true }, value: () => {} }),
+    () => analysisPayload({ source: { text: "Text" }, products: ["html"], value: () => {} }),
     (error) => error.code === "invalid-request",
   );
 });
@@ -101,7 +101,7 @@ test("structured cloneでplain objectへ変わるinstanceを共通境界で拒�
   class CustomRequest {
     constructor() {
       this.source = { text: "Text" };
-      this.products = { html: true };
+      this.products = ["html"];
     }
   }
   assert.throws(
@@ -112,7 +112,7 @@ test("structured cloneでplain objectへ変わるinstanceを共通境界で拒�
 
 test("accessorを実行せずWorkerとdirectの共通境界で拒否する", () => {
   let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: { html: true } };
+  const request = { source: { text: "Text" }, products: ["html"] };
   Object.defineProperty(request, "resources", {
     enumerable: true,
     get() {
@@ -134,6 +134,7 @@ test("direct入口はaccessorをWASMへ渡さず共通errorを返す", async () 
     import: async () => ({
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
+      parseConfig: () => ({ settings: {}, projectOnly: [] }),
       analyze: () => {
         analyzeCalls += 1;
         return {};
@@ -142,7 +143,7 @@ test("direct入口はaccessorをWASMへ渡さず共通errorを返す", async () 
     readWasm: () => new Uint8Array(),
   });
   let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: { html: true } };
+  const request = { source: { text: "Text" }, products: ["html"] };
   Object.defineProperty(request, "resources", {
     enumerable: true,
     get() {
@@ -166,6 +167,7 @@ test("direct入口は固定上限をWASM呼出し前に共通codeで返す", asy
     import: async () => ({
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
+      parseConfig: () => ({ settings: {}, projectOnly: [] }),
       analyze: () => {
         analyzeCalls += 1;
         return {};
@@ -173,7 +175,7 @@ test("direct入口は固定上限をWASM呼出し前に共通codeで返す", asy
     }),
     readWasm: () => new Uint8Array(),
   });
-  const request = { source: { text: "x".repeat(16 * 1024 * 1024 + 1) }, products: { html: true } };
+  const request = { source: { text: "x".repeat(16 * 1024 * 1024 + 1) }, products: ["html"] };
   assert.throws(() => analyzer.analyze(request), (error) => {
     assert.equal(error.code, "input-limit-exceeded");
     return true;
@@ -202,15 +204,18 @@ test("protocol schemaが違うWebAssemblyを拒否する", async () => {
   );
 });
 
-test("analyze exportを持たないWebAssemblyを拒否する", async () => {
-  await assert.rejects(
-    createDirectAnalyzer({
-      ...ASSETS,
-      import: async () => ({ initSync() {}, protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION }),
-      readWasm: () => new Uint8Array()
-    }),
-    /analyze export is missing/u
-  );
+test("direct入口はanalyzeとparseConfigの両方を要求する", async () => {
+  for (const missing of ["analyze", "parseConfig"]) {
+    const wasm = {
+      initSync() {}, protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
+      analyze() {}, parseConfig() {},
+    };
+    delete wasm[missing];
+    await assert.rejects(
+      createDirectAnalyzer({ ...ASSETS, import: async () => wasm, readWasm: () => new Uint8Array() }),
+      { code: "worker-failed", message: "AdocWeave WASM " + missing + " export is missing" },
+    );
+  }
 });
 
 test("構造化errorはcodeを保ち、trapはwasm-trappedになる", async () => {
@@ -219,6 +224,7 @@ test("構造化errorはcodeを保ち、trapはwasm-trappedになる", async () =
     import: async () => ({
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
+      parseConfig: () => ({ settings: {}, projectOnly: [] }),
       analyze: (payload) => {
         if (payload === null || typeof payload !== "object") {
           throw { code: "invalid-request", message: "invalid request" };
@@ -232,7 +238,7 @@ test("構造化errorはcodeを保ち、trapはwasm-trappedになる", async () =
     readWasm: () => new Uint8Array()
   });
   assert.throws(() => analyzer.analyze({
-    source: { text: "structured" }, products: { html: true },
+    source: { text: "structured" }, products: ["html"],
   }), (error) => {
     assert.equal(error.code, "invalid-request");
     return true;
@@ -244,7 +250,7 @@ test("構造化errorはcodeを保ち、trapはwasm-trappedになる", async () =
     });
   }
   assert.throws(() => analyzer.analyze({
-    source: { text: "other" }, products: { html: true },
+    source: { text: "other" }, products: ["html"],
   }), (error) => {
     assert.equal(error.code, "wasm-trapped");
     return true;

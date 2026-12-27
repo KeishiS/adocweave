@@ -22,6 +22,10 @@ mod response_projection;
 mod response_wire;
 mod shared_wire;
 
+pub use adocweave_settings::{
+    DocumentMode, HtmlSettings, LintSettings, ParsedConfig, RuleSettings, Settings, Severity,
+    SyntaxMode,
+};
 pub use preprocess_wire::{AdocWeaveError, SafeMode};
 pub use protocol::PROTOCOL_SCHEMA_VERSION;
 pub use render_input_wire::{
@@ -30,18 +34,39 @@ pub use render_input_wire::{
     ResolvedResource, ResourceFailureKind, ResourceOutcome,
 };
 pub use request_enums::{
-    DocumentMode, SectionHeadingLevel, SyntaxMode, UnknownRole, UnknownSourceLanguage,
+    Product, SectionHeadingLevel, UnknownRole, UnknownSourceLanguage,
     UnresolvedReferencePresentation,
 };
 pub use request_wire::{
-    ActiveUrlOptions, AnalyzeRequest, AuthoredUrlOptions, DiagnosticOptions, ExternalLinkOptions,
-    HtmlOptions, IncludeHandling, ProductRequest, ResourceCapabilities, ResourceInput, RoleOptions,
-    RuleOptions, SourceInput, SourceLanguageOptions, Stylesheet,
+    ActiveUrlOptions, AnalyzeRequest, AuthoredUrlOptions, ExternalLinkOptions, IncludeHandling,
+    Policy, ResourceCapabilities, ResourceInput, SourceInput, SourceLanguageOptions, Stylesheet,
 };
 use response_conversion::{wasm_diagnostics, wasm_document_projection, wasm_syntax};
 use response_projection::{ResponseProducts, enforce_output_limit, project_response};
 pub use response_wire::*;
-pub use shared_wire::{MathLanguage, Severity};
+pub use shared_wire::MathLanguage;
+
+/// Validate a configuration without opening any files or retaining project data.
+pub fn parse_config(text: &str) -> Result<ParsedConfig, AdocWeaveError> {
+    adocweave_settings::parse(text)
+        .map(adocweave_settings::ConfigFile::portable)
+        .map_err(|error| AdocWeaveError {
+            code: if text.len() > adocweave_settings::MAX_CONFIG_BYTES {
+                "input-limit-exceeded"
+            } else {
+                "invalid-config"
+            }
+            .to_owned(),
+            message: error.to_string(),
+        })
+}
+
+#[cfg(all(test, feature = "ts-rs"))]
+#[test]
+fn export_bindings_parsedconfig() {
+    use ts_rs::TS as _;
+    ParsedConfig::export_all(&ts_rs::Config::from_env()).expect("export settings to TypeScript");
+}
 
 pub fn analyze_request(
     request: AnalyzeRequest,
@@ -65,8 +90,8 @@ fn execute_request(
             },
         )
         .map_err(preprocessed_analysis_error)?;
-    let requested = request.requested_products;
-    let attribute_projection = if requested.attribute_queries.is_some() {
+    let requested = |product| request.requested_products.contains(&product);
+    let attribute_projection = if requested(Product::AttributeQueries) {
         Some(
             analysis
                 .project_origins_cancellable(ProjectionLimits::default(), cancellation)
@@ -87,31 +112,28 @@ fn execute_request(
 
     let render_inputs =
         render_input_conversion::convert(request.render_inputs, &analysis.analysis)?;
-    let html = requested.html.as_ref().map(|_| {
+    let html = requested(Product::Html).then(|| {
         adocweave_core::output::html::render_with_inputs(
             analysis.analysis.document(),
             &request.render_policy,
             &render_inputs,
         )
     });
-    let lint = &request.processing_options.analysis().diagnostics.lint;
     let products = ResponseProducts {
-        syntax: requested.syntax.map(|()| wasm_syntax(&analysis.analysis)),
-        diagnostics: requested.diagnostics.map(|_| {
+        syntax: requested(Product::Syntax).then(|| wasm_syntax(&analysis.analysis)),
+        diagnostics: requested(Product::Diagnostics).then(|| {
             wasm_diagnostics(
                 &analysis.analysis,
                 html.as_ref().map_or(&[], |output| &output.diagnostics),
-                lint.max_diagnostics,
+                request.max_diagnostics,
             )
         }),
         html: html.map(|output| output.html),
-        attribute_occurrences: requested
-            .attribute_occurrences
-            .map(|()| analysis.analysis.document_attribute_occurrences().to_vec()),
-        attribute_queries: requested
-            .attribute_queries
-            .map(|()| analysis.analysis.attribute_query_product()),
-        header_attributes: requested.header_attributes.map(|()| {
+        attribute_occurrences: requested(Product::AttributeOccurrences)
+            .then(|| analysis.analysis.document_attribute_occurrences().to_vec()),
+        attribute_queries: requested(Product::AttributeQueries)
+            .then(|| analysis.analysis.attribute_query_product()),
+        header_attributes: requested(Product::HeaderAttributes).then(|| {
             analysis
                 .analysis
                 .attribute_environment()
@@ -119,7 +141,7 @@ fn execute_request(
                 .into_iter()
                 .collect()
         }),
-        final_attributes: requested.final_attributes.map(|()| {
+        final_attributes: requested(Product::FinalAttributes).then(|| {
             analysis
                 .analysis
                 .attribute_environment()
@@ -128,15 +150,12 @@ fn execute_request(
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect()
         }),
-        resource_queries: requested
-            .resource_queries
-            .map(|()| analysis.analysis.resource_queries()),
-        symbols: requested
-            .symbols
-            .map(|()| adocweave_core::semantic::document_symbols(analysis.analysis.document())),
-        document: requested
-            .document
-            .map(|()| wasm_document_projection(&analysis.analysis, &render_inputs)),
+        resource_queries: requested(Product::ResourceQueries)
+            .then(|| analysis.analysis.resource_queries()),
+        symbols: requested(Product::Symbols)
+            .then(|| adocweave_core::semantic::document_symbols(analysis.analysis.document())),
+        document: requested(Product::Document)
+            .then(|| wasm_document_projection(&analysis.analysis, &render_inputs)),
     };
     if cancellation.is_cancelled() {
         return Err(cancelled_error());
@@ -153,9 +172,28 @@ fn execute_request(
     Ok(response)
 }
 
+// A deserializer's own message can include the supplied object, including
+// attributes or CSS. The field path is enough to locate malformed input.
+fn deserialize_request<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<AnalyzeRequest, AdocWeaveError> {
+    serde_path_to_error::deserialize(input).map_err(|error| {
+        let path = error.path().to_string();
+        if matches!(path.as_str(), "" | ".") {
+            request_conversion::invalid_request("invalid analysis request")
+        } else {
+            request_conversion::invalid_request(format!("invalid analysis request at {path}"))
+        }
+    })
+}
+
 pub fn analyze_json(request: &str) -> Result<String, String> {
-    let request = serde_json::from_str(request).map_err(|error| {
-        serialize_error(&request_conversion::invalid_request(error.to_string()))
+    let mut input = serde_json::Deserializer::from_str(request);
+    let request = deserialize_request(&mut input).map_err(|error| serialize_error(&error))?;
+    input.end().map_err(|_| {
+        serialize_error(&request_conversion::invalid_request(
+            "unexpected data after analysis request",
+        ))
     })?;
     analyze_request(request, &NeverCancel)
         .and_then(|response| serde_json::to_string(&response).map_err(serialization_error))
@@ -217,7 +255,6 @@ fn serialize_error(error: &AdocWeaveError) -> String {
 
 #[cfg(target_arch = "wasm32")]
 mod bindings {
-    use serde::Serialize as _;
     use wasm_bindgen::prelude::*;
 
     use super::*;
@@ -227,16 +264,36 @@ mod bindings {
         PROTOCOL_SCHEMA_VERSION
     }
 
+    #[wasm_bindgen(js_name = parseConfig)]
+    pub fn parse_config_js(text: JsValue) -> Result<JsValue, JsValue> {
+        let text = js_input::config_text(&text).map_err(error_to_js)?;
+        let config = parse_config(&text).map_err(error_to_js)?;
+        // Roles are the only caller-sized list in the portable settings.
+        // Enforce the request limit before copying them to JavaScript.
+        if let Some(roles) = config
+            .settings
+            .html
+            .as_ref()
+            .and_then(|html| html.roles.as_ref())
+        {
+            js_input::check_array_length(roles.len()).map_err(error_to_js)?;
+        }
+        to_js(&config)
+    }
+
     #[wasm_bindgen(js_name = analyze)]
     pub fn analyze_js(request: JsValue) -> Result<JsValue, JsValue> {
         let request = js_input::preflight(&request)
             .and_then(|request| {
-                serde_wasm_bindgen::from_value(request)
-                    .map_err(|error| request_conversion::invalid_request(error.to_string()))
+                deserialize_request(serde_wasm_bindgen::Deserializer::from(request))
             })
             .map_err(error_to_js)?;
         let response = analyze_request(request, &NeverCancel).map_err(error_to_js)?;
-        response
+        to_js(&response)
+    }
+
+    fn to_js(value: &impl serde::Serialize) -> Result<JsValue, JsValue> {
+        value
             .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
             .map_err(|error| error_to_js(serialization_error(error)))
     }

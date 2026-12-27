@@ -1,4 +1,4 @@
-import type { AnalyzeRequest, AnalyzeResult } from "./protocol.d.mts";
+import type { AnalyzeRequest, AnalyzeResult, ParsedConfig } from "./protocol.d.mts";
 
 export type * from "./protocol.d.mts";
 export declare const PROTOCOL_SCHEMA_VERSION: number;
@@ -12,6 +12,7 @@ export interface AdocWeaveClientOptions {
 
 export type AdocWeaveErrorCode =
   | "invalid-request"
+  | "invalid-config"
   | "input-limit-exceeded"
   | "output-limit-exceeded"
   | "analysis-failed"
@@ -42,6 +43,7 @@ export declare function isAdocWeaveLifecycleError(
 
 export declare class AdocWeaveClient {
   constructor(options: AdocWeaveClientOptions);
+  parseConfig(text: string, options?: { signal?: AbortSignal }): Promise<ParsedConfig>;
   analyze(
     request: AnalyzeRequest,
     options?: { signal?: AbortSignal },

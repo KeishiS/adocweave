@@ -133,7 +133,8 @@ fn check_case(name: &str, entry: &Value, checks: Checks) {
     );
     let request = json!({
         "source": {"text":source, "id":entry["sourceId"]},
-        "products": {"html":entry["renderPolicy"], "document":true, "diagnostics":true},
+        "products": ["html", "document", "diagnostics"],
+        "settings": {"html":entry["renderPolicy"]},
         "resources": {"assets":assets}
     });
     let response =
