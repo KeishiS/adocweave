@@ -145,6 +145,8 @@ console.log(result.html);
 |必要な結果 |指定する項目と使い方
 |本文のHTML
 |``html``。既定は断片です。``documentMode: "complete"`` で完全なHTML文書にします。
+  `renderUiMacros` でキーやメニューを専用の要素で表示し、`preserveCjkMacroSpace` で和文に続くマクロの
+  直前に書いた半角空白を残せます。どちらも既定は `false` です。
   xref:html-contract.adoc[見出し、リンク、スタイルの扱い]を参照してください。
 |問題と修正候補
 |``diagnostics``。``html`` も指定すると変換時の診断が加わります。診断を要求しなければ、

@@ -47,7 +47,14 @@ pub(crate) fn joins_without_space(before: Option<char>, after: Option<char>) -> 
 /// Omit just the separator needed to start a macro after CJK prose.
 /// Inspect the authored text, so neither an expanded attribute nor the
 /// rendering of a previous macro can supply or lose a space.
-pub(crate) fn before_inline<'a>(text: &'a str, next: Option<&Inline>) -> &'a str {
+pub(crate) fn before_inline<'a>(
+    text: &'a str,
+    next: Option<&Inline>,
+    preserve_space: bool,
+) -> &'a str {
+    if preserve_space && text.ends_with(' ') {
+        return text;
+    }
     if !matches!(
         next,
         Some(

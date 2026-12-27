@@ -42,6 +42,8 @@ fn public_request_types_are_constructible_with_struct_literals() {
         document_mode: None,
         render_document_title: Some(false),
         bibliography_labels: Some(true),
+        render_ui_macros: Some(true),
+        preserve_cjk_macro_space: Some(false),
         section_heading_level: Some(SectionHeadingLevel::H2),
         active_urls: Some(ActiveUrlOptions {
             allowed_schemes: Some(vec!["https".to_owned()]),

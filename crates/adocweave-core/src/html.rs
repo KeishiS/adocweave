@@ -207,6 +207,8 @@ pub struct RenderPolicy {
     pub section_heading_level: SectionHeadingLevel,
     /// Enables the optional `kbd`, `btn`, and `menu` presentation macros.
     pub render_ui_macros: bool,
+    /// Keep an explicit space before a macro after CJK text. Soft wraps still join.
+    pub preserve_cjk_macro_space: bool,
     pub active_urls: ActiveUrlPolicy,
     pub external_links: ExternalLinkPresentation,
     pub source_languages: SourceLanguagePolicy,
@@ -225,6 +227,7 @@ impl Default for RenderPolicy {
             bibliography_labels: false,
             section_heading_level: SectionHeadingLevel::default(),
             render_ui_macros: false,
+            preserve_cjk_macro_space: false,
             active_urls: ActiveUrlPolicy::default(),
             external_links: ExternalLinkPresentation::default(),
             source_languages: SourceLanguagePolicy::default(),

@@ -8,6 +8,22 @@ separate changelogs for the
 [VS Code extension](https://github.com/KeishiS/adocweave/blob/main/editors/vscode/CHANGELOG.md), and
 [Zed extension](https://github.com/KeishiS/adocweave/blob/main/editors/zed/CHANGELOG.md).
 
+## [0.63.0] - 2026-12-27
+
+### Main changes
+
+- Run `adocweave check --project-root . --check-xref-anchors README.adoc docs` to check IDs in other AsciiDoc files selected by the same command. Missing IDs are warnings. Targets outside the selection are reported as unchecked. No additional documents are loaded.
+- Regular HTML exposes the state of each static checklist marker as `data-checked="true"` or `data-checked="false"`. The symbols and class names are unchanged.
+- Under `[html]`, set `render-ui-macros = true` to distinguish keyboard shortcuts, buttons and menu paths from ordinary code. Set `preserve-cjk-macro-space = true` to keep an explicit space before an inline macro after CJK text. Both default to `false`. Soft wraps, forced breaks, terminal output and slides keep their existing behavior.
+
+### Rust API
+
+- Struct literals for `RenderPolicy` now require `preserve_cjk_macro_space`. Set it to `false` or use `..RenderPolicy::default()` to keep the previous behavior.
+
+### Migration
+
+- Project settings still use schema version 2. Upgrade the CLI and the executable used by your editor before adding the new settings. Older versions reject the new keys even when set to `false`.
+
 ## [0.62.1] - 2026-12-27
 
 ### Fixed
@@ -189,6 +205,7 @@ if let Ok(expanded) = analysis.expanded {
 }
 ```
 
+[0.63.0]: https://github.com/KeishiS/adocweave/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/KeishiS/adocweave/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/KeishiS/adocweave/compare/v0.58.0...v0.62.0
 [0.58.0]: https://github.com/KeishiS/adocweave/compare/v0.57.0...v0.58.0

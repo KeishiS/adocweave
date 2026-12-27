@@ -188,7 +188,11 @@ fn plan_sequence(
         match inline {
             Inline::Text(text) => inline_text(
                 output,
-                crate::cjk::before_inline(&text.value, inlines.get(i + 1)),
+                crate::cjk::before_inline(
+                    &text.value,
+                    inlines.get(i + 1),
+                    context.policy.preserve_cjk_macro_space,
+                ),
             ),
             Inline::Literal { kind, value, .. } => match kind {
                 InlineLiteralKind::Monospace => output.push(element_with_children(

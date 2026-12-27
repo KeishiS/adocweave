@@ -700,6 +700,10 @@ struct HtmlWire {
     #[serde(default)]
     bibliography_labels: bool,
     #[serde(default)]
+    render_ui_macros: bool,
+    #[serde(default)]
+    preserve_cjk_macro_space: bool,
+    #[serde(default)]
     stylesheet_files: Vec<ProjectRelativePathWire>,
     #[serde(default)]
     stylesheet_urls: Vec<String>,
@@ -807,6 +811,8 @@ impl HtmlWire {
     fn resolve(self, directory: &Path) -> Result<HtmlSettings, ConfigError> {
         let mut policy = RenderPolicy {
             bibliography_labels: self.bibliography_labels,
+            render_ui_macros: self.render_ui_macros,
+            preserve_cjk_macro_space: self.preserve_cjk_macro_space,
             document_mode: if self.complete {
                 HtmlDocumentMode::Complete
             } else {

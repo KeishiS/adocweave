@@ -91,6 +91,8 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
         json!({ "source": { "text": "Text" }, "products": { "canonicalAst": true, "document": true } }),
         json!({ "source": { "text": "Text" }, "products": { "headerAttributes": false } }),
         json!({ "source": { "text": "Text" }, "products": { "html": { "renderDocumentTitle": null } } }),
+        json!({ "source": { "text": "Text" }, "products": { "html": { "renderUiMacros": null } } }),
+        json!({ "source": { "text": "Text" }, "products": { "html": { "preserveCjkMacroSpace": "true" } } }),
         json!({ "source": { "text": "Text" }, "products": { "html": { "sectionHeadingLevel": "h3" } } }),
         json!({ "source": { "text": "Text" }, "products": { "html": true }, "resources": null }),
         json!({ "source": { "text": "Text", "syntaxMode": "unknown" }, "products": { "html": true } }),

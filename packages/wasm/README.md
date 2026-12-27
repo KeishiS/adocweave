@@ -109,6 +109,17 @@ console.log(new Map(result.headerAttributes).get("category"));
 
 手書きの参考文献を含む記事を印刷する場合は、`products.html` に `bibliographyLabels: true` を指定します。本文の自動参照と一覧の両方に `[Smith 2025]` のようなラベルが付きます。自分で指定したリンクの文字列はそのまま残ります。
 
+操作手順や和文の表示は、Worker と `direct` のどちらでも `products.html` で調整できます。
+
+```javascript
+const products = { html: { renderUiMacros: true, preserveCjkMacroSpace: true } };
+```
+
+- `renderUiMacros` を有効にすると、キーは `kbd`、ボタンは `span.button`、階層を含むメニューは `span.menu` になります。通常のインラインコードは `code` のままです。
+- `preserveCjkMacroSpace` を有効にすると、和文とリンクや脚注などの間に入力した半角空白が残ります。改行だけなら間を空けません。
+
+どちらも既定では無効です。チェックリストの状態は設定にかかわらず `span.checklist-marker` の `dataset.checked` から文字列 `"true"` または `"false"` として取得できます。
+
 ## 従来の構文木からの移行
 
 0.54.1（通信形式16）から0.56.0（通信形式20）へ移行するときは、`worker/` と `wasm/` を一緒に更新し、型定義もそろえます。`products` から `canonicalAst` を削除してください。`false` でも項目が残っていると `invalid-request` になります。見出しには `document`、属性の定義位置には `attributeOccurrences` を要求します。`syntax` は構文とバイト範囲を表示する文字列です。JSONの木をたどる用途には、Rustの `Analysis::document()` を検討してください。

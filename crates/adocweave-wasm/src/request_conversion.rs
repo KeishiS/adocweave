@@ -286,6 +286,12 @@ fn render_policy(options: Option<&HtmlOptions>) -> Result<RenderPolicy, AdocWeav
         bibliography_labels: options
             .bibliography_labels
             .unwrap_or(defaults.bibliography_labels),
+        render_ui_macros: options
+            .render_ui_macros
+            .unwrap_or(defaults.render_ui_macros),
+        preserve_cjk_macro_space: options
+            .preserve_cjk_macro_space
+            .unwrap_or(defaults.preserve_cjk_macro_space),
         render_document_title: options
             .render_document_title
             .unwrap_or(defaults.render_document_title),
@@ -307,7 +313,6 @@ fn render_policy(options: Option<&HtmlOptions>) -> Result<RenderPolicy, AdocWeav
                 .collect(),
             ..StylesheetPolicy::default()
         },
-        ..defaults
     })
 }
 

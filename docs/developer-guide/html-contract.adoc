@@ -41,6 +41,14 @@
 ``Diagnostic`` にすると ``role-not-allowed`` を報告します。段落の ``lead`` は独立した固定クラスです。
 xref:adr/0020-host-allowed-role-classes.adoc[クラス名を制限する理由]を参照してください。
 
+=== 画面操作と和文の空白
+
+通常のHTMLでは、`RenderPolicy.render_ui_macros` を有効にすると、キー操作を `kbd`、ボタンを
+`span.button`、メニューの階層を `span.menu` で表します。通常のインラインコードは `code` です。
+`RenderPolicy.preserve_cjk_macro_space` を有効にすると、和文の直後に書いたマクロの前に
+半角空白があれば残します。どちらも既定では無効です。
+xref:../user-guide/project-configuration.adoc#html-macros[CLIの設定例]も参照してください。
+
 === リンクの有効化
 
 ``ActiveUrlPolicy`` は原稿に直接書いたURL、解決済みの相互参照、解決済みの画像などを区別します。

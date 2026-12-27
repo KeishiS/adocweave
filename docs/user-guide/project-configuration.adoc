@@ -147,6 +147,23 @@ HTMLに残せるロールは `roles` に列挙した名前だけです。名前�
 この例では `["observation"]`、許可するロールがない場合は `[]` です。
 CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
 
+[#html-macros]
+=== 操作手順や和文の表示を調整する場合
+
+[source,toml]
+----
+[html]
+render-ui-macros = true
+preserve-cjk-macro-space = true
+----
+
+* `render-ui-macros` を有効にすると、 xref:syntax-support.adoc#inline-macros[キー、ボタン、メニュー]を
+  個別に装飾できます。メニューには親項目も表示されます。
+* `preserve-cjk-macro-space` を有効にすると、 xref:compatibility.adoc#japanese-spacing[日本語に続くマクロ]の
+  直前に入力した半角空白が残ります。改行だけの場合は間を空けません。
+
+どちらも既定では無効です。必要な項目だけを指定できます。スライドと端末の表示は変わりません。
+
 [#bibliography-labels]
 === 印刷する記事の文献にラベルを付ける場合
 
