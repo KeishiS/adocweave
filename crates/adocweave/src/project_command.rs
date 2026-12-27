@@ -80,24 +80,12 @@ pub(crate) fn run(
                         .and_then(|path| absolute_path(&current, path).ok())
                 })
                 .unwrap_or_else(|| current.clone());
-            let configured = target.config.config.resource_limits();
-            let remaining_resources = adocweave_project::ProjectResourceLimits {
-                max_files: configured
-                    .max_files
-                    .min(limits.resources.max_files)
-                    .saturating_sub(result.usage.read_operations as usize),
-                max_resource_bytes: configured
-                    .max_resource_bytes
-                    .min(limits.resources.max_resource_bytes),
-                max_total_bytes: configured
-                    .max_total_bytes
-                    .min(limits.resources.max_total_bytes)
-                    .saturating_sub(result.usage.read_bytes),
-            };
+            let remaining_resources =
+                crate::slides::bundle::remaining_resources(target, limits, &result.usage);
             // No helper exists during input acquisition. Keep default signal
             // handling there so a blocking stdin read remains interruptible.
             crate::install_shutdown_signal_handlers();
-            let bundle = crate::slides::bundle::build(
+            let build = crate::slides::bundle::build(
                 &analysis.preprocessed,
                 target,
                 &authority,
@@ -113,11 +101,16 @@ pub(crate) fn run(
                 },
                 remaining_resources,
                 cancellation,
-            )?;
+            );
+            let bundle = match build.result {
+                Ok(bundle) => Some(bundle),
+                Err(crate::slides::bundle::Failure::Diagnostics) => None,
+                Err(crate::slides::bundle::Failure::Error(error)) => return Err(error),
+            };
             let sources = diagnostic_sources(target, &current)?;
             let diagnostics = commands::convert::render_diagnostics(
                 &analysis.preprocessed,
-                &bundle.diagnostics,
+                &build.diagnostics,
                 &sources,
             )
             .map_err(convert_error)?;
@@ -125,8 +118,11 @@ pub(crate) fn run(
             if diagnostics.counts.fails(FailOn::Error) {
                 return Ok(CliExitCode::Diagnostics);
             }
+            let Some(bundle) = bundle else {
+                return Ok(CliExitCode::Diagnostics);
+            };
             let mut observer = authority.observation_access().observer();
-            for acquired in &bundle.observations {
+            for acquired in &build.observations {
                 if observer.observe(&acquired.path, acquired.kind) != acquired.observation {
                     return Err(CliError::Slides(format!(
                         "slide resource changed during generation: {}",

@@ -16,7 +16,6 @@ use adocweave_project::{
 
 use super::html_policy::{self, StylesheetArgument};
 use crate::arguments::SlidesData;
-use crate::cli_error::CliError;
 use crate::preview;
 use crate::slides::{Audience, bundle};
 
@@ -273,28 +272,29 @@ fn build_slides(
                 .map_err(|error| error.to_string())
         }) {
         Ok(analysis) => analysis,
-        Err(message) => return Ok(failure(message, dependencies, slides)),
+        Err(message) => {
+            // Preparing include roots can fail before the slide builder gets
+            // to open any files. Only observe missing, authorized roots.
+            let mut observer = authority.observation_access().observer();
+            for root in target.config.config.resource_roots() {
+                let observed = observer.observe(root, ProjectObservationKind::Existence);
+                if observed == adocweave_project::ProjectResourceObservation::missing() {
+                    dependencies.insert(
+                        preview::Dependency::existence(root.clone()),
+                        preview::Fingerprint::from_observation(observed),
+                    );
+                }
+            }
+            return Ok(failure(message, dependencies, slides));
+        }
     };
-    let configured = target.config.config.resource_limits();
-    let remaining = adocweave_project::ProjectResourceLimits {
-        max_files: configured
-            .max_files
-            .min(limits.resources.max_files)
-            .saturating_sub(usage.read_operations as usize),
-        max_resource_bytes: configured
-            .max_resource_bytes
-            .min(limits.resources.max_resource_bytes),
-        max_total_bytes: configured
-            .max_total_bytes
-            .min(limits.resources.max_total_bytes)
-            .saturating_sub(usage.read_bytes),
-    };
+    let remaining = bundle::remaining_resources(target, limits, usage);
     let primary_base = target
         .path
         .as_deref()
         .and_then(Path::parent)
         .unwrap_or_else(|| authority.project_root());
-    let built = match bundle::build(
+    let built = bundle::build(
         &analysis.preprocessed,
         target,
         authority,
@@ -306,29 +306,21 @@ fn build_slides(
         },
         remaining,
         cancellation,
-    ) {
-        Ok(built) => built,
-        Err(error) => {
-            if cancellation.is_cancelled() {
-                return Err(error.to_string());
-            }
-            match &error {
-                CliError::SlidesResources { observations, .. } => {
-                    merge_observations(&mut dependencies, observations)
-                }
-                CliError::Project(error) => {
-                    if let Some(candidate) = error.repair_candidate() {
-                        merge_observations(&mut dependencies, std::slice::from_ref(candidate));
-                    }
-                }
-                _ => {}
-            }
+    );
+    merge_observations(&mut dependencies, &built.observations);
+    let bundle = match built.result {
+        Ok(bundle) => Some(bundle),
+        Err(bundle::Failure::Diagnostics) => None,
+        Err(bundle::Failure::Error(error)) if cancellation.is_cancelled() => {
+            return Err(error.to_string());
+        }
+        Err(bundle::Failure::Error(error)) => {
             return Ok(failure(error.to_string(), dependencies, slides));
         }
     };
-    merge_observations(&mut dependencies, &built.observations);
     let diagnostics = preview_diagnostics(target, &built.diagnostics, authority.project_root())?;
-    if diagnostics_have_errors(target, &built.diagnostics) {
+    let Some(bundle) = bundle.filter(|_| !diagnostics_have_errors(target, &built.diagnostics))
+    else {
         let mut failed = failure(
             "slide generation reported errors".to_owned(),
             dependencies,
@@ -336,9 +328,9 @@ fn build_slides(
         );
         failed.diagnostics = preview::serialize_diagnostics(&diagnostics);
         return Ok(failed);
-    }
+    };
     let snapshot = match adocweave_project::BundleSnapshot::from_files(
-        built.into_files(),
+        bundle.into_files(),
         limits,
         cancellation,
     ) {
@@ -841,6 +833,121 @@ mod tests {
         ] {
             assert!(!build.has_dependency(&root.path().join(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn a_failed_image_batch_keeps_css_and_earlier_reads_in_the_retry_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, value: &str| std::fs::write(root.join(name), value).unwrap();
+        write(
+            ".adocweave.json",
+            r#"{"schemaVersion":3,"project":{"stylesheetFiles":["theme.css"]}}"#,
+        );
+        write("theme.css", "p {color: red}");
+        write(
+            "talk.adoc",
+            concat!(
+                "= Talk\n\n== Figures\n\n",
+                "image::a.png[A]\n\nimage::b.png[B]\n\n",
+                "[.notes]\n--\nimage::private.png[Private]\n--\n",
+            ),
+        );
+        let image = b"\x89PNG\r\n\x1a\n";
+        std::fs::write(root.join("a.png"), image).unwrap();
+        let data = SlidesData::default();
+        let watch = PreviewWatchAccess::from_authority(&slides_request(root).authority);
+        let poll = |build: &mut preview::Build| build.changed(&mut |paths| watch.snapshot(paths));
+        let mut failed = public_slide_build(root, &data);
+        assert!(failed.html().contains("Preview error"));
+        assert!(failed.has_dependency(&root.join("theme.css")));
+        assert!(failed.has_dependency(&root.join("a.png")));
+        assert!(failed.has_dependency(&root.join("b.png")));
+        assert!(!failed.has_dependency(&root.join("private.png")));
+        assert!(!poll(&mut failed));
+        write("theme.css", "p {color: tan}");
+        assert!(poll(&mut failed));
+        assert!(!poll(&mut failed));
+        std::fs::write(root.join("b.png"), image).unwrap();
+        assert!(poll(&mut failed));
+        let repaired = public_slide_build(root, &data);
+        assert_eq!(
+            repaired.html().matches(".png\"").count(),
+            2,
+            "{}",
+            repaired.diagnostics
+        );
+        assert!(!repaired.html().contains("private.png"));
+    }
+
+    #[test]
+    fn a_missing_image_prevents_helper_execution_and_keeps_helper_inputs_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("talk.adoc"),
+            "= Talk\n\n== Slide\n\nlatexmath:[x]\n\nimage::missing.png[Figure]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("macros.json"), "[]").unwrap();
+        let data = SlidesData {
+            math_macros: Some("macros.json".into()),
+            ..Default::default()
+        };
+        let failed = build_with_slides(
+            slides_request(root),
+            &[],
+            Some(SlideOptions {
+                audience: Audience::Public,
+                helper: Some(Path::new("nonexistent-helper")),
+                data: &data,
+            }),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(
+            failed.diagnostics.contains("missing.png"),
+            "{}",
+            failed.diagnostics
+        );
+        assert!(!failed.diagnostics.contains("nonexistent-helper"));
+        assert!(failed.has_dependency(&root.join("macros.json")));
+        assert!(failed.has_dependency(&root.join("missing.png")));
+    }
+
+    #[test]
+    fn creating_an_authorized_image_directory_retries_an_initial_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"roots":["figures"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("talk.adoc"),
+            "= Talk\n\n== Slide\n\nimage::figures/a.png[A]\n",
+        )
+        .unwrap();
+        let data = SlidesData::default();
+        let mut failed = public_slide_build(root, &data);
+        assert!(
+            failed.html().contains("Preview error"),
+            "{}",
+            failed.diagnostics
+        );
+        let watch = PreviewWatchAccess::from_authority(&slides_request(root).authority);
+        let poll = |build: &mut preview::Build| build.changed(&mut |paths| watch.snapshot(paths));
+        assert!(!poll(&mut failed));
+        std::fs::create_dir(root.join("figures")).unwrap();
+        std::fs::write(root.join("figures/a.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(poll(&mut failed), "{}", failed.diagnostics);
+        let repaired = public_slide_build(root, &data);
+        assert!(
+            repaired.html().contains(".png\""),
+            "{}",
+            repaired.diagnostics
+        );
     }
 
     #[test]

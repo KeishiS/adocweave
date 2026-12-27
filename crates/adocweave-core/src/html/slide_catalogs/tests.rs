@@ -1,7 +1,20 @@
 use super::*;
 use crate::generated_bibliography::{GeneratedBibliography, GeneratedBibliographyEntry};
-use crate::html::{self, RenderPolicy, render_slide_regions};
+use crate::html::{self, RenderPolicy};
 use crate::{AnalysisOptions, Engine, OutputLimits};
+
+fn render_selection(
+    document: &Document,
+    policy: &RenderPolicy,
+    inputs: &RenderInputs,
+    selections: &HtmlSlideSelections,
+    scope: HtmlSlideScope,
+    reserved: &BTreeSet<String>,
+    limits: OutputLimits,
+) -> Result<html::HtmlSlideRegions, HtmlRegionError> {
+    let plan = selections.prepare(document)?;
+    html::render_slide_regions(&plan, policy, inputs, scope, reserved, limits)
+}
 
 fn region(document: &Document, roots: &[usize]) -> HtmlRegionSelection {
     HtmlRegionSelection {
@@ -27,7 +40,7 @@ fn render(
     selections: &HtmlSlideSelections,
     scope: HtmlSlideScope,
 ) -> Rendered {
-    let output = render_slide_regions(
+    let output = render_selection(
         document,
         &RenderPolicy::default(),
         inputs,
@@ -37,8 +50,12 @@ fn render(
         OutputLimits::default(),
     )
     .unwrap();
-    assert_eq!(output.slides.len(), selections.groups(scope).len());
-    for (slide, selection) in output.slides.iter().zip(selections.groups(scope)) {
+    let groups = match scope {
+        HtmlSlideScope::Body => &selections.body,
+        HtmlSlideScope::Notes => &selections.notes,
+    };
+    assert_eq!(output.slides.len(), groups.len());
+    for (slide, selection) in output.slides.iter().zip(groups) {
         assert_eq!(slide.regions.len(), selection.len());
     }
     Rendered {
@@ -263,7 +280,7 @@ fn notes_cannot_reuse_a_body_footnote_definition() {
         notes: vec![vec![region(document, &[1])]],
     };
     assert!(matches!(
-        render_slide_regions(
+        render_selection(
             document,
             &RenderPolicy::default(),
             &RenderInputs::default(),
@@ -303,7 +320,7 @@ fn body_cannot_pull_a_definition_from_notes_in_either_audience() {
             notes,
         };
         assert_eq!(
-            render_slide_regions(
+            render_selection(
                 doc,
                 &RenderPolicy::default(),
                 &RenderInputs::default(),
@@ -394,7 +411,7 @@ fn collisions_cover_bibliography_containers_anchors_landings_and_footnote_placem
             RenderInputs::default()
         };
         assert!(
-            matches!(render_slide_regions(doc, &RenderPolicy::default(), &inputs, &selections, HtmlSlideScope::Body, &BTreeSet::new(), OutputLimits::default()), Err(HtmlRegionError::GeneratedIdCollision {id: collided,..}) if collided == id)
+            matches!(render_selection(doc, &RenderPolicy::default(), &inputs, &selections, HtmlSlideScope::Body, &BTreeSet::new(), OutputLimits::default()), Err(HtmlRegionError::GeneratedIdCollision {id: collided,..}) if collided == id)
         );
     }
     let analysis = Engine::new(AnalysisOptions::default())
@@ -417,7 +434,7 @@ fn collisions_cover_bibliography_containers_anchors_landings_and_footnote_placem
         .find(|id| id.contains("-bib-ref-"))
         .unwrap();
     assert!(
-        matches!(render_slide_regions(doc,&RenderPolicy::default(),&bibliography(HtmlSlideScope::Body,&["item"]),&selections,HtmlSlideScope::Body,&BTreeSet::from([landing.clone()]),OutputLimits::default()),Err(HtmlRegionError::GeneratedIdCollision {id,..}) if id == *landing)
+        matches!(render_selection(doc,&RenderPolicy::default(),&bibliography(HtmlSlideScope::Body,&["item"]),&selections,HtmlSlideScope::Body,&BTreeSet::from([landing.clone()]),OutputLimits::default()),Err(HtmlRegionError::GeneratedIdCollision {id,..}) if id == *landing)
     );
 }
 
@@ -441,7 +458,7 @@ fn output_limit_counts_footer_and_bibliography_with_regions() {
         .sum::<usize>()
         + output.bibliography.as_ref().unwrap().len();
     assert!(
-        render_slide_regions(
+        render_selection(
             doc,
             &RenderPolicy::default(),
             &inputs,
@@ -455,7 +472,7 @@ fn output_limit_counts_footer_and_bibliography_with_regions() {
         .is_ok()
     );
     assert!(
-        matches!(render_slide_regions(doc,&RenderPolicy::default(),&inputs,&selections,HtmlSlideScope::Body,&BTreeSet::new(),OutputLimits{max_output_bytes:bytes as u32-1}),Err(HtmlRegionError::OutputLimit {actual,..}) if actual == bytes)
+        matches!(render_selection(doc,&RenderPolicy::default(),&inputs,&selections,HtmlSlideScope::Body,&BTreeSet::new(),OutputLimits{max_output_bytes:bytes as u32-1}),Err(HtmlRegionError::OutputLimit {actual,..}) if actual == bytes)
     );
 }
 
@@ -509,7 +526,7 @@ fn body_to_notes_local_reference_fails_without_disclosing_its_automatic_label() 
         notes: vec![vec![region(doc, &[1])]],
     };
     assert!(matches!(
-        render_slide_regions(
+        render_selection(
             doc,
             &RenderPolicy::default(),
             &RenderInputs::default(),
@@ -585,7 +602,7 @@ fn hidden_host_heading_is_a_local_target_only_when_explicitly_declared() {
         notes: vec![],
     };
     assert!(matches!(
-        render_slide_regions(
+        render_selection(
             doc,
             &RenderPolicy::default(),
             &RenderInputs::default(),
@@ -617,7 +634,7 @@ fn reserved_private_section_or_document_title_is_not_a_host_container_declaratio
         };
         assert!(
             matches!(
-                render_slide_regions(
+                render_selection(
                     doc,
                     &RenderPolicy::default(),
                     &RenderInputs::default(),
@@ -740,7 +757,7 @@ fn rich_citation_links_have_fixed_accessible_targets_without_nested_anchors() {
             + output.footnotes.iter().map(String::len).sum::<usize>()
             + output.bibliography.unwrap().len();
         assert!(
-            render_slide_regions(
+            render_selection(
                 doc,
                 &RenderPolicy::default(),
                 &inputs,
@@ -754,7 +771,7 @@ fn rich_citation_links_have_fixed_accessible_targets_without_nested_anchors() {
             .is_ok()
         );
         assert!(matches!(
-            render_slide_regions(
+            render_selection(
                 doc,
                 &RenderPolicy::default(),
                 &inputs,
@@ -800,7 +817,7 @@ fn omitted_math_cannot_define_or_invalidate_visible_reference_targets() {
     let inputs =
         RenderInputs::default().with_math(vec![equation(0, Some("body-m1-i0")), equation(1, None)]);
     assert!(
-        matches!(render_slide_regions(document, &RenderPolicy::default(), &inputs, &selections, HtmlSlideScope::Body, &BTreeSet::new(), OutputLimits::default()), Err(HtmlRegionError::ReferenceOutsideScope { range }) if range == ranges[0].source_range)
+        matches!(render_selection(document, &RenderPolicy::default(), &inputs, &selections, HtmlSlideScope::Body, &BTreeSet::new(), OutputLimits::default()), Err(HtmlRegionError::ReferenceOutsideScope { range }) if range == ranges[0].source_range)
     );
     let inputs = RenderInputs::default().with_math(vec![
         equation(0, None),
@@ -882,7 +899,7 @@ fn repeated_footnote_math_keeps_local_glyph_ids_and_references_to_body_equations
         terminal
     );
     assert_eq!(document.catalogs().footnotes(), catalogs);
-    let collision = render_slide_regions(
+    let collision = render_selection(
         document,
         &RenderPolicy::default(),
         &inputs,
@@ -894,7 +911,7 @@ fn repeated_footnote_math_keeps_local_glyph_ids_and_references_to_body_equations
     assert!(
         matches!(collision, Err(HtmlRegionError::GeneratedIdCollision {range, ..}) if range == ranges[1])
     );
-    let bounded = render_slide_regions(
+    let bounded = render_selection(
         document,
         &RenderPolicy::default(),
         &inputs,
@@ -982,4 +999,80 @@ fn slide_footnotes_reject_authored_anchor_definitions_without_repeating_their_id
             "{anchor}"
         );
     }
+}
+
+#[test]
+fn prepared_regions_own_the_exact_inputs_they_render() {
+    let analysis = Engine::new(AnalysisOptions::default())
+        .analyze(concat!(
+            "== Hidden cite:[heading]\n\n",
+            ".Visible cite:[title]\n====\nBody\n\n",
+            "[.notes]\n--\nPrivate cite:[note]\n\nimage::secret.png[Private]\n--\n====\n",
+        ))
+        .unwrap();
+    let document = analysis.document();
+    let root = document.index().top_level_blocks()[1];
+    let mut note_id = None;
+    walker::walk(document, |node| {
+        if let SemanticNode::Block(block) = node
+            && block
+                .metadata()
+                .roles
+                .iter()
+                .any(|role| role.value == "notes")
+        {
+            note_id = document.index().block_id_at(block.range());
+        }
+    });
+    let note_id = note_id.expect("nested note");
+    let mut body = HtmlRegionSelection {
+        blocks: vec![root],
+        ..Default::default()
+    };
+    body.omitted_blocks.insert(note_id);
+    let notes = HtmlRegionSelection {
+        blocks: vec![note_id],
+        ..Default::default()
+    };
+    let mut selections = HtmlSlideSelections {
+        body: vec![vec![body]],
+        notes: vec![vec![notes]],
+    };
+    let plan = selections.prepare(document).unwrap();
+    selections.body[0][0].omitted_blocks.clear();
+    assert!(matches!(
+        selections.prepare(document),
+        Err(HtmlRegionError::InvalidSelection { block, .. }) if block == note_id
+    ));
+    // The earlier plan is immutable even if the caller edits the selection.
+    let citations = analysis.citations();
+    assert_eq!(citations.len(), 3);
+    assert_eq!(plan.scope_of(citations[0].range), None);
+    assert_eq!(
+        plan.scope_of(citations[1].range),
+        Some(HtmlSlideScope::Body)
+    );
+    assert_eq!(
+        plan.scope_of(citations[2].range),
+        Some(HtmlSlideScope::Notes)
+    );
+    assert_eq!(
+        plan.scope_of(analysis.resources()[0].owner_range()),
+        Some(HtmlSlideScope::Notes)
+    );
+    let body = html::render_slide_regions(
+        &plan,
+        &RenderPolicy::default(),
+        &RenderInputs::default(),
+        HtmlSlideScope::Body,
+        &BTreeSet::new(),
+        OutputLimits::default(),
+    )
+    .unwrap();
+    let html = &body.slides[0].regions[0];
+    assert!(html.contains("Visible"), "{html}");
+    assert!(
+        !html.contains("Private") && !html.contains("Hidden"),
+        "{html}"
+    );
 }

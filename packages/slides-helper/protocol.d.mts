@@ -38,9 +38,11 @@ export type MathNotices = { fontAttribution: string, fontLicense: string, lpplLi
 
 export type Notices = { math: MathNotices | null, citations: CitationNotices | null, };
 
-export type Request = { schemaVersion: 3, eqnums: Eqnums, extensions: Array<Extension>, scopes: Scopes<ScopeInput>, macros?: Array<Macro>, csl?: Csl, };
+export type Request = { schemaVersion: SchemaVersion, eqnums: Eqnums, extensions: Array<Extension>, scopes: Scopes<ScopeInput>, macros?: Array<Macro>, csl?: Csl, };
 
-export type Response = { "status": "ok", schemaVersion: 3, scopes: Scopes<ScopeOutput>, diagnostics: Array<Diagnostic>, notices: Notices, } | { "status": "failed", schemaVersion: 3, diagnostics: Array<Diagnostic>, };
+export type Response = { "status": "ok", schemaVersion: SchemaVersion, scopes: Scopes<ScopeOutput>, diagnostics: Array<Diagnostic>, notices: Notices, } | { "status": "failed", schemaVersion: SchemaVersion, diagnostics: Array<Diagnostic>, };
+
+export type SchemaVersion = 3;
 
 export type Scope = "body" | "notes";
 

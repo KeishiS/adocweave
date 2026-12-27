@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1] - 2026-12-27
+
+### Type declarations
+
+- TypeScript declarations are generated from the Rust request and response types. Bibliography items still require a string ID, and citation formatting remains a discriminated union. The JSON protocol stays at schema 3.
+
 ## [0.2.0] - 2026-12-26
 
 ### Initial release

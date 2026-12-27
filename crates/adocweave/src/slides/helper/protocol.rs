@@ -15,6 +15,11 @@ use std::collections::BTreeSet;
 )]
 struct CslItem;
 
+#[cfg(test)]
+#[derive(ts_rs::TS)]
+#[ts(export_to = "protocol.d.mts", type = "3")]
+pub struct SchemaVersion;
+
 pub const INPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const OUTPUT_BYTES: usize = 32 * 1024 * 1024;
 pub const ITEMS: usize = 1024;
@@ -173,7 +178,7 @@ pub struct Csl {
     ts(export_to = "protocol.d.mts", optional_fields)
 )]
 pub struct Request {
-    #[cfg_attr(test, ts(type = "3"))]
+    #[cfg_attr(test, ts(as = "SchemaVersion"))]
     pub schema_version: u8,
     pub eqnums: Eqnums,
     pub extensions: Vec<MathExtension>,
@@ -400,7 +405,7 @@ pub struct Diagnostic {
 pub enum Response {
     Ok {
         #[serde(rename = "schemaVersion")]
-        #[cfg_attr(test, ts(type = "3"))]
+        #[cfg_attr(test, ts(as = "SchemaVersion"))]
         schema_version: u8,
         scopes: Scopes<ScopeOutput>,
         diagnostics: Vec<Diagnostic>,
@@ -408,7 +413,7 @@ pub enum Response {
     },
     Failed {
         #[serde(rename = "schemaVersion")]
-        #[cfg_attr(test, ts(type = "3"))]
+        #[cfg_attr(test, ts(as = "SchemaVersion"))]
         schema_version: u8,
         diagnostics: Vec<Diagnostic>,
     },

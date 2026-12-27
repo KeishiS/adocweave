@@ -6,17 +6,19 @@ use std::fmt::Write as _;
 use adocweave_core::OutputLimits;
 use adocweave_core::output::diagnostics::Diagnostic;
 use adocweave_core::output::html::{
-    self, HtmlRegionError, HtmlRegionSelection, HtmlSlideScope, HtmlSlideSelections, RenderPolicy,
+    self, HtmlRegionError, HtmlRegionSelection, HtmlSlidePlan, HtmlSlideScope, HtmlSlideSelections,
+    RenderPolicy,
 };
 use adocweave_core::resolution::RenderInputs;
-use adocweave_core::semantic::{self, Block, BlockId, Document, HeadingKind};
-use adocweave_core::text::TextRange;
+use adocweave_core::semantic::{self, Block, Document, HeadingKind};
 use adocweave_project::slides::{Layout, SlideGroup};
 
 pub(crate) mod bundle;
 mod data;
 pub(crate) mod helper;
+mod images;
 mod page;
+mod selection;
 mod styles;
 mod svg;
 
@@ -51,41 +53,15 @@ pub(crate) struct RenderedDeck {
     pub(crate) diagnostics: Vec<Diagnostic>,
 }
 
-fn contains(outer: TextRange, inner: TextRange) -> bool {
-    outer.start() <= inner.start() && inner.end() <= outer.end()
-}
-
 impl<'document> Deck<'document> {
-    /// A note may be nested inside a body block. Resolve it before considering
-    /// the enclosing block, even when the selected audience cannot see notes.
-    fn scope(&self, range: TextRange) -> Option<helper::Scope> {
-        let mut slides = self.groups.iter().flat_map(|group| &group.slides);
-        if slides
-            .clone()
-            .flat_map(|slide| &slide.notes)
-            .any(|id| self.block_owns_range(*id, range))
-        {
-            return Some(helper::Scope::Notes);
+    fn plan(&self) -> Result<HtmlSlidePlan<'document>, HtmlRegionError> {
+        // Retain note membership to reject body references to private targets
+        // even when no resources or HTML will be produced for the notes.
+        HtmlSlideSelections {
+            body: self.body_regions(),
+            notes: self.note_regions(),
         }
-        slides
-            .any(|slide| {
-                slide
-                    .heading
-                    .filter(|_| !slide.hide_title)
-                    .into_iter()
-                    .chain(slide.body.iter().copied())
-                    .any(|id| self.block_owns_range(id, range))
-            })
-            .then_some(helper::Scope::Body)
-    }
-
-    fn block_owns_range(&self, id: BlockId, range: TextRange) -> bool {
-        let block = self.document.block(id).expect("selected block exists");
-        contains(block.range(), range)
-            || block
-                .metadata()
-                .range
-                .is_some_and(|metadata| contains(metadata, range))
+        .prepare(self.document)
     }
 
     pub(crate) fn compile(document: &'document Document) -> Self {
@@ -182,28 +158,20 @@ impl<'document> Deck<'document> {
             .collect()
     }
 
-    pub(crate) fn render(
+    fn render(
         &self,
+        plan: &HtmlSlidePlan<'_>,
         audience: Audience,
         policy: &RenderPolicy,
         body_inputs: &RenderInputs,
         note_inputs: &RenderInputs,
         limits: OutputLimits,
     ) -> Result<RenderedDeck, HtmlRegionError> {
-        let selections = HtmlSlideSelections {
-            body: self.body_regions(),
-            notes: if audience == Audience::Presenter {
-                self.note_regions()
-            } else {
-                Vec::new()
-            },
-        };
         let mut reserved = self.reserved_ids();
         let body = html::render_slide_regions(
-            self.document,
+            plan,
             policy,
             body_inputs,
-            &selections,
             HtmlSlideScope::Body,
             &reserved,
             limits,
@@ -211,10 +179,9 @@ impl<'document> Deck<'document> {
         reserved.extend(body.generated_ids.iter().cloned());
         let notes = if audience == Audience::Presenter {
             html::render_slide_regions(
-                self.document,
+                plan,
                 policy,
                 note_inputs,
-                &selections,
                 HtmlSlideScope::Notes,
                 &reserved,
                 limits,
@@ -306,8 +273,7 @@ impl<'document> Deck<'document> {
                 actual: output.len(),
             });
         }
-        let mut diagnostics = self.diagnostics.clone();
-        diagnostics.extend(body.diagnostics);
+        let mut diagnostics = body.diagnostics;
         diagnostics.extend(notes.diagnostics);
         adocweave_core::output::diagnostics::sort_diagnostics(&mut diagnostics);
         Ok(RenderedDeck {
@@ -324,6 +290,7 @@ mod tests {
 
     fn render(deck: &Deck<'_>, audience: Audience) -> RenderedDeck {
         deck.render(
+            &deck.plan().unwrap(),
             audience,
             &RenderPolicy::default(),
             &RenderInputs::default(),
@@ -411,6 +378,7 @@ mod tests {
         };
         assert!(
             deck.render(
+                &deck.plan().unwrap(),
                 Audience::Public,
                 &RenderPolicy::default(),
                 &RenderInputs::default(),
@@ -421,6 +389,7 @@ mod tests {
         );
         assert_eq!(
             deck.render(
+                &deck.plan().unwrap(),
                 Audience::Presenter,
                 &RenderPolicy::default(),
                 &RenderInputs::default(),

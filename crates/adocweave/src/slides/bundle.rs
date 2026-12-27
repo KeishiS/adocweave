@@ -1,22 +1,23 @@
-//! Acquire selected slide resources and produce a fixed, offline HTML bundle.
+//! Build offline slides. A failed build exposes diagnostics and dependencies,
+//! never an incomplete output directory or HTML page.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use adocweave_core::output::diagnostics::{Diagnostic, Severity};
-use adocweave_core::preprocess::{ExpandedRange, PreprocessedAnalysis};
-use adocweave_core::resolution::{MediaType, ResolvedResource, ResourcePurpose};
-use adocweave_core::semantic::{self, Inline, ReferenceDestination, SemanticNode};
+use adocweave_core::output::diagnostics::{Diagnostic, Severity, sort_diagnostics};
+use adocweave_core::output::html::{HtmlRegionError, HtmlSlidePlan};
+use adocweave_core::preprocess::PreprocessedAnalysis;
+use adocweave_core::resolution::RenderInputs;
 use adocweave_core::{CancellationCheck, OutputLimits};
 use adocweave_project::{
-    BundleFile, BundleMediaType, BundleSnapshot, ProjectAuthority, ProjectObservationCandidate,
-    ProjectResourceLimits, ProjectTargetResult,
+    BundleFile, BundleMediaType, BundleSnapshot, ProjectAuthority, ProjectBinaryResource,
+    ProjectLimits, ProjectObservationCandidate, ProjectResourceLimits, ProjectTargetResult,
+    ProjectUsage,
+    slides::{problem, resolve_aspect_ratio},
 };
 
-use super::helper::Scope;
-use super::{Audience, Deck};
+use super::{Audience, Deck, data, helper, images, page, selection, styles};
 use crate::cli_error::CliError;
-use adocweave_project::slides::{problem, resolve_aspect_ratio, unsupported_fragment_name};
 
 const SPEAKER_SCRIPT_HASH: &str = "sha256-GzCveToXhSIzS3M5eQeRm3McVRB7cYneYKwTkzA3wDk=";
 
@@ -51,12 +52,28 @@ pub(crate) fn audience_from_bundle(bundle: &BundleSnapshot) -> Result<Audience, 
     Ok(metadata.audience)
 }
 
-#[derive(Default)]
+pub(crate) struct Build {
+    pub(crate) result: Stage<GeneratedBundle>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) observations: Vec<ProjectObservationCandidate>,
+}
+
+pub(super) type Stage<T> = Result<T, Failure>;
+
+pub(crate) enum Failure {
+    Diagnostics,
+    Error(CliError),
+}
+
+impl From<CliError> for Failure {
+    fn from(error: CliError) -> Self {
+        Self::Error(error)
+    }
+}
+
 pub(crate) struct GeneratedBundle {
     pub(crate) html: String,
     files: Vec<BundleFile>,
-    pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) observations: Vec<ProjectObservationCandidate>,
 }
 
 impl GeneratedBundle {
@@ -90,22 +107,6 @@ pub(crate) struct Options<'a> {
     pub(crate) output: Output,
     pub(crate) helper: Option<&'a Path>,
     pub(crate) data: &'a crate::arguments::SlidesData,
-}
-
-fn host_error(
-    error: super::helper::HostError,
-    diagnostics: &mut Vec<Diagnostic>,
-    observations: &[ProjectObservationCandidate],
-) -> Result<(), CliError> {
-    if let Some(range) = error.range {
-        problem(diagnostics, error.code, &error.message, range);
-        Ok(())
-    } else {
-        Err(CliError::SlidesResources {
-            message: error.to_string(),
-            observations: observations.to_vec(),
-        })
-    }
 }
 
 fn helper_notices(notices: &super::helper::protocol::Notices, files: &mut Vec<BundleFile>) {
@@ -251,62 +252,76 @@ pub(super) fn fixed_files(output: Output) -> Vec<BundleFile> {
     files
 }
 
-fn source_base(
-    preprocessed: &PreprocessedAnalysis,
-    target: &ProjectTargetResult,
-    range: adocweave_core::text::TextRange,
-    primary_base: &Path,
-) -> PathBuf {
-    let source_id = preprocessed
-        .document
-        .origins_for_range(ExpandedRange::new(range))
-        .into_iter()
-        .find_map(|origin| origin.source_id);
-    source_id
-        .as_ref()
-        .and_then(|id| {
-            target
-                .resources
-                .iter()
-                .find(|resource| &resource.source_id == id)
-        })
-        .and_then(|resource| resource.path.parent())
-        .unwrap_or(primary_base)
-        .to_owned()
+/// One request budget and observation log for CSS, helper data and images.
+/// Keep observations on all exit paths, including a partially read batch.
+pub(super) struct Resources<'a> {
+    pub(super) authority: &'a ProjectAuthority,
+    cancellation: &'a dyn CancellationCheck,
+    remaining: ProjectResourceLimits,
+    observations: Vec<ProjectObservationCandidate>,
 }
 
-/// Resolve one acquired file once, including SVG validation. The same file
-/// may be referenced at several source positions, or in both scopes.
-fn image_asset(
-    mut resource: adocweave_project::ProjectBinaryResource,
-) -> Result<BundleFile, (&'static str, String)> {
-    let bytes = &resource.bytes;
-    let (media_type, extension) = if resource
-        .path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
-    {
-        resource.bytes =
-            super::svg::validate(bytes).map_err(|message| ("slides-unsafe-svg", message))?;
-        (BundleMediaType::Svg, "svg")
-    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        (BundleMediaType::Png, "png")
-    } else if bytes.starts_with(b"\xff\xd8\xff") {
-        (BundleMediaType::Jpeg, "jpg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        (BundleMediaType::Gif, "gif")
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        (BundleMediaType::Webp, "webp")
+impl Resources<'_> {
+    pub(super) fn read(
+        &mut self,
+        roots: &[PathBuf],
+        paths: &[PathBuf],
+    ) -> Result<Vec<ProjectBinaryResource>, CliError> {
+        let files = self
+            .authority
+            .read_binary_resources(
+                roots,
+                paths,
+                self.remaining,
+                self.cancellation,
+                &mut self.observations,
+            )
+            .map_err(CliError::Project)?;
+        self.remaining.max_files -= files.len();
+        for file in &files {
+            self.remaining.max_total_bytes -= file.bytes.len() as u64;
+        }
+        Ok(files)
+    }
+}
+
+pub(crate) fn remaining_resources(
+    target: &ProjectTargetResult,
+    limits: ProjectLimits,
+    usage: &ProjectUsage,
+) -> ProjectResourceLimits {
+    let configured = target.config.config.resource_limits();
+    ProjectResourceLimits {
+        max_files: configured
+            .max_files
+            .min(limits.resources.max_files)
+            .saturating_sub(usage.read_operations as usize),
+        max_resource_bytes: configured
+            .max_resource_bytes
+            .min(limits.resources.max_resource_bytes),
+        max_total_bytes: configured
+            .max_total_bytes
+            .min(limits.resources.max_total_bytes)
+            .saturating_sub(usage.read_bytes),
+    }
+}
+
+pub(super) fn check(diagnostics: &[Diagnostic]) -> Stage<()> {
+    if diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        Err(Failure::Diagnostics)
     } else {
-        return Err((
-            "slides-unsupported-image",
-            "image must be a supported SVG or have a PNG, JPEG, GIF or WebP signature".into(),
-        ));
-    };
-    Ok(BundleFile {
-        path: format!("assets/{}.{}", resource.sha256(), extension),
-        media_type,
-        bytes: resource.bytes,
+        Ok(())
+    }
+}
+
+fn host<T>(result: helper::HostResult<T>, diagnostics: &mut Vec<Diagnostic>) -> Stage<T> {
+    result.map_err(|error| {
+        if let Some(range) = error.range {
+            problem(diagnostics, error.code, &error.message, range);
+            Failure::Diagnostics
+        } else {
+            Failure::Error(CliError::Slides(error.to_string()))
+        }
     })
 }
 
@@ -318,286 +333,279 @@ pub(crate) fn build(
     options: Options<'_>,
     remaining_resources: ProjectResourceLimits,
     cancellation: &dyn CancellationCheck,
-) -> Result<GeneratedBundle, CliError> {
-    let Options {
-        output,
-        helper: slides_helper,
-        data,
-    } = options;
-    let audience = output.audience();
-    let analysis = &preprocessed.analysis;
-    let language = analysis
-        .attribute_environment()
-        .resolve_at("lang", analysis.document().header().end)
-        .and_then(|value| value.value.ok().flatten())
-        .unwrap_or("");
-    let deck = Deck::compile(analysis.document());
-    let mut diagnostics = analysis.diagnostics().to_vec();
-    let aspect_ratio = resolve_aspect_ratio(analysis, &mut diagnostics)
-        .map_err(|message| CliError::Usage(message.to_owned()))?;
-    let mut observations = Vec::new();
-    diagnostics.extend(deck.diagnostics.clone());
-    if let Some(name) = target
-        .config
-        .config
-        .analysis()
-        .attributes
-        .keys()
-        .find(|name| name.starts_with("revealjs_") || name.as_str() == "notitle")
-    {
-        return Err(CliError::Usage(format!(
-            "unsupported reveal.js configuration attribute: {name}"
-        )));
-    }
-    let visible_scope = |range| {
-        deck.scope(range)
-            .filter(|scope| *scope == Scope::Body || audience == Audience::Presenter)
+) -> Build {
+    let mut job = Generation {
+        preprocessed,
+        target,
+        primary_base,
+        options,
+        resources: Resources {
+            authority,
+            cancellation,
+            remaining: remaining_resources,
+            observations: Vec::new(),
+        },
+        diagnostics: preprocessed.analysis.diagnostics().to_vec(),
     };
-    let targets = analysis.document().reference_targets();
-    for reference in analysis
-        .references()
-        .iter()
-        .filter(|reference| deck.scope(reference.range) == Some(Scope::Body))
-    {
-        if let ReferenceDestination::Local { anchor, .. } = &reference.authored_destination
-            && targets.iter().any(|target| {
-                target.id == *anchor && deck.scope(target.target_range) == Some(Scope::Notes)
-            })
-        {
-            problem(
-                &mut diagnostics,
-                "slides-note-only-reference",
-                "slide body cannot reference a target defined only in presenter notes",
-                reference.range,
-            );
-        }
+    let result = job.generate();
+    sort_diagnostics(&mut job.diagnostics);
+    Build {
+        result,
+        diagnostics: job.diagnostics,
+        observations: job.resources.observations,
     }
-    semantic::walk(analysis.document(), |node| {
-        if let SemanticNode::Inline(Inline::Text(text)) = node
-            && visible_scope(text.range).is_some()
+}
+
+struct Generation<'a> {
+    preprocessed: &'a PreprocessedAnalysis,
+    target: &'a ProjectTargetResult,
+    primary_base: &'a Path,
+    options: Options<'a>,
+    resources: Resources<'a>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+struct Prepared {
+    styles: Vec<BundleFile>,
+    helper: helper::Prepared,
+    images: images::Images,
+}
+
+impl Generation<'_> {
+    fn generate(&mut self) -> Stage<GeneratedBundle> {
+        let analysis = &self.preprocessed.analysis;
+        let mut deck = Deck::compile(analysis.document());
+        self.diagnostics.append(&mut deck.diagnostics);
+        let aspect_ratio = resolve_aspect_ratio(analysis, &mut self.diagnostics)
+            .map_err(|message| CliError::Usage(message.to_owned()))?;
+        if let Some(name) = self
+            .target
+            .config
+            .config
+            .analysis()
+            .attributes
+            .keys()
+            .find(|name| name.starts_with("revealjs_") || name.as_str() == "notitle")
         {
-            let raw = &analysis.source()
-                [text.range.start().to_u32() as usize..text.range.end().to_u32() as usize];
-            for (offset, _) in raw.match_indices('[') {
-                if offset > 0 && raw.as_bytes()[offset - 1] == b'\\' {
-                    continue;
-                }
-                let Some(end) = raw[offset..].find(']') else {
-                    continue;
-                };
-                let marker = &raw[offset + 1..offset + end];
-                let after = text.range.start().to_u32() as usize + offset + end + 1;
-                if analysis.source().as_bytes().get(after) == Some(&b'#')
-                    && marker
-                        .strip_prefix(['.', '%'])
-                        .is_some_and(unsupported_fragment_name)
+            return Err(CliError::Usage(format!(
+                "unsupported reveal.js configuration attribute: {name}"
+            ))
+            .into());
+        }
+        let plan = deck
+            .plan()
+            .map_err(|error| render_error(error, &mut self.diagnostics))?;
+        let selection = selection::select(
+            analysis,
+            &plan,
+            self.options.output.audience(),
+            self.options.data,
+            &mut self.diagnostics,
+        );
+        let selected = host(selection, &mut self.diagnostics)?;
+        check(&self.diagnostics)?;
+
+        let prepared = self.prepare(selected)?;
+        let helper = self.run_helper(&deck, &prepared.helper)?;
+        let (body, images) = self.render(&deck, &plan, helper.inputs, prepared.images)?;
+        self.package(
+            &deck,
+            &body,
+            aspect_ratio.as_deref(),
+            prepared.styles,
+            images,
+            &helper.notices,
+        )
+    }
+
+    fn prepare(&mut self, selected: selection::Selected<'_>) -> Stage<Prepared> {
+        let config = &self.target.config.config;
+        let default_roots = [
+            self.resources.authority.project_root().to_owned(),
+            self.primary_base.to_owned(),
+        ];
+        let roots = if config.resource_roots().is_empty() {
+            &default_roots
+        } else {
+            config.resource_roots()
+        };
+        let styles = styles::load(config, &mut self.resources, roots)?;
+        let math = selected
+            .content
+            .iter()
+            .into_iter()
+            .any(|(_, scope)| !scope.equations.is_empty());
+        let data_inputs = data::load(
+            self.options.data,
+            math,
+            selected.use_csl,
+            &mut self.resources,
+            roots,
+        )?;
+        if let Some(csl) = &data_inputs.csl {
+            let keys = csl
+                .items
+                .iter()
+                .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
+                .collect::<BTreeSet<_>>();
+            for citation in selected
+                .content
+                .body
+                .citations
+                .iter()
+                .chain(&selected.content.notes.citations)
+            {
+                if citation
+                    .keys
+                    .iter()
+                    .any(|key| !keys.contains(key.value.as_str()))
                 {
                     problem(
-                        &mut diagnostics,
-                        "slides-inline-step",
-                        "inline fragment presentation is not supported",
-                        text.range,
+                        &mut self.diagnostics,
+                        "slides-citation-unknown",
+                        "citation key is absent from the supplied bibliography",
+                        citation.range,
                     );
                 }
             }
         }
-    });
-    let selected = match super::helper::selected_content(analysis, visible_scope) {
-        Ok(selected) => selected,
-        Err(error) => {
-            host_error(error, &mut diagnostics, &observations)?;
-            return Ok(GeneratedBundle {
-                diagnostics,
-                observations,
-                ..Default::default()
-            });
-        }
-    };
-    let external_csl =
-        data.bibliography.is_some() || data.csl_style.is_some() || data.csl_locale.is_some();
-    let mut body_entries = BTreeSet::new();
-    let mut note_entries = BTreeSet::new();
-    for entry in analysis
-        .macros()
-        .iter()
-        .filter(|node| node.kind == semantic::StandardMacroKind::BibliographyAnchor)
-    {
-        match deck.scope(entry.range) {
-            Some(Scope::Body) => body_entries.insert(entry.target.as_str()),
-            Some(Scope::Notes) if !external_csl || audience == Audience::Presenter => {
-                note_entries.insert(entry.target.as_str())
-            }
-            _ => continue,
+
+        check(&self.diagnostics)?;
+
+        let prepared = helper::prepare(
+            &self.preprocessed.analysis,
+            selected.content,
+            config.math_extensions(),
+            data_inputs.macros,
+            data_inputs.csl,
+        );
+        let helper = host(prepared, &mut self.diagnostics)?;
+        helper_diagnostics(&helper, &helper.diagnostics, &mut self.diagnostics);
+        check(&self.diagnostics)?;
+        let images = images::load(
+            self.preprocessed,
+            self.target,
+            self.primary_base,
+            selected.images,
+            &mut self.resources,
+            &mut self.diagnostics,
+        )?;
+        Ok(Prepared {
+            styles,
+            helper,
+            images,
+        })
+    }
+
+    fn run_helper(
+        &mut self,
+        deck: &Deck<'_>,
+        prepared: &helper::Prepared,
+    ) -> Stage<helper::ValidatedResults> {
+        let result = helper::execute_sync(
+            prepared,
+            self.options.helper,
+            self.resources.cancellation,
+            helper::ProcessLimits::default(),
+            &deck.reserved_ids(),
+        );
+        let helper = host(result, &mut self.diagnostics)?;
+        helper_diagnostics(prepared, &helper.diagnostics, &mut self.diagnostics);
+        check(&self.diagnostics)?;
+        Ok(helper)
+    }
+
+    fn render(
+        &mut self,
+        deck: &Deck<'_>,
+        plan: &HtmlSlidePlan<'_>,
+        inputs: helper::protocol::Scopes<RenderInputs>,
+        images: images::Images,
+    ) -> Stage<(String, Vec<BundleFile>)> {
+        let mut policy = self.target.config.config.html_policy().clone();
+        // Only ordinary HTML honors the two optional inline presentations.
+        policy.render_ui_macros = false;
+        policy.preserve_cjk_macro_space = false;
+        // The only resource resolutions here are verified, digest-named files.
+        policy.active_urls.allow_resolved_relative = true;
+        let limits = OutputLimits::default();
+        let output = self.options.output;
+        let mut body = inputs.body.with_resources(images.resolved.body);
+        let notes = inputs.notes.with_resources(images.resolved.notes);
+        let files = if output == Output::SingleFile {
+            let embedded =
+                page::embedded_images(&images.files, body.resources(), limits.max_output_bytes)?;
+            body = body.with_embedded_images(embedded);
+            Vec::new()
+        } else {
+            images.files.into_values().collect()
         };
-        if external_csl {
-            problem(
-                &mut diagnostics,
-                "slides-bibliography-mode-conflict",
-                "hand-written bibliography entries cannot be combined with CSL options; choose one bibliography mode",
-                entry.range,
-            );
-        }
-    }
-    if !external_csl {
-        for (scope, content) in selected.iter() {
-            for citation in &content.citations {
-                let mut missing =
-                    citation
-                        .keys
-                        .iter()
-                        .map(|key| key.value.as_str())
-                        .filter(|key| {
-                            !(body_entries.contains(key)
-                                || scope == Scope::Notes && note_entries.contains(key))
-                        });
-                if missing.clone().any(|key| note_entries.contains(key)) {
-                    problem(
-                        &mut diagnostics,
-                        "slides-note-only-reference",
-                        "slide body cannot reference a bibliography entry defined only in presenter notes",
-                        citation.range,
-                    );
-                } else if missing.next().is_some() {
-                    problem(
-                        &mut diagnostics,
-                        "slides-citation-data-required",
-                        "unresolved citation key: supply --bibliography to use CSL citations",
-                        citation.range,
-                    );
-                }
-            }
-        }
-    }
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
-    {
-        return Ok(GeneratedBundle {
-            diagnostics,
-            observations,
-            ..Default::default()
-        });
-    }
-    let configured_roots = target.config.config.resource_roots();
-    let default_data_roots = vec![authority.project_root().to_owned(), primary_base.to_owned()];
-    let data_roots = if configured_roots.is_empty() {
-        &default_data_roots
-    } else {
-        configured_roots
-    };
-    let styles = super::styles::load(
-        &target.config.config,
-        authority,
-        data_roots,
-        remaining_resources,
-        cancellation,
-    )?;
-    let remaining_resources = styles.remaining;
-    observations.extend(
-        styles
-            .resources
+        let mut rendered = deck
+            .render(plan, output.audience(), &policy, &body, &notes, limits)
+            .map_err(|error| render_error(error, &mut self.diagnostics))?;
+        let known = self
+            .diagnostics
             .iter()
-            .map(adocweave_project::ProjectBinaryResource::observation),
-    );
-    let data_inputs = super::data::load(
-        data,
-        !selected.body.equations.is_empty() || !selected.notes.equations.is_empty(),
-        external_csl
-            && (!selected.body.citations.is_empty() || !selected.notes.citations.is_empty()),
-        authority,
-        data_roots,
-        remaining_resources,
-        cancellation,
-    )?;
-    let remaining_resources = data_inputs.remaining;
-    observations.extend(
-        data_inputs
-            .resources
-            .iter()
-            .map(adocweave_project::ProjectBinaryResource::observation),
-    );
-    if let Some(csl) = &data_inputs.csl {
-        let keys = csl
-            .items
-            .iter()
-            .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
+            .map(|item| item.id.as_str())
             .collect::<BTreeSet<_>>();
-        for citation in selected
-            .body
-            .citations
-            .iter()
-            .chain(&selected.notes.citations)
-        {
-            if citation
-                .keys
-                .iter()
-                .any(|key| !keys.contains(key.value.as_str()))
-            {
-                problem(
-                    &mut diagnostics,
-                    "slides-citation-unknown",
-                    "citation key is absent from the supplied bibliography",
-                    citation.range,
-                );
-            }
-        }
+        rendered
+            .diagnostics
+            .retain(|item| !known.contains(item.id.as_str()));
+        self.diagnostics.extend(rendered.diagnostics);
+        check(&self.diagnostics)?;
+        Ok((rendered.html, files))
     }
-    let prepared = match super::helper::prepare(
-        analysis,
-        selected,
-        target.config.config.math_extensions(),
-        data_inputs.macros,
-        data_inputs.csl,
-    ) {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            host_error(error, &mut diagnostics, &observations)?;
-            return Ok(GeneratedBundle {
-                diagnostics,
-                observations,
-                ..Default::default()
-            });
+
+    fn package(
+        &self,
+        deck: &Deck<'_>,
+        body: &str,
+        aspect_ratio: Option<&str>,
+        styles: Vec<BundleFile>,
+        images: Vec<BundleFile>,
+        notices: &helper::protocol::Notices,
+    ) -> Stage<GeneratedBundle> {
+        let analysis = &self.preprocessed.analysis;
+        let language = analysis
+            .attribute_environment()
+            .resolve_at("lang", analysis.document().header().end)
+            .and_then(|value| value.value.ok().flatten())
+            .unwrap_or("");
+        let output = self.options.output;
+        let options = page::Options {
+            output,
+            language,
+            aspect_ratio,
+            attribution: notices
+                .citations
+                .as_ref()
+                .map(|notices| notices.attribution.as_str()),
+        };
+        let mut files = fixed_files(output);
+        files.extend(styles);
+        helper_notices(notices, &mut files);
+        let html = page::render(
+            deck,
+            body,
+            options,
+            &files,
+            OutputLimits::default().max_output_bytes,
+        )?;
+        if output == Output::SingleFile {
+            files.clear();
+        } else {
+            files.extend(images);
         }
-    };
-    for diagnostic in &prepared.diagnostics {
-        if let Some(range) = diagnostic.range {
-            problem(
-                &mut diagnostics,
-                &diagnostic.code,
-                &diagnostic.message,
-                range,
-            );
-        }
+        Ok(GeneratedBundle { html, files })
     }
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
-    {
-        return Ok(GeneratedBundle {
-            diagnostics,
-            observations,
-            ..Default::default()
-        });
-    }
-    let reserved_ids = deck.reserved_ids();
-    let helper = match super::helper::execute_sync(
-        &prepared,
-        slides_helper,
-        cancellation,
-        super::helper::ProcessLimits::default(),
-        &reserved_ids,
-    ) {
-        Ok(helper) => helper,
-        Err(error) => {
-            host_error(error, &mut diagnostics, &observations)?;
-            return Ok(GeneratedBundle {
-                diagnostics,
-                observations,
-                ..Default::default()
-            });
-        }
-    };
-    for diagnostic in &helper.diagnostics {
+}
+
+fn helper_diagnostics(
+    prepared: &helper::Prepared,
+    reports: &[helper::HostDiagnostic],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for diagnostic in reports {
         let range = diagnostic
             .range
             .or_else(|| {
@@ -613,238 +621,32 @@ pub(crate) fn build(
                 )
                 .expect("empty range")
             });
-        problem(
-            &mut diagnostics,
-            &diagnostic.code,
-            &diagnostic.message,
-            range,
-        );
+        problem(diagnostics, &diagnostic.code, &diagnostic.message, range);
         if diagnostic.severity == super::helper::protocol::Severity::Warning {
             diagnostics.last_mut().expect("added diagnostic").severity = Severity::Warning;
         }
     }
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
-    {
-        return Ok(GeneratedBundle {
-            diagnostics,
-            observations,
-            ..Default::default()
-        });
-    }
-    let mut requested = Vec::new();
-    for reference in analysis.resources() {
-        let Some(scope) = visible_scope(reference.owner_range()) else {
-            continue;
-        };
-        let authored = reference.target();
-        if reference.purpose() != ResourcePurpose::Image
-            || reference.target_expansion_error().is_some()
-            || Path::new(authored).is_absolute()
-            || authored.contains(':')
-            || authored.contains('\\')
-        {
-            problem(
-                &mut diagnostics,
-                "slides-unsupported-resource",
-                "slides require a local image path inside the configured resource roots",
-                reference.range(),
-            );
-            continue;
-        }
-        let base = source_base(preprocessed, target, reference.range(), primary_base);
-        let path = adocweave_project::absolute_path(&base, Path::new(authored))
-            .map_err(CliError::Project)?;
-        requested.push((reference, path, scope));
-    }
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
-    {
-        return Ok(GeneratedBundle {
-            diagnostics,
-            observations,
-            ..Default::default()
-        });
-    }
-    let paths = requested
-        .iter()
-        .map(|(_, path, _)| path.clone())
-        .collect::<Vec<_>>();
-    let configured_roots = target.config.config.resource_roots();
-    let default_roots = vec![primary_base.to_owned()];
-    let roots = if configured_roots.is_empty() {
-        &default_roots
-    } else {
-        configured_roots
-    };
-    let acquired = authority
-        .read_binary_resources(roots, &paths, remaining_resources, cancellation)
-        .map_err(CliError::Project)?;
-    observations.extend(
-        acquired
-            .iter()
-            .map(adocweave_project::ProjectBinaryResource::observation),
-    );
-    let mut assets = BTreeMap::new();
-    let mut image_paths = BTreeMap::new();
-    for resource in acquired {
-        let path = resource.path.clone();
-        let asset = image_asset(resource).map(|file| {
-            let href = file.path.clone();
-            assets.entry(href.clone()).or_insert(file);
-            href
-        });
-        image_paths.insert(path, asset);
-    }
-    let mut body = Vec::new();
-    let mut notes = Vec::new();
-    for (reference, path, scope) in requested {
-        let href = match &image_paths[&path] {
-            Ok(href) => href,
-            Err((code, message)) => {
-                // Show the spelling in the manuscript, not expanded configuration values.
-                let target = analysis
-                    .source_document()
-                    .text(reference.target_range())
-                    .unwrap_or("image");
-                let mut name: String = target.chars().take(160).collect();
-                if name.len() < target.len() {
-                    name.push('…');
-                }
-                let message = format!("{}: {message}", name.escape_debug());
-                problem(&mut diagnostics, code, &message, reference.range());
-                continue;
-            }
-        };
-        let file = &assets[href];
-        let resolved = ResolvedResource::resolved(
-            reference.range(),
-            href,
-            MediaType::parse(file.media_type.content_type()).expect("fixed image MIME"),
-            Some(file.bytes.len() as u64),
-        );
-        if scope == Scope::Body {
-            body.push(resolved);
-        } else {
-            notes.push(resolved);
-        }
-    }
-    if diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
-    {
-        return Ok(GeneratedBundle {
-            diagnostics,
-            observations,
-            ..Default::default()
-        });
-    }
-    let mut policy = target.config.config.html_policy().clone();
-    // Inline presentation settings in [html] apply only to regular HTML.
-    policy.render_ui_macros = false;
-    policy.preserve_cjk_macro_space = false;
-    // The only resource resolutions here are our verified, digest-named files.
-    policy.active_urls.allow_resolved_relative = true;
-    let limits = OutputLimits::default();
-    let mut body = helper.inputs.body.with_resources(body);
-    if output == Output::SingleFile {
-        let images =
-            super::page::embedded_images(&assets, body.resources(), limits.max_output_bytes)?;
-        body = body.with_embedded_images(images);
-        assets.clear();
-    }
-    let rendered = match deck.render(
-        audience,
-        &policy,
-        &body,
-        &helper.inputs.notes.with_resources(notes),
-        limits,
-    ) {
-        Ok(rendered) => rendered,
-        Err(error) => {
-            match &error {
-                adocweave_core::output::html::HtmlRegionError::OutputLimit { limit, actual } => {
-                    return Err(CliError::OutputLimit {
-                        limit: *limit,
-                        actual: *actual as u64,
-                    });
-                }
-                adocweave_core::output::html::HtmlRegionError::GeneratedIdCollision {
-                    range,
-                    ..
-                } => problem(
-                    &mut diagnostics,
-                    "slides-generated-id-collision",
-                    &error.to_string(),
-                    *range,
-                ),
-                adocweave_core::output::html::HtmlRegionError::FootnoteOutsideScope { range } => {
-                    problem(
-                        &mut diagnostics,
-                        "slides-footnote-outside-scope",
-                        &error.to_string(),
-                        *range,
-                    )
-                }
-                adocweave_core::output::html::HtmlRegionError::ReferenceOutsideScope { range } => {
-                    problem(
-                        &mut diagnostics,
-                        "slides-reference-outside-scope",
-                        &error.to_string(),
-                        *range,
-                    )
-                }
-                _ => return Err(CliError::Slides(error.to_string())),
-            }
-            return Ok(GeneratedBundle {
-                diagnostics,
-                observations,
-                ..Default::default()
+}
+
+fn render_error(error: HtmlRegionError, diagnostics: &mut Vec<Diagnostic>) -> Failure {
+    let (code, range) = match &error {
+        HtmlRegionError::OutputLimit { limit, actual } => {
+            return Failure::Error(CliError::OutputLimit {
+                limit: *limit,
+                actual: *actual as u64,
             });
         }
+        HtmlRegionError::GeneratedIdCollision { range, .. } => {
+            ("slides-generated-id-collision", *range)
+        }
+        HtmlRegionError::FootnoteOutsideScope { range } => {
+            ("slides-footnote-outside-scope", *range)
+        }
+        HtmlRegionError::ReferenceOutsideScope { range } => {
+            ("slides-reference-outside-scope", *range)
+        }
+        _ => return Failure::Error(CliError::Slides(error.to_string())),
     };
-    diagnostics.extend(
-        rendered
-            .diagnostics
-            .into_iter()
-            .filter(|diagnostic| {
-                !diagnostics
-                    .iter()
-                    .any(|existing| existing.id == diagnostic.id)
-            })
-            .collect::<Vec<_>>(),
-    );
-    let mut files = fixed_files(output);
-    files.extend(styles.files);
-    helper_notices(&helper.notices, &mut files);
-    let html = super::page::render(
-        &deck,
-        &rendered.html,
-        super::page::Options {
-            output,
-            language,
-            aspect_ratio: aspect_ratio.as_deref(),
-            attribution: helper
-                .notices
-                .citations
-                .as_ref()
-                .map(|notices| notices.attribution.as_str()),
-        },
-        &files,
-        limits.max_output_bytes,
-    )?;
-    if output == Output::SingleFile {
-        files.clear();
-    } else {
-        files.extend(assets.into_values());
-    }
-    adocweave_core::output::diagnostics::sort_diagnostics(&mut diagnostics);
-    Ok(GeneratedBundle {
-        html,
-        files,
-        diagnostics,
-        observations,
-    })
+    problem(diagnostics, code, &error.to_string(), range);
+    Failure::Diagnostics
 }

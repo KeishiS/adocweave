@@ -169,12 +169,15 @@ impl ProjectAuthority {
     /// Reads only explicitly selected resources inside the effective configured roots.
     /// Each path is fixed once, symbolic links are rejected, and the supplied
     /// remaining request budgets apply to both individual and combined bytes.
+    /// Append observations as paths are read, including the repair candidate
+    /// of a failed read. Preview retains these even when the batch fails.
     pub fn read_binary_resources(
         &self,
         resource_roots: &[PathBuf],
         paths: &[PathBuf],
         limits: ProjectResourceLimits,
         cancellation: &dyn adocweave_core::CancellationCheck,
+        observations: &mut Vec<ProjectObservationCandidate>,
     ) -> Result<Vec<ProjectBinaryResource>, ProjectError> {
         let paths = paths.iter().collect::<std::collections::BTreeSet<_>>();
         if paths.len() > limits.max_files {
@@ -199,11 +202,21 @@ impl ProjectAuthority {
             let authority = self.policy.authority_for_path(root).ok_or_else(|| {
                 project_authority_error(FilesystemError::OutsideRoot(root.clone()))
             })?;
-            roots.push(
-                authority
-                    .derive_confined_directory(root)
-                    .map_err(project_authority_error)?,
-            );
+            let opened = authority.derive_confined_directory(root).map_err(|error| {
+                if !matches!(&error, FilesystemError::Missing(_)) {
+                    return project_authority_error(error);
+                }
+                // A newly created, authorized directory must wake preview even
+                // when generation failed before the first file was opened.
+                let candidate = ProjectObservationCandidate {
+                    path: root.clone(),
+                    kind: ProjectObservationKind::Existence,
+                    observation: ProjectResourceObservation::missing(),
+                };
+                observations.push(candidate.clone());
+                project_authority_error(error).with_repair_candidate(candidate)
+            })?;
+            roots.push(opened);
         }
         let mut total = 0u64;
         let mut result = Vec::new();
@@ -231,19 +244,21 @@ impl ProjectAuthority {
                     } else {
                         ProjectResourceObservation::unavailable()
                     };
-                    project_authority_error(error).with_repair_candidate(
-                        ProjectObservationCandidate {
-                            path: path.clone(),
-                            kind: ProjectObservationKind::BinaryContentsNoSymlinks,
-                            observation,
-                        },
-                    )
+                    let candidate = ProjectObservationCandidate {
+                        path: path.clone(),
+                        kind: ProjectObservationKind::BinaryContentsNoSymlinks,
+                        observation,
+                    };
+                    observations.push(candidate.clone());
+                    project_authority_error(error).with_repair_candidate(candidate)
                 })?;
             total += bytes.len() as u64;
-            result.push(ProjectBinaryResource {
+            let resource = ProjectBinaryResource {
                 path: path.clone(),
                 bytes,
-            });
+            };
+            observations.push(resource.observation());
+            result.push(resource);
         }
         Ok(result)
     }

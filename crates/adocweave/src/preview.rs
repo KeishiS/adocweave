@@ -213,7 +213,7 @@ impl Build {
             .any(|dependency| dependency.path() == path)
     }
 
-    fn changed(
+    pub(super) fn changed(
         &mut self,
         snapshot: &mut impl FnMut(&[Dependency]) -> BTreeMap<Dependency, Fingerprint>,
     ) -> bool {

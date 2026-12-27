@@ -1191,7 +1191,7 @@ pub(super) struct InlineRenderContext<'inputs, 'render> {
     pub(super) presentation: &'inputs crate::presentation::DocumentPresentation,
     pub(super) generated_bibliography:
         Option<&'render generated_bibliography::PreparedGeneratedBibliography<'inputs>>,
-    pub(super) region: Option<regions::RegionPresentation>,
+    pub(super) region: Option<&'render regions::RegionPresentation>,
     pub(super) slides: Option<&'render super::slide_catalogs::SlideCatalogs<'inputs>>,
     pub(super) slide: usize,
     pub(super) footnote: Option<crate::source::TextRange>,

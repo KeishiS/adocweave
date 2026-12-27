@@ -619,7 +619,7 @@ mod generated;
 
 #[cfg(test)]
 mod declarations {
-    use crate::slides::helper::protocol::{Request, Response};
+    use crate::slides::helper::protocol::{Request, Response, SCHEMA_VERSION, SchemaVersion};
     use ts_rs::TS;
 
     const PATH: &str = "packages/slides-helper/protocol.d.mts";
@@ -627,6 +627,7 @@ mod declarations {
     fn render() -> String {
         let out = tempfile::tempdir().unwrap();
         let config = ts_rs::Config::new().with_out_dir(out.path());
+        assert_eq!(SchemaVersion::inline(&config), SCHEMA_VERSION.to_string());
         Request::export_all(&config).unwrap();
         Response::export_all(&config).unwrap();
         std::fs::read_to_string(out.path().join("protocol.d.mts")).unwrap()

@@ -12,7 +12,7 @@ use crate::source::TextRange;
 use crate::walker::{self, SemanticNode};
 
 use super::body::{self, BlockWriter, classes, passive};
-use super::regions::{HtmlRegionError, HtmlRegionSelection};
+use super::regions::{HtmlRegionError, HtmlRegionSelection, PreparedRegion, prepare_regions};
 use super::{InlineRenderContext, safe};
 
 /// The two independent numbering and bibliography scopes in a slide deck.
@@ -51,8 +51,9 @@ impl HtmlSlideScope {
 
 /// Regions grouped by real source slide, including a heading and any columns.
 ///
-/// Footnote definitions and occurrences belong to the same scope. Public hosts leave `notes`
-/// empty and render only `Body`.
+/// Footnote definitions and occurrences belong to the same scope. A host may
+/// classify notes to reject private targets, while acquiring inputs and
+/// rendering only `Body` for a public audience.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct HtmlSlideSelections {
     pub body: Vec<Vec<HtmlRegionSelection>>,
@@ -60,11 +61,116 @@ pub struct HtmlSlideSelections {
 }
 
 impl HtmlSlideSelections {
-    pub(super) fn groups(&self, scope: HtmlSlideScope) -> &[Vec<HtmlRegionSelection>] {
+    /// Resolve visibility once before acquiring any host resources.
+    pub fn prepare<'document>(
+        &self,
+        document: &'document Document,
+    ) -> Result<HtmlSlidePlan<'document>, HtmlRegionError> {
+        let body = SelectedScope::collect(document, &self.body)?;
+        let notes = SelectedScope::collect(document, &self.notes)?;
+        // The same block must never feed a private helper scope and a public
+        // HTML region. A nested note is valid only if omitted from the body.
+        if let Some(block) = body
+            .ranges
+            .intersection(&notes.ranges)
+            .find_map(|range| document.index().block_id_at(*range))
+        {
+            return Err(HtmlRegionError::InvalidSelection {
+                block,
+                reason: "body and notes share a visible block",
+            });
+        }
+        Ok(HtmlSlidePlan {
+            document,
+            body,
+            notes,
+        })
+    }
+}
+
+/// Immutable selection shared by the host's resource planning and HTML rendering.
+/// Ranges refer to whole semantic nodes of this document, not arbitrary substrings.
+#[derive(Debug)]
+pub struct HtmlSlidePlan<'document> {
+    pub(super) document: &'document Document,
+    body: SelectedScope<'document>,
+    notes: SelectedScope<'document>,
+}
+
+impl<'document> HtmlSlidePlan<'document> {
+    /// Returns the owner of an exact block or inline range, including block titles.
+    /// Hidden headings and other excluded nodes have no owner.
+    pub fn scope_of(&self, range: TextRange) -> Option<HtmlSlideScope> {
+        if self.notes.ranges.contains(&range) {
+            Some(HtmlSlideScope::Notes)
+        } else if self.body.ranges.contains(&range) {
+            Some(HtmlSlideScope::Body)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn scope(&self, scope: HtmlSlideScope) -> &SelectedScope<'document> {
         match scope {
             HtmlSlideScope::Body => &self.body,
             HtmlSlideScope::Notes => &self.notes,
         }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct SelectedScope<'document> {
+    pub(super) regions: Vec<PreparedRegion<'document>>,
+    ranges: BTreeSet<TextRange>,
+    footnotes: Vec<Vec<(TextRange, &'document Footnote)>>,
+}
+
+impl<'document> SelectedScope<'document> {
+    pub(super) fn slide_count(&self) -> usize {
+        self.footnotes.len()
+    }
+
+    fn collect(
+        document: &'document Document,
+        groups: &[Vec<HtmlRegionSelection>],
+    ) -> Result<Self, HtmlRegionError> {
+        let mut selected = BTreeSet::new();
+        let mut footnotes = vec![Vec::new(); groups.len()];
+        let regions = prepare_regions(
+            document,
+            groups.iter().map(Vec::as_slice),
+            true,
+            |slide, node| {
+                let Some(range) = node_range(node) else {
+                    return;
+                };
+                selected.insert(range);
+                if let SemanticNode::Inline(Inline::Macro(node)) = node
+                    && node.kind == StandardMacroKind::Citation
+                {
+                    selected.extend(
+                        node.attributes
+                            .iter()
+                            .filter(|key| key.name.is_none())
+                            .map(|key| key.value_range),
+                    );
+                }
+                if let SemanticNode::Inline(Inline::Macro(node)) = node
+                    && node.kind == StandardMacroKind::Footnote
+                    && let Some((footnote, _)) = document.catalogs().footnote_occurrence(range)
+                {
+                    footnotes[slide].push((range, footnote));
+                }
+            },
+        )?;
+        for occurrences in &mut footnotes {
+            occurrences.sort_unstable_by_key(|(range, _)| *range);
+        }
+        Ok(Self {
+            regions,
+            ranges: selected,
+            footnotes,
+        })
     }
 }
 
@@ -99,51 +205,6 @@ pub(super) struct SlideCatalogs<'document> {
     pub(super) generated_ids: BTreeSet<String>,
 }
 
-fn walk_selected<'document>(
-    document: &'document Document,
-    selection: &HtmlRegionSelection,
-    mut visitor: impl FnMut(SemanticNode<'document>),
-) -> Result<(), HtmlRegionError> {
-    super::regions::RegionPresentation::prepare(document, selection)?;
-    fn visit<'document>(
-        document: &'document Document,
-        selection: &HtmlRegionSelection,
-        node: SemanticNode<'document>,
-        visitor: &mut impl FnMut(SemanticNode<'document>),
-    ) {
-        if let SemanticNode::Block(block) = node
-            && selection.omitted_blocks.contains(
-                &document
-                    .index()
-                    .block_id_at(block.range())
-                    .expect("document block is indexed"),
-            )
-        {
-            return;
-        }
-        visitor(node);
-        let _: std::ops::ControlFlow<()> = walker::try_visit_children(node, &mut |child| {
-            visit(document, selection, child, visitor);
-            std::ops::ControlFlow::Continue(())
-        });
-    }
-    for &id in &selection.blocks {
-        let block = document
-            .block(id)
-            .ok_or(HtmlRegionError::InvalidSelection {
-                block: id,
-                reason: "block does not belong to this document",
-            })?;
-        visit(
-            document,
-            selection,
-            SemanticNode::Block(block),
-            &mut visitor,
-        );
-    }
-    Ok(())
-}
-
 fn node_range(node: SemanticNode<'_>) -> Option<TextRange> {
     match node {
         SemanticNode::Block(block) => Some(block.range()),
@@ -154,45 +215,14 @@ fn node_range(node: SemanticNode<'_>) -> Option<TextRange> {
 
 impl<'document> SlideCatalogs<'document> {
     pub(super) fn prepare(
-        document: &'document Document,
         inputs: &RenderInputs,
-        selections: &HtmlSlideSelections,
+        selections: &HtmlSlidePlan<'document>,
         scope: HtmlSlideScope,
         reserved_ids: &BTreeSet<String>,
         limits: crate::OutputLimits,
     ) -> Result<Self, HtmlRegionError> {
-        let groups = selections.groups(scope);
-        let mut selected = BTreeSet::new();
-        let mut group_footnotes = Vec::with_capacity(groups.len());
-        for group in groups {
-            let mut occurrences = Vec::new();
-            for selection in group {
-                walk_selected(document, selection, |node| {
-                    let Some(range) = node_range(node) else {
-                        return;
-                    };
-                    selected.insert(range);
-                    if let SemanticNode::Inline(Inline::Macro(node)) = node
-                        && node.kind == StandardMacroKind::Citation
-                    {
-                        selected.extend(
-                            node.attributes
-                                .iter()
-                                .filter(|key| key.name.is_none())
-                                .map(|key| key.value_range),
-                        );
-                    }
-                    if let SemanticNode::Inline(Inline::Macro(node)) = node
-                        && node.kind == StandardMacroKind::Footnote
-                        && let Some((footnote, _)) = document.catalogs().footnote_occurrence(range)
-                    {
-                        occurrences.push((range, footnote));
-                    }
-                })?;
-            }
-            occurrences.sort_unstable_by_key(|(range, _)| *range);
-            group_footnotes.push(occurrences);
-        }
+        let document = selections.document;
+        let selection = selections.scope(scope);
         let mut plan = Self {
             scope,
             captions: BTreeMap::new(),
@@ -200,33 +230,19 @@ impl<'document> SlideCatalogs<'document> {
             shared_body_ranges: BTreeSet::new(),
             body_container_headings: BTreeSet::new(),
             footnote_links: BTreeMap::new(),
-            footnotes: Vec::with_capacity(groups.len()),
+            footnotes: Vec::with_capacity(selection.slide_count()),
             math: BTreeMap::new(),
             citation_references: BTreeMap::new(),
             reference_ordinals: BTreeMap::new(),
-            selected,
+            selected: selection.ranges.clone(),
             generated_ids: BTreeSet::new(),
         };
-        for selection in selections.body.iter().flatten() {
-            for &id in &selection.container_headings {
-                let Some(crate::block_model::AstBlock::Heading(heading)) = document.block(id)
-                else {
-                    return Err(HtmlRegionError::InvalidSelection {
-                        block: id,
-                        reason: "container heading is not a heading",
-                    });
-                };
-                plan.body_container_headings.insert(heading.range);
-            }
+        for region in &selections.body.regions {
+            plan.body_container_headings
+                .extend(&region.presentation.container_headings);
         }
         if scope == HtmlSlideScope::Notes {
-            for selection in selections.body.iter().flatten() {
-                walk_selected(document, selection, |node| {
-                    if let Some(range) = node_range(node) {
-                        plan.shared_body_ranges.insert(range);
-                    }
-                })?;
-            }
+            plan.shared_body_ranges.clone_from(&selections.body.ranges);
         }
         let mut occupied = reserved_ids.clone();
         occupied.extend(
@@ -260,10 +276,10 @@ impl<'document> SlideCatalogs<'document> {
             }
         }
         let mut footnote_numbers = BTreeMap::new();
-        for (slide, occurrences) in group_footnotes.into_iter().enumerate() {
+        for (slide, occurrences) in selection.footnotes.iter().enumerate() {
             let mut placements = Vec::<FootnotePlacement<'document>>::new();
             let mut placement_by_number = BTreeMap::new();
-            for (ordinal, (range, footnote)) in occurrences.into_iter().enumerate() {
+            for (ordinal, (range, footnote)) in occurrences.iter().copied().enumerate() {
                 let definition_selected = plan.selected.contains(&footnote.definition_range);
                 if !definition_selected {
                     return Err(HtmlRegionError::FootnoteOutsideScope { range });

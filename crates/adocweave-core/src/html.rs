@@ -15,7 +15,7 @@ mod slide_catalogs;
 
 pub use regions::{HtmlRegionError, HtmlRegionSelection, HtmlRegions, render_regions};
 pub use regions::{HtmlSlideContent, HtmlSlideRegions, render_slide_regions};
-pub use slide_catalogs::{HtmlSlideScope, HtmlSlideSelections};
+pub use slide_catalogs::{HtmlSlidePlan, HtmlSlideScope, HtmlSlideSelections};
 
 use std::collections::{BTreeMap, BTreeSet};
 

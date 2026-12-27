@@ -17,7 +17,7 @@ pub use prepare::{Prepared, prepare};
 pub use process::execute;
 pub use process::{ProcessLimits, execute_sync};
 pub use protocol::{Csl, Macro, Scope};
-pub use selected::selected_content;
+pub use selected::{SelectedContent, selected_content};
 pub use validation::{ValidatedResults, validate_response};
 
 pub type HostResult<T> = Result<T, HostError>;
