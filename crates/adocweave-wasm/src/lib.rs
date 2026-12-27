@@ -61,13 +61,6 @@ pub fn parse_config(text: &str) -> Result<ParsedConfig, AdocWeaveError> {
         })
 }
 
-#[cfg(all(test, feature = "ts-rs"))]
-#[test]
-fn export_bindings_parsedconfig() {
-    use ts_rs::TS as _;
-    ParsedConfig::export_all(&ts_rs::Config::from_env()).expect("export settings to TypeScript");
-}
-
 pub fn analyze_request(
     request: AnalyzeRequest,
     cancellation: &dyn CancellationCheck,
@@ -301,5 +294,37 @@ mod bindings {
     fn error_to_js(error: AdocWeaveError) -> JsValue {
         serde_wasm_bindgen::to_value(&error)
             .unwrap_or_else(|_| JsValue::from_str("failed to serialize error"))
+    }
+}
+
+#[cfg(all(test, feature = "ts-rs"))]
+#[path = "../../../tools/generated.rs"]
+mod generated;
+
+#[cfg(all(test, feature = "ts-rs"))]
+mod declarations {
+    use super::{AnalyzeRequest, AnalyzeResult, ParsedConfig};
+    use ts_rs::TS;
+
+    const PATH: &str = "packages/wasm/protocol.d.mts";
+
+    fn render() -> String {
+        let out = tempfile::tempdir().unwrap();
+        let config = ts_rs::Config::new().with_out_dir(out.path());
+        AnalyzeRequest::export_all(&config).unwrap();
+        AnalyzeResult::export_all(&config).unwrap();
+        ParsedConfig::export_all(&config).unwrap();
+        std::fs::read_to_string(out.path().join("protocol.d.mts")).unwrap()
+    }
+
+    #[test]
+    fn type_declarations_are_current() {
+        super::generated::check(PATH, &render());
+    }
+
+    #[test]
+    #[ignore = "makers generate"]
+    fn generate_public_files() {
+        super::generated::update(PATH, &render());
     }
 }

@@ -73,22 +73,14 @@ where
     Ok(value)
 }
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceNotice {
     Fallback,
 }
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceFailureKind {
@@ -99,11 +91,7 @@ pub enum ReferenceFailureKind {
     ResolverFailure,
 }
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ResourceFailureKind {
@@ -122,11 +110,7 @@ pub enum ResourceFailureKind {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum ReferenceOutcome {
     Resolved {
         href: String,
@@ -135,10 +119,10 @@ pub enum ReferenceOutcome {
             deserialize_with = "deserialize_present",
             skip_serializing_if = "Option::is_none"
         )]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         display_text: Option<String>,
         #[serde(default, deserialize_with = "deserialize_default_on_undefined")]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ReferenceNotice>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<ReferenceNotice>>"))]
         notices: Vec<ReferenceNotice>,
     },
     Failed {
@@ -153,11 +137,7 @@ pub enum ReferenceOutcome {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum ResourceOutcome {
     Resolved {
         href: String,
@@ -182,15 +162,11 @@ pub enum ResourceOutcome {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum CitationOutcome {
     Resolved {
         #[serde(default, deserialize_with = "deserialize_default_on_undefined")]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<CitationSegment>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<CitationSegment>>"))]
         segments: Vec<CitationSegment>,
     },
     Failed {
@@ -199,47 +175,47 @@ pub enum CitationOutcome {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct CitationSegment as CitationSegmentObject {
         pub text: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
         pub anchor: Option<String>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct GeneratedBibliographyEntry as GeneratedBibliographyEntryObject {
         pub citation_key: String,
         pub text: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
         pub label: Option<String>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "number"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
         pub number: Option<u32>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct GeneratedBibliography as GeneratedBibliographyObject {
         pub title: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<GeneratedBibliographyEntry>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<GeneratedBibliographyEntry>>"))]
         #[wire_field(serde(default, deserialize_with = "deserialize_default_on_undefined"))]
         pub entries: Vec<GeneratedBibliographyEntry>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedCitation as ResolvedCitationObject {
@@ -250,7 +226,7 @@ serde_object_serializable! {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedReference as ResolvedReferenceObject {
@@ -261,7 +237,7 @@ serde_object_serializable! {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedResource as ResolvedResourceObject {

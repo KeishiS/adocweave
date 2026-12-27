@@ -31,3 +31,6 @@ tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }
+
+[features]
+ts-rs = ["adocweave-settings/ts-rs"]

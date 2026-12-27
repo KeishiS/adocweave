@@ -28,12 +28,10 @@ serde_json = "1"
 serde_path_to_error = "0.1"
 # Serdeの入力検証専用属性は、生成するTypeScriptの型を変えません。
 # Serde境界と生成宣言の両方は、protocol contract testで検証します。
-ts-rs = { version = "12.0.1", default-features = false, features = [
-  "no-serde-warnings",
-  "serde-compat"
-], optional = true }
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+tempfile = "3"
 tl = "0.7.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

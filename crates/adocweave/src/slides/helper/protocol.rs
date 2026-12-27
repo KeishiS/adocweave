@@ -6,6 +6,15 @@ use adocweave_project::MathExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+// CSL allows arbitrary bibliography fields. Request::validate requires a string ID.
+#[cfg(test)]
+#[derive(ts_rs::TS)]
+#[ts(
+    export_to = "protocol.d.mts",
+    type = "{ id: string; [field: string]: unknown }"
+)]
+struct CslItem;
+
 pub const INPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const OUTPUT_BYTES: usize = 32 * 1024 * 1024;
 pub const ITEMS: usize = 1024;
@@ -23,6 +32,7 @@ pub fn require_response_version(version: u64) -> HostResult<()> {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum Scope {
     Body,
     Notes,
@@ -37,6 +47,7 @@ impl Scope {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Scopes<T> {
     pub body: T,
     pub notes: T,
@@ -60,6 +71,7 @@ impl<T> Scopes<T> {
 }
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum Eqnums {
     #[default]
     None,
@@ -68,11 +80,13 @@ pub enum Eqnums {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Equation {
     pub key: String,
     pub tex: String,
     pub display: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub footnote: bool,
 }
 fn is_false(value: &bool) -> bool {
@@ -80,6 +94,11 @@ fn is_false(value: &bool) -> bool {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export_to = "protocol.d.mts", optional_fields)
+)]
 pub struct CitationItem {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,18 +129,25 @@ impl CitationItem {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Citation {
     pub key: String,
     pub items: Vec<CitationItem>,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct ScopeInput {
     pub equations: Vec<Equation>,
     pub citations: Vec<Citation>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export_to = "protocol.d.mts", optional_fields)
+)]
 pub struct Macro {
     pub name: String,
     pub definition: String,
@@ -132,14 +158,22 @@ pub struct Macro {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Csl {
+    #[cfg_attr(test, ts(as = "Vec<CslItem>"))]
     pub items: Vec<serde_json::Value>,
     pub style: String,
     pub locale: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export_to = "protocol.d.mts", optional_fields)
+)]
 pub struct Request {
+    #[cfg_attr(test, ts(type = "3"))]
     pub schema_version: u8,
     pub eqnums: Eqnums,
     pub extensions: Vec<MathExtension>,
@@ -314,24 +348,28 @@ pub fn check(condition: bool, message: &str) -> HostResult<()> {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct EquationResult {
     pub key: String,
     pub svg: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct CitationResult {
     pub key: String,
     pub inlines: Vec<RichInline>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct BibliographyEntry {
     pub id: String,
     pub inlines: Vec<RichInline>,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct ScopeOutput {
     pub equations: Vec<EquationResult>,
     pub citations: Vec<CitationResult>,
@@ -339,12 +377,14 @@ pub struct ScopeOutput {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum Severity {
     Error,
     Warning,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Diagnostic {
     #[serde(deserialize_with = "nullable")]
     pub scope: Option<Scope>,
@@ -356,9 +396,11 @@ pub struct Diagnostic {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "lowercase", deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum Response {
     Ok {
         #[serde(rename = "schemaVersion")]
+        #[cfg_attr(test, ts(type = "3"))]
         schema_version: u8,
         scopes: Scopes<ScopeOutput>,
         diagnostics: Vec<Diagnostic>,
@@ -366,6 +408,7 @@ pub enum Response {
     },
     Failed {
         #[serde(rename = "schemaVersion")]
+        #[cfg_attr(test, ts(type = "3"))]
         schema_version: u8,
         diagnostics: Vec<Diagnostic>,
     },
@@ -380,6 +423,7 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct MathNotices {
     pub font_attribution: String,
     pub font_license: String,
@@ -388,12 +432,14 @@ pub struct MathNotices {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct CitationNotices {
     pub attribution: String,
     pub license: String,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub struct Notices {
     #[serde(deserialize_with = "nullable")]
     pub math: Option<MathNotices>,

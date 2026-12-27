@@ -18,6 +18,9 @@
 mod bundle;
 mod config;
 mod filesystem;
+#[cfg(test)]
+#[path = "../../../tools/generated.rs"]
+mod generated;
 mod process;
 mod request_state;
 mod selection;

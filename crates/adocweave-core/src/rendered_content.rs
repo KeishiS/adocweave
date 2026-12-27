@@ -120,6 +120,11 @@ impl ResolvedMath {
 /// The only formatting operations accepted from a citation processor.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(rename = "Inline", export_to = "protocol.d.mts")
+)]
 pub enum RichInline {
     Text { text: String },
     Emphasis { children: Vec<Self> },

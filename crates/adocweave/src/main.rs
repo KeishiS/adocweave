@@ -612,3 +612,34 @@ mod tests {
         assert_eq!(parsed.allowed_roots.len(), 2);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tools/generated.rs"]
+mod generated;
+
+#[cfg(test)]
+mod declarations {
+    use crate::slides::helper::protocol::{Request, Response};
+    use ts_rs::TS;
+
+    const PATH: &str = "packages/slides-helper/protocol.d.mts";
+
+    fn render() -> String {
+        let out = tempfile::tempdir().unwrap();
+        let config = ts_rs::Config::new().with_out_dir(out.path());
+        Request::export_all(&config).unwrap();
+        Response::export_all(&config).unwrap();
+        std::fs::read_to_string(out.path().join("protocol.d.mts")).unwrap()
+    }
+
+    #[test]
+    fn type_declarations_are_current() {
+        super::generated::check(PATH, &render());
+    }
+
+    #[test]
+    #[ignore = "makers generate"]
+    fn generate_public_files() {
+        super::generated::update(PATH, &render());
+    }
+}

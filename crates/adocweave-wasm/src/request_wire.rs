@@ -63,7 +63,7 @@ serde_object! {
     #[cfg_attr(
         feature = "ts-rs",
         derive(ts_rs::TS),
-        ts(export, export_to = "protocol.d.mts")
+        ts(export_to = "protocol.d.mts")
     )]
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,16 +71,16 @@ serde_object! {
         pub source: SourceInput,
         #[wire_field(serde(deserialize_with = "product_names"))]
         pub products: Vec<Product>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Settings"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present_settings", skip_serializing_if = "Option::is_none"))]
         pub settings: Option<Settings>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Settings"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present_settings", skip_serializing_if = "Option::is_none"))]
         pub overrides: Option<Settings>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Policy"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub policy: Option<Policy>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "ResourceInput"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub resources: Option<ResourceInput>,
     }
@@ -90,18 +90,18 @@ serde_object! {
     #[cfg_attr(
         feature = "ts-rs",
         derive(ts_rs::TS),
-        ts(export, export_to = "protocol.d.mts")
+        ts(export_to = "protocol.d.mts")
     )]
     #[derive(Clone, Debug, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct SourceInput as SourceInputObject {
         pub text: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub id: Option<String>,
         #[cfg_attr(
             feature = "ts-rs",
-            ts(optional, type = "{ [key in string]: string | null }")
+            ts(optional)
         )]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub attributes: Option<BTreeMap<String, Option<String>>>,
@@ -109,135 +109,135 @@ serde_object! {
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct Policy as PolicyObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "SafeMode"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub safe_mode: Option<SafeMode>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<string>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allowed_schemes: Option<Vec<String>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "IncludeHandling"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub includes: Option<IncludeHandling>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "{ [key in string]: string | null }"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub protected_attributes: Option<BTreeMap<String, Option<String>>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "AuthoredUrlOptions"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub authored_urls: Option<AuthoredUrlOptions>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "number"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub max_diagnostics: Option<u32>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub render_document_title: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "SectionHeadingLevel"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub section_heading_level: Option<SectionHeadingLevel>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "ActiveUrlOptions"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub active_urls: Option<ActiveUrlOptions>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "ExternalLinkOptions"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub external_links: Option<ExternalLinkOptions>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "SourceLanguageOptions"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub source_languages: Option<SourceLanguageOptions>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "UnknownRole"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub unknown_role: Option<UnknownRole>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<MathLanguage>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub math_languages: Option<Vec<MathLanguage>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "UnresolvedReferencePresentation"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub unresolved_references: Option<UnresolvedReferencePresentation>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "ResourceCapabilities"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub resource_capabilities: Option<ResourceCapabilities>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<Stylesheet>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub stylesheets: Option<Vec<Stylesheet>>,
     }
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct AuthoredUrlOptions as AuthoredUrlOptionsObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<string>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allowed_schemes: Option<Vec<String>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allow_relative: Option<bool>,
     }
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct ActiveUrlOptions as ActiveUrlOptionsObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<string>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allowed_schemes: Option<Vec<String>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allow_authored_relative: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allow_resolved_relative: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allow_resolved_root_relative: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allow_data_uris: Option<bool>,
     }
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct ExternalLinkOptions as ExternalLinkOptionsObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub open_in_new_context: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub noreferrer: Option<bool>,
     }
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct SourceLanguageOptions as SourceLanguageOptionsObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<string>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub allowed: Option<Vec<String>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "UnknownSourceLanguage"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub unknown: Option<UnknownSourceLanguage>,
     }
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResourceCapabilities as ResourceCapabilitiesObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub images: Option<bool>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "boolean"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub media: Option<bool>,
     }
@@ -250,34 +250,30 @@ serde_object! {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum Stylesheet {
     External { url: String },
     Inline { css: String },
 }
 
 serde_object! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, Default, Eq, PartialEq)]
     #[wire(default, rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResourceInput as ResourceInputObject {
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "{ [key in string]: string }"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub documents: Option<BTreeMap<String, String>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub base_uri: Option<String>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ResolvedReference>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub references: Option<Vec<ResolvedReference>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ResolvedResource>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub assets: Option<Vec<ResolvedResource>>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ResolvedCitation>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub citations: Option<Vec<ResolvedCitation>>,
         #[cfg_attr(feature = "ts-rs", ts(optional = nullable))]
@@ -286,11 +282,7 @@ serde_object! {
     }
 }
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum IncludeHandling {

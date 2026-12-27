@@ -66,9 +66,10 @@ npmの依存関係は自動で導入します。失敗したら該当箇所を�
 |調べたいこと |手順
 |整形の差分 |``makers fmt-check``で確認し、``makers fmt``で整形します。
 |静的検査の警告 |``makers lint``を実行します。警告も失敗として扱います。
-|WebAssemblyの型宣言の差分
-|Rustの型から再生成した``packages/wasm/protocol.d.mts``を確認します。
-意図した変更なら``git add``し、Rustの変更と同じコミットに含めます。
+|型宣言と設定スキーマの差分
+|Rustの型を変更したら``makers generate``でWebAssemblyとスライド用補助パッケージの型宣言、
+設定のJSON Schemaを更新します。差分を読み、Rustの変更と一緒にコミットしてください。
+``makers verify``は生成結果を比較するだけです。
 |===
 
 文書の警告だけを調べるには、作業中のソースからCLIをビルドして検査します。

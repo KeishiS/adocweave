@@ -46,6 +46,7 @@ xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 * xref:0008-minimal-documentation-management.adoc[0008　現行の使い方と変更履歴の分離]
 * xref:0015-manual-dependency-updates.adoc[0015　依存更新の手動マージ]
 * xref:0051-rust-toolchain-file-and-devshell-only-flake.adoc[0051　RustとNixの開発環境]
+* xref:0056-generated-contracts.adoc[0056　配布用の型宣言と設定スキーマの生成]
 * xref:0050-minimal-cargo-make-entry-points.adoc[0050　検査コマンドの絞り込み]（一部有効）
 * xref:0052-verification.adoc[0052　手元とCIでの検査の共用]（一部有効）
 * xref:0053-consumer-integration.adoc[0053　利用環境での試験と公開の条件]

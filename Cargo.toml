@@ -20,6 +20,12 @@ repository = "https://github.com/KeishiS/adocweave"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[workspace.dependencies]
+ts-rs = { version = "12.0.1", default-features = false, features = [
+  "no-serde-warnings",
+  "serde-compat"
+] }
+
 # The profile used by cargo-dist for release artifacts.
 [profile.dist]
 inherits = "release"
