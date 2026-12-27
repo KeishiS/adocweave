@@ -21,12 +21,12 @@ const TARGETS = new Map<string, string>([
 const SUPPORTED_DESCRIPTION =
   "Supported targets are linux x86_64 and aarch64, macOS aarch64, and Windows x86_64";
 
-export interface ReleaseAsset {
+interface ReleaseAsset {
   readonly name: string;
   readonly browser_download_url: string;
 }
 
-export interface GithubRelease {
+interface GithubRelease {
   readonly tag_name?: string;
   readonly draft?: boolean;
   readonly prerelease?: boolean;

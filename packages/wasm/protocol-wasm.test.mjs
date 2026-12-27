@@ -1,38 +1,20 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
+import bindings from "../../target/adocweave-wasm-node/adocweave_wasm.js";
 import { PROTOCOL_SCHEMA_VERSION, WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
 import { checkConfig, checkDiagnostics, checkHtmlOptions, portableExample } from "./check-diagnostics.mjs";
 import { createDirectAnalyzer } from "./direct.mjs";
 import { articleRequest, renderArticle } from "./example/article.mjs";
 import { analysisPayload } from "./analysis.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const repositoryRoot = resolve(here, "../..");
-const require = createRequire(import.meta.url);
-const wasmModule = resolve(
-  repositoryRoot,
-  "target/adocweave-wasm-node/adocweave_wasm.js",
-);
-const bindings = require(wasmModule);
 const wasm = {
   parseConfig: bindings.parseConfig,
   analyze: request => bindings.analyzeSnapshot(analysisPayload(request)),
 };
-
-test("generated wasm-bindgen module comes from the repository target directory", () => {
-  assert.equal(resolve(repositoryRoot, "packages/wasm"), here);
-  assert.equal(
-    wasmModule,
-    resolve(repositoryRoot, "target/adocweave-wasm-node/adocweave_wasm.js"),
-  );
-});
 
 function wasmError(operation) {
   try {
@@ -507,7 +489,7 @@ test("generated wasm-bindgen enforces external input limits and range conflicts"
 });
 
 test("manual bibliography labels opt in without changing the document catalog", () => {
-  const text = readFileSync(resolve(repositoryRoot, "fixtures/macros/bibliography-labels.adoc"), "utf8");
+  const text = readFileSync(new URL("../../fixtures/macros/bibliography-labels.adoc", import.meta.url), "utf8");
   const render = html => wasm.analyze({ source: { text }, products: ["html", "document"], settings: { html } });
   const original = render({});
   const labeled = render({ bibliographyLabels: true });
