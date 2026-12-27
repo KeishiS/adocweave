@@ -106,7 +106,20 @@ macro_rules! lint_rule_catalog {
         $enabled
     };
     ($(($constant:ident, $code:literal, $description:literal, $fixable:literal $(, $default_enabled:literal)?)),+ $(,)?) => {
-        $(pub const $constant: LintRuleId = LintRuleId($code);)+
+        pub(crate) mod rule_ids {
+            use super::LintRuleId;
+            $(pub const $constant: LintRuleId = LintRuleId($code);)+
+        }
+
+        pub(crate) use rule_ids::*;
+
+        #[test]
+        fn exported_rule_ids_match_their_codes() {
+            use crate::output::diagnostics;
+            for (id, name) in [$( (diagnostics::$constant, stringify!($constant)), )+] {
+                assert_eq!(id.as_str(), name.to_ascii_lowercase().replace('_', "-"));
+            }
+        }
 
         pub const LINT_RULES: &[LintRuleDescriptor] = &[
             $(LintRuleDescriptor {

@@ -81,7 +81,7 @@ fn mixed_sources_share_the_same_locations_and_counts_in_all_formats() {
 }
 
 #[test]
-fn related_locations_and_edits_identify_their_original_files() {
+fn source_order_and_original_files_are_preserved_for_related_locations_and_edits() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let main = "[#duplicate]\n== First\n\ninclude::part.adoc[]\n";
@@ -97,16 +97,13 @@ fn related_locations_and_edits_identify_their_original_files() {
         .output()
         .unwrap();
     let records: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
-    let duplicate = records
-        .iter()
-        .find(|row| row["code"] == "duplicate-anchor")
-        .unwrap_or_else(|| panic!("{records:?}"));
+    assert_eq!(records.len(), 2, "{records:?}");
+    let duplicate = &records[0];
+    assert_eq!(duplicate["code"], "duplicate-anchor");
     assert_eq!(duplicate["sourceId"], "include:part.adoc");
     assert_eq!(duplicate["related"][0]["sourceId"], "a.adoc");
-    let fix = records
-        .iter()
-        .find_map(|row| row["fixes"].get(0))
-        .unwrap_or_else(|| panic!("{records:?}"));
+    assert_eq!(records[1]["code"], "trailing-whitespace");
+    let fix = &records[1]["fixes"][0];
     assert_eq!(fix["applicable"], true);
     assert_eq!(fix["edits"][0]["sourceId"], "include:part.adoc");
 }

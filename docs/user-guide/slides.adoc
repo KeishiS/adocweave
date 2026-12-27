@@ -3,8 +3,7 @@
 発表者ノートと配布用の本文を、1つのAsciiDoc原稿に書けます。
 編集時は ``preview``、配布ファイルの作成には ``convert``、保存した一式からの発表には ``serve`` を使います。
 
-``adocweave convert --help`` で ``--to`` の選択肢に ``revealjs`` がない場合は、
-xref:release-installation.adoc#build-cli[ソースからCLIを構築]してください。
+xref:release-installation.adoc#cli-installation[CLIをインストール]してから始めます。
 最初の例にはNode.jsも補助プログラムも要りません。
 
 [#slides-check]

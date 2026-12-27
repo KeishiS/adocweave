@@ -5,53 +5,42 @@
 
 == 読者に伝える内容
 
-[#legal-contract-metaphor]
 公開仕様::
 利用側のプログラムが依存できる入力、出力、エラーなどの決まりです。
 条件を満たすかどうかの検査を説明するときは、何と何を照合するのかを書きます。
 
-[#abstract-projection]
 解析結果::
 意味情報は、原稿から読み取った見出し、属性、参照などです。
 どの情報を何に使うのかを「見出しから目次を作る」のように書きます。
 
-[#english-projection]
 利用側アプリ::
 AdocWeaveを呼び出すエディタやWebアプリなどです。
 たとえば画像を誰が取得し、変換器に何を渡すのかを区別します。
 
-[#abstract-resource-limit]
 上限::
 ファイル数、読み込む量、入れ子の深さなど、制限する対象と超過時の動作を示します。
 
-[#byte-count-notation]
 バイト数::
 文字数と区別します。位置を表す場合は、UTF-8のバイト位置やUTF-16の列など、数え方も示します。
 
-[#abstract-machine-readable]
 出力形式::
 「診断をJSONで出力する」のように、出力する情報と受け取る形式を書きます。
 
 == 表記の使い分け
 
-[#katakana-editor-long-vowel]
 エディタ::
 一般名詞は「エディタ」と書き、製品名と設定名は原綴りを保ちます。
 
-[#katakana-header-long-vowel]
 ヘッダ::
 文書の先頭とHTTPのヘッダを区別し、必要なら「文書ヘッダ」「HTTPヘッダ」と書きます。
 
-[#strict-mode-name]
 ``strict`` モード::
 設定値 ``settings.syntaxMode`` の ``"strict"`` を指します。
 
-[#permissive-mode-name]
 ``permissive`` モード::
 設定値 ``settings.syntaxMode`` の ``"permissive"`` を指します。
 両者の違いは xref:../README.adoc#syntax-mode-terminology[未対応の書式の扱い]を参照してください。
 
-[#version-wording-review]
 バージョン::
 番号や新旧を表すときは「バージョン」を使います。配布形態を表す「開発版」や「組版」はそのまま使えます。
 識別子は ``workspace.package.version`` のように保持します。

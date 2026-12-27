@@ -173,12 +173,10 @@ fn never_cancel_lint_api_preserves_diagnostics() {
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze("paragraph  \n\nxref:missing[Missing]\n")
         .expect("analysis");
-    let config = LintConfig::default();
-
-    assert_eq!(
-        lint_analysis(&analysis, &config, &crate::core::NeverCancel).expect("cancellable lint"),
-        lint_analysis(&analysis, &config, &crate::core::NeverCancel).expect("compatibility lint")
-    );
+    let diagnostics = lint_analysis(&analysis, &LintConfig::default(), &crate::core::NeverCancel)
+        .expect("lint without cancellation");
+    assert!(!diagnostics.is_empty());
+    assert_eq!(diagnostics, analysis.diagnostics());
 }
 
 #[test]

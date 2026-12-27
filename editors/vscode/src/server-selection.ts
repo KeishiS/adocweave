@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 import { findOnPath } from "./path-search.js";
 import { downloadServer } from "./server-download.js";
 
-export type ServerSource = "configured" | "path" | "downloaded";
+type ServerSource = "configured" | "path" | "downloaded";
 
 export interface SelectedServer {
   readonly command: string;

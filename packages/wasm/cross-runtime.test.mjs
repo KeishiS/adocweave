@@ -1,24 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
+import wasm from "../../target/adocweave-wasm-node/adocweave_wasm.js";
 import { analysisPayload } from "./analysis.mjs";
 import { portableExample } from "./check-diagnostics.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../..");
-const require = createRequire(import.meta.url);
-const wasm = require(resolve(root, "target/adocweave-wasm-node/adocweave_wasm.js"));
+const root = resolve(import.meta.dirname, "../..");
 const debug = resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, "target"), "debug");
 const native = resolve(debug, "adocweave-conformance-native");
-
-test("conformance artifacts come from the repository target directory", () => {
-  assert.equal(resolve(root, "packages/wasm"), here);
-  assert.equal(native, resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, "target"), "debug/adocweave-conformance-native"));
-});
 
 const cases = [
   {

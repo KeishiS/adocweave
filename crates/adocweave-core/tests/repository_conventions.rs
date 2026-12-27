@@ -1,33 +1,10 @@
-//! Repository-wide conventions that require the complete checkout: tracked
-//! documents parse losslessly, the published lint catalog matches the public
-//! constants, crate dependencies follow the intended direction, and the core
-//! stays independent from host APIs.
+//! Check tracked manuscripts, crate dependencies and isolation from host APIs.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::process::Command;
 
 use adocweave_core::{AnalysisOptions, Engine};
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct CorpusManifest {
-    normative: Vec<NormativeCase>,
-    abnormal: Vec<AbnormalCase>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NormativeCase {
-    path: String,
-    ignored_codes: BTreeSet<String>,
-}
-
-#[derive(Deserialize)]
-struct AbnormalCase {
-    path: String,
-    codes: Vec<String>,
-}
 
 fn repository_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -53,14 +30,6 @@ fn analyze(path: &str) -> adocweave_core::Analysis {
     Engine::new(AnalysisOptions::default())
         .analyze(&source)
         .unwrap_or_else(|error| panic!("{path}: {error}"))
-}
-
-fn manifest() -> CorpusManifest {
-    serde_json::from_str(
-        &fs::read_to_string(repository_root().join("fixtures/corpus.json"))
-            .expect("corpus manifest"),
-    )
-    .expect("valid corpus manifest")
 }
 
 #[test]
@@ -100,73 +69,48 @@ fn tracked_adoc_corpus_is_lossless_and_has_valid_ranges() {
 
 #[test]
 fn normative_documents_have_no_diagnostics() {
-    for case in manifest().normative {
-        let analysis = analyze(&case.path);
-        let ignored: BTreeSet<_> = analysis
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| case.ignored_codes.contains(diagnostic.code.as_str()))
-            .map(|diagnostic| diagnostic.code.as_str().to_owned())
-            .collect();
-        assert_eq!(
-            ignored, case.ignored_codes,
-            "{}: stale diagnostic allowlist",
-            case.path
-        );
-        let diagnostics: Vec<_> = analysis
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| !case.ignored_codes.contains(diagnostic.code.as_str()))
-            .collect();
-        assert!(diagnostics.is_empty(), "{}: {diagnostics:?}", case.path);
+    for path in [
+        "docs/README.adoc",
+        "fixtures/lint/description-list.adoc",
+        "fixtures/terminal/contract.adoc",
+        "fixtures/lint/metadata-attribute.adoc",
+    ] {
+        let analysis = analyze(path);
+        let diagnostics = analysis.diagnostics();
+        assert!(diagnostics.is_empty(), "{path}: {diagnostics:?}");
     }
 }
 
 #[test]
-fn abnormal_fixtures_match_their_diagnostic_manifest() {
-    for case in manifest().abnormal {
-        let actual: Vec<_> = analyze(&case.path)
+fn malformed_documents_report_the_expected_diagnostics_in_order() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "fixtures/grammar/ambiguous.adoc",
+            &["monospace-boundary", "unclosed-inline", "unclosed-block"],
+        ),
+        (
+            "fixtures/references/incomplete-note.adoc",
+            &["invalid-cross-reference", "invalid-cross-reference"],
+        ),
+        (
+            "fixtures/security/adversarial.adoc",
+            &[
+                "invalid-url-scheme",
+                "invalid-url-scheme",
+                "invalid-url-scheme",
+                "inconsistent-list",
+            ],
+        ),
+    ];
+    for &(path, expected) in cases {
+        let analysis = analyze(path);
+        let actual: Vec<_> = analysis
             .diagnostics()
             .iter()
-            .map(|diagnostic| diagnostic.code.as_str().to_owned())
+            .map(|diagnostic| diagnostic.code.as_str())
             .collect();
-        assert_eq!(actual, case.codes, "{}", case.path);
+        assert_eq!(actual, expected, "{path}");
     }
-}
-
-#[test]
-fn every_lint_rule_constant_is_reexported() {
-    // A rule reaches consumers through two hand-written places: the catalog
-    // macro that defines the constant, and the re-export list in lib.rs. A rule
-    // added to only the first still produces diagnostics, so nothing fails
-    // until someone writes `use ...::THE_RULE` and cannot compile. A released
-    // rule has already reached consumers that way, with no constant to name.
-    let source = fs::read_to_string(repository_root().join("crates/adocweave-core/src/lib.rs"))
-        .expect("crate root");
-    let start = source
-        .find("pub use crate::lint::{")
-        .expect("lint re-export list");
-    let end = source[start..].find("};").expect("end of re-export list") + start;
-    let exported = &source[start..end];
-
-    let missing = adocweave_core::output::diagnostics::LINT_RULES
-        .iter()
-        .map(|rule| rule.id.as_str().replace('-', "_").to_uppercase())
-        .filter(|constant| {
-            !exported
-                .match_indices(constant.as_str())
-                .any(|(offset, _)| {
-                    let after = exported[offset + constant.len()..].chars().next();
-                    // `INVALID_ATTRIBUTE` must not be satisfied by a longer name.
-                    after.is_none_or(|character| !(character.is_alphanumeric() || character == '_'))
-                })
-        })
-        .collect::<Vec<_>>();
-
-    assert!(
-        missing.is_empty(),
-        "lint rule constants missing from the lib.rs re-export: {missing:?}"
-    );
 }
 
 fn workspace_dependencies(manifest: &str) -> BTreeSet<&str> {

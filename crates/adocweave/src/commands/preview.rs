@@ -204,12 +204,12 @@ fn build_with_slides(
             cancellation,
         );
     }
-    match build_target(target, css, dependencies, authority.project_root()) {
-        Ok(build) => Ok(build),
-        Err(BuildError::Message(message, dependencies)) => {
-            Ok(preview::Build::failure(message, dependencies))
-        }
-    }
+    Ok(build_target(
+        target,
+        css,
+        dependencies,
+        authority.project_root(),
+    ))
 }
 
 fn build_slides(
@@ -339,37 +339,42 @@ fn preview_diagnostics(
         .collect()
 }
 
-enum BuildError {
-    Message(String, BTreeMap<preview::Dependency, preview::Fingerprint>),
-}
-
 fn build_target(
     target: &ProjectTargetResult,
     css: &[StylesheetArgument],
     dependencies: BTreeMap<preview::Dependency, preview::Fingerprint>,
     current: &Path,
-) -> Result<preview::Build, BuildError> {
-    let analysis =
-        checked(target).map_err(|error| BuildError::Message(error, dependencies.clone()))?;
-    let policy = html_policy::build_project(&target.config.config, &target.resources, true, css)
-        .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?;
-    let output = html_policy::render_checked(analysis.preprocessed.analysis.document(), &policy)
-        .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?;
-    let mut rendered = output.diagnostics;
-    rendered.retain(|item| {
-        !adocweave_core::output::html::checked_during_analysis(
-            &analysis.preprocessed.analysis,
-            item,
+) -> preview::Build {
+    let render = || -> Result<_, String> {
+        let analysis = checked(target)?;
+        let policy =
+            html_policy::build_project(&target.config.config, &target.resources, true, css)
+                .map_err(|error| error.to_string())?;
+        let mut output =
+            html_policy::render_checked(analysis.preprocessed.analysis.document(), &policy)
+                .map_err(|error| error.to_string())?;
+        output.diagnostics.retain(|item| {
+            !adocweave_core::output::html::checked_during_analysis(
+                &analysis.preprocessed.analysis,
+                item,
+            )
+        });
+        let diagnostics = preview_diagnostics(target, &output.diagnostics, current)?;
+        Ok((
+            output.html,
+            diagnostics,
+            html_policy::external_origins(&policy),
+        ))
+    };
+    match render() {
+        Ok((html, diagnostics, origins)) => preview::Build::new(
+            html,
+            preview::serialize_diagnostics(&diagnostics),
+            dependencies,
         )
-    });
-    let diagnostics = preview_diagnostics(target, &rendered, current)
-        .map_err(|error| BuildError::Message(error, dependencies.clone()))?;
-    Ok(preview::Build::new(
-        output.html,
-        preview::serialize_diagnostics(&diagnostics),
-        dependencies,
-    )
-    .with_style_origins(html_policy::external_origins(&policy)))
+        .with_style_origins(origins),
+        Err(message) => preview::Build::failure(message, dependencies),
+    }
 }
 
 fn dependencies(
@@ -436,6 +441,43 @@ mod tests {
             purpose: ProjectPurpose::Render { stylesheets: false },
             authority: ProjectAuthority::open(root, [root.to_owned()]).unwrap(),
             limits: ProjectLimits::default(),
+        }
+    }
+
+    #[test]
+    fn html_preview_preserves_analysis_order_and_diagnostic_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = "Text.  \n\n[#duplicate]\n== First\n\n[#duplicate]\n== Second\n";
+        std::fs::write(root.join("talk.adoc"), source).unwrap();
+        let request = ProjectRequest {
+            purpose: ProjectPurpose::Preview,
+            ..slides_request(root)
+        };
+        let page = build(request, &[], &CancellationToken::new()).unwrap();
+        let records: Vec<serde_json::Value> = serde_json::from_str(&page.diagnostics).unwrap();
+
+        let analysis = adocweave_core::Engine::new(Default::default())
+            .analyze(source)
+            .unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["code"], "trailing-whitespace");
+        assert_eq!(records[1]["code"], "duplicate-anchor");
+        assert_eq!(analysis.diagnostics().len(), records.len());
+        for ((record, diagnostic), location) in records
+            .iter()
+            .zip(analysis.diagnostics())
+            .zip(["1:6", "6:3"])
+        {
+            let mut expected = serde_json::to_value(diagnostic).unwrap();
+            expected["message"] = format!(
+                "talk.adoc:{location}: {}[{}]: {}",
+                diagnostic.severity.as_str(),
+                diagnostic.code.as_str(),
+                diagnostic.message
+            )
+            .into();
+            assert_eq!(record, &expected);
         }
     }
 

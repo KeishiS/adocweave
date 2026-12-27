@@ -118,17 +118,10 @@ pub mod output {
             Applicability, CoreErrorCode, Diagnostic, DiagnosticCode, DiagnosticId, EditConflict,
             EditConflictKind, Fix, RelatedInformation, Severity, TextEdit, sort_diagnostics,
         };
+        pub use crate::lint::rule_ids::*;
         pub use crate::lint::{
-            ASCIIDOC_FILE_LINK, ATTRIBUTE_EXPANSION, DUPLICATE_ANCHOR, DUPLICATE_HEADING_ID,
-            EXCESSIVE_BLANK_LINES, HEADING_MARKER_SPACE, INCONSISTENT_LIST, INVALID_ANCHOR,
-            INVALID_ATTRIBUTE, INVALID_CATALOG, INVALID_CROSS_REFERENCE,
-            INVALID_DOCUMENT_STRUCTURE, INVALID_HEADING_LEVEL, INVALID_LIST_PRESENTATION,
-            INVALID_STEM, INVALID_TABLE, INVALID_URL_SCHEME, LINE_TOO_LONG, LINT_RULES, LintConfig,
-            LintError, LintRuleDescriptor, LintRuleId, MACRO_BOUNDARY, MISSING_SOURCE_LANGUAGE,
-            MONOSPACE_BOUNDARY, NESTING_LIMIT_EXCEEDED, NON_ASCIIDOC_XREF, PROTECTED_ATTRIBUTE,
-            RuleSettings, TRAILING_WHITESPACE, UNCLOSED_BLOCK, UNCLOSED_INLINE,
-            UNDEFINED_ATTRIBUTE, UNPROCESSED_DIRECTIVE, UNRESOLVED_CROSS_REFERENCE,
-            UNUSED_ATTRIBUTE, lint_analysis, lint_rule,
+            LINT_RULES, LintConfig, LintError, LintRuleDescriptor, LintRuleId, RuleSettings,
+            lint_analysis, lint_rule,
         };
     }
     pub mod formatter {

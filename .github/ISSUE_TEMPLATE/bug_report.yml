@@ -2,11 +2,6 @@ name: 不具合報告
 description: AdocWeaveの動作上の問題を報告します
 title: "[不具合] "
 body:
-  - type: markdown
-    attributes:
-      value: |
-        報告ありがとうございます。再現に必要な情報を記載してください。
-
   - type: checkboxes
     id: existing-issue
     attributes:
@@ -23,9 +18,14 @@ body:
       options:
         - CLI
         - Language Server
+        - VS Code拡張
         - Zed拡張
         - Rust API
         - WebAssembly・Web Worker
+        - textlintプラグイン
+        - スライド用補助パッケージ
+        - 配布・導入
+        - ドキュメント
         - その他
     validations:
       required: true
@@ -34,8 +34,7 @@ body:
     id: version
     attributes:
       label: バージョン
-      description: "`adocweave --version --json`などで確認したバージョンまたはcommitを記載してください。"
-      placeholder: "v0.10.1"
+      description: "`adocweave --version --json`などで確認したバージョンまたはコミットを記載してください。"
     validations:
       required: true
 
@@ -43,12 +42,7 @@ body:
     id: environment
     attributes:
       label: 実行環境
-      description: OS、architecture、導入方法、関連するツールのバージョンを記載してください。
-      placeholder: |
-        OS:
-        architecture:
-        導入方法:
-        関連ツール:
+      description: OS、CPUの種類、導入方法、関連するツールのバージョンを記載してください。
     validations:
       required: true
 
@@ -57,10 +51,6 @@ body:
     attributes:
       label: 再現手順
       description: 可能なら、問題を再現できる最小の入力と実行コマンドを記載してください。秘密情報は含めないでください。
-      placeholder: |
-        1. 次の文書を保存する
-        2. 次のコマンドを実行する
-        3. 問題が発生する
     validations:
       required: true
 
@@ -69,9 +59,6 @@ body:
     attributes:
       label: 期待する動作・結果
       description: 同じ入力や操作に対して期待する動作と結果を、具体例で記載してください。
-      placeholder: |
-        期待する動作:
-        期待する出力または結果:
     validations:
       required: true
 
@@ -79,10 +66,7 @@ body:
     id: actual
     attributes:
       label: 現在の動作・結果
-      description: 再現手順に対する現在の動作と結果を、具体例で記載してください。終了codeがある場合は併記してください。
-      placeholder: |
-        現在の動作:
-        現在の出力または結果:
+      description: 再現手順に対する現在の動作と結果を、具体例で記載してください。終了コードがある場合は併記してください。
     validations:
       required: true
 
