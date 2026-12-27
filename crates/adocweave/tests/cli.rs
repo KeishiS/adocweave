@@ -317,18 +317,19 @@ fn analysis_resource_count_includes_root_and_includes() {
     )
     .expect("included document");
 
-    let output = adocweave()
-        .current_dir(root.path())
-        .args(["check", "root.adoc"])
-        .output()
-        .expect("command");
-
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("file limit"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    for command in ["check", "convert", "format", "view", "symbols"] {
+        let output = adocweave()
+            .current_dir(root.path())
+            .args([command, "root.adoc"])
+            .output()
+            .expect("command");
+        assert_eq!(output.status.code(), Some(4), "{command}: {output:?}");
+        assert!(output.stdout.is_empty(), "{command}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("file limit"),
+            "{command}: {output:?}"
+        );
+    }
 }
 
 #[test]
@@ -2971,6 +2972,39 @@ fn local_target_check_accepts_every_supported_fixture_kind() {
         String::from_utf8_lossy(&output.stdout)
     );
     assert_eq!(output.stdout, b"[]");
+}
+
+#[test]
+fn local_target_inspection_does_not_mix_valid_and_unverifiable_references() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("README.adoc"), "Guide\n").unwrap();
+    let valid = "image::README.adoc[]";
+    let invalid = "image::README.adoc?{missing}[]";
+    for (first, second, line) in [(valid, invalid, 3), (invalid, valid, 1)] {
+        let input = format!("{first}\n\n{second}\n");
+        let output = run_with_stdin(
+            &[
+                "check",
+                "--no-config",
+                "--project-root",
+                root.path().to_str().unwrap(),
+                "--summary",
+                "--format",
+                "json",
+                "-",
+            ],
+            input.as_bytes(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("errors=1,"));
+        let records: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let mut errors = records.iter().filter(|item| item["severity"] == "error");
+        let error = errors.next().expect("unverifiable reference");
+        assert_eq!(error["code"], "local-target-unverifiable");
+        assert_eq!(error["target"], "README.adoc?{missing}");
+        assert_eq!(error["line"], line);
+        assert!(errors.next().is_none());
+    }
 }
 
 #[test]

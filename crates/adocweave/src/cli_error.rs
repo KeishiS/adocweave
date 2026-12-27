@@ -48,7 +48,6 @@ pub(crate) enum CliError {
     ProjectLimit(adocweave_project::ProjectLimit),
     ProjectPrimary(adocweave_project::ProjectTargetError),
     ProjectTarget(adocweave_project::ProjectTargetError),
-    ProjectExpansion(adocweave_project::ProjectExpansionError),
     Serialize(String),
 }
 
@@ -127,7 +126,10 @@ impl fmt::Display for CliError {
                 )
             }
             Self::ProjectPrimary(source) => source.fmt(formatter),
-            Self::ProjectTarget(ProjectTargetError::Read(source)) => match source.code {
+            Self::ProjectTarget(
+                ProjectTargetError::Read(source)
+                | ProjectTargetError::Expansion(ProjectExpansionError::Resource(source)),
+            ) => match source.code {
                 ProjectResourceErrorCode::Missing => {
                     write!(formatter, "could not read input: {source}")
                 }
@@ -140,7 +142,10 @@ impl fmt::Display for CliError {
                 ),
                 _ => write!(formatter, "could not read input: {source}"),
             },
-            Self::ProjectTarget(ProjectTargetError::Incomplete(limit)) => match limit {
+            Self::ProjectTarget(
+                ProjectTargetError::Incomplete(limit)
+                | ProjectTargetError::Expansion(ProjectExpansionError::Incomplete(limit)),
+            ) => match limit {
                 ProjectLimit::Files { limit } => {
                     write!(formatter, "filesystem file limit exceeded: {limit}")
                 }
@@ -153,32 +158,6 @@ impl fmt::Display for CliError {
                 _ => limit.fmt(formatter),
             },
             Self::ProjectTarget(source) => source.fmt(formatter),
-            Self::ProjectExpansion(ProjectExpansionError::Resource(source)) => match source.code {
-                ProjectResourceErrorCode::Missing => {
-                    write!(formatter, "could not read input: {source}")
-                }
-                ProjectResourceErrorCode::OutsideAuthority => {
-                    write!(formatter, "unsafe include target: {source}")
-                }
-                ProjectResourceErrorCode::ReadFailed => write!(
-                    formatter,
-                    "could not read input: {source}; symbolic links and non-regular files are not accepted"
-                ),
-                _ => write!(formatter, "could not read input: {source}"),
-            },
-            Self::ProjectExpansion(ProjectExpansionError::Incomplete(limit)) => match limit {
-                ProjectLimit::Files { limit } => {
-                    write!(formatter, "filesystem file limit exceeded: {limit}")
-                }
-                ProjectLimit::ResourceBytes { .. } => {
-                    formatter.write_str("analysis snapshot single-resource byte limit exceeded")
-                }
-                ProjectLimit::ReadBytes { .. } => {
-                    formatter.write_str("analysis snapshot total byte limit exceeded")
-                }
-                _ => limit.fmt(formatter),
-            },
-            Self::ProjectExpansion(source) => source.fmt(formatter),
             Self::Serialize(message) => {
                 write!(formatter, "cannot serialize diagnostics: {message}")
             }
@@ -199,7 +178,6 @@ impl Error for CliError {
             Self::ProjectLimit(source) => Some(source),
             Self::ProjectPrimary(source) => Some(source),
             Self::ProjectTarget(source) => Some(source),
-            Self::ProjectExpansion(source) => Some(source),
             Self::Usage(_)
             | Self::Serialize(_)
             | Self::InvalidUtf8 { .. }
@@ -233,9 +211,12 @@ impl CliError {
             | Self::Project(adocweave_project::ProjectError::Authority(_))
             | Self::ProjectPrimary(adocweave_project::ProjectTargetError::Read(_))
             | Self::ProjectTarget(adocweave_project::ProjectTargetError::Read(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Resource(_)) => {
-                CliExitCode::InputOutput
-            }
+            | Self::ProjectTarget(ProjectTargetError::Expansion(
+                ProjectExpansionError::Resource(_),
+            ))
+            | Self::ProjectPrimary(ProjectTargetError::Expansion(
+                ProjectExpansionError::Resource(_),
+            )) => CliExitCode::InputOutput,
             Self::Project(adocweave_project::ProjectError::TargetSelection(_))
             | Self::Project(adocweave_project::ProjectError::InvalidInput(_)) => CliExitCode::Usage,
             // A configured bound was reached, so the work stopped rather than
@@ -245,22 +226,30 @@ impl CliError {
             | Self::Project(adocweave_project::ProjectError::Limit(_))
             | Self::ProjectPrimary(adocweave_project::ProjectTargetError::Incomplete(_))
             | Self::ProjectTarget(adocweave_project::ProjectTargetError::Incomplete(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Incomplete(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Projection(_))
+            | Self::ProjectTarget(ProjectTargetError::Expansion(
+                ProjectExpansionError::Incomplete(_) | ProjectExpansionError::Projection(_),
+            ))
+            | Self::ProjectPrimary(ProjectTargetError::Expansion(
+                ProjectExpansionError::Incomplete(_) | ProjectExpansionError::Projection(_),
+            ))
             | Self::ProjectPrimary(ProjectTargetError::Parse(ProjectParseError::LimitExceeded {
                 ..
             }))
             | Self::ProjectTarget(ProjectTargetError::Parse(ProjectParseError::LimitExceeded {
                 ..
             }))
-            | Self::ProjectExpansion(ProjectExpansionError::Parse(
+            | Self::ProjectTarget(ProjectTargetError::Expansion(ProjectExpansionError::Parse(
                 ProjectParseError::LimitExceeded { .. },
-            )) => CliExitCode::LimitExceeded,
-            Self::ProjectExpansion(ProjectExpansionError::Preprocess(error))
-                if is_preprocess_limit(error.kind) =>
-            {
-                CliExitCode::LimitExceeded
-            }
+            )))
+            | Self::ProjectPrimary(ProjectTargetError::Expansion(ProjectExpansionError::Parse(
+                ProjectParseError::LimitExceeded { .. },
+            ))) => CliExitCode::LimitExceeded,
+            Self::ProjectTarget(ProjectTargetError::Expansion(
+                ProjectExpansionError::Preprocess(error),
+            ))
+            | Self::ProjectPrimary(ProjectTargetError::Expansion(
+                ProjectExpansionError::Preprocess(error),
+            )) if is_preprocess_limit(error.kind) => CliExitCode::LimitExceeded,
             // The document itself is the problem, which is what a diagnostic
             // reports. Everything left describes the document or the analysis of
             // it, so it shares the status diagnostics use.
@@ -274,11 +263,8 @@ impl CliError {
             | Self::ProjectPrimary(adocweave_project::ProjectTargetError::EditConflict(_))
             | Self::ProjectTarget(adocweave_project::ProjectTargetError::Parse(_))
             | Self::ProjectTarget(adocweave_project::ProjectTargetError::EditConflict(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Options(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Preprocess(_))
-            | Self::ProjectExpansion(adocweave_project::ProjectExpansionError::Parse(_)) => {
-                CliExitCode::Diagnostics
-            }
+            | Self::ProjectTarget(ProjectTargetError::Expansion(_))
+            | Self::ProjectPrimary(ProjectTargetError::Expansion(_)) => CliExitCode::Diagnostics,
         }
     }
 }
@@ -299,21 +285,6 @@ fn is_preprocess_limit(kind: PreprocessErrorKind) -> bool {
             | PreprocessErrorKind::NodeLimit
             | PreprocessErrorKind::SourceMapLimit
     )
-}
-
-pub(crate) fn convert_error(error: commands::convert::Error) -> CliError {
-    match error {
-        commands::convert::Error::Html(source) => html_policy_error(source),
-        commands::convert::Error::Position(source) => CliError::Position(source),
-        commands::convert::Error::Serialize(message) => CliError::Serialize(message),
-    }
-}
-
-pub(crate) fn check_error(error: commands::check::Error) -> CliError {
-    match error {
-        commands::check::Error::Position(source) => CliError::Position(source),
-        commands::check::Error::Serialize(message) => CliError::Serialize(message),
-    }
 }
 
 pub(crate) fn format_error(error: commands::format::Error) -> CliError {

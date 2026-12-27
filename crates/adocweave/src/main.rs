@@ -13,7 +13,6 @@ mod diagnostic_output;
 mod exit_code;
 mod file_workflow;
 mod highlight;
-mod local_target;
 mod pager;
 mod preview;
 mod project_command;

@@ -40,7 +40,7 @@ pub struct Layout {
 /// Accumulate structural checks for one project request. The same file may
 /// be an explicit target and be included by another target at the same time.
 #[derive(Default)]
-pub struct Diagnostics {
+pub(crate) struct Diagnostics {
     seen: BTreeSet<(
         Option<adocweave_core::SourceId>,
         TextRange,
@@ -52,7 +52,11 @@ pub struct Diagnostics {
 impl Diagnostics {
     /// Only an explicit CLI selection or a document header opts in. Ordinary
     /// documents can use roles called "columns" and "notes" without constraints.
-    pub fn check(&mut self, input: &PreprocessedAnalysis, force: bool) -> Vec<ProjectedDiagnostic> {
+    pub(crate) fn check(
+        &mut self,
+        input: &PreprocessedAnalysis,
+        force: bool,
+    ) -> Vec<ProjectedDiagnostic> {
         let analysis = &input.analysis;
         let header_end = analysis.document().header().end;
         if !force

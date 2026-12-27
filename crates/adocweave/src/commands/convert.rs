@@ -4,19 +4,14 @@ use std::fmt::Write as _;
 use adocweave_core::output::diagnostics::Diagnostic;
 use adocweave_core::output::html::{HtmlOutput, RenderPolicy};
 use adocweave_core::preprocess::{ExpandedRange, OriginRange, PreprocessedAnalysis, SourceOrigin};
-use adocweave_core::text::{PositionEncoding, SourceDocument, TextSize};
+use adocweave_core::text::TextSize;
 
-use crate::check_output::{DiagnosticCounts, ProjectSourceView};
+use crate::check_output::{DiagnosticCounts, ProjectSourceView, SourceLocations};
+use crate::cli_error::{CliError, html_policy_error};
 
 use super::html_policy;
 
-#[derive(Debug)]
-pub(crate) enum Error {
-    Html(html_policy::Error),
-    Position(adocweave_core::text::PositionError),
-    Serialize(String),
-}
-
+#[derive(Default)]
 pub(crate) struct DiagnosticReport {
     pub(crate) output: String,
     pub(crate) counts: DiagnosticCounts,
@@ -25,70 +20,74 @@ pub(crate) struct DiagnosticReport {
 pub(crate) fn render_analysis(
     analysis: &adocweave_core::Analysis,
     render_policy: &RenderPolicy,
-) -> Result<HtmlOutput, Error> {
-    html_policy::render_checked(analysis.document(), render_policy).map_err(Error::Html)
+) -> Result<HtmlOutput, CliError> {
+    html_policy::render_checked(analysis.document(), render_policy).map_err(html_policy_error)
 }
 
 pub(crate) fn render_diagnostics(
     analysis: &PreprocessedAnalysis,
     diagnostics: &[Diagnostic],
     sources: &BTreeMap<adocweave_core::SourceId, ProjectSourceView<'_>>,
-) -> Result<DiagnosticReport, Error> {
-    let mut output = String::new();
-    let mut counts = DiagnosticCounts::default();
+) -> Result<DiagnosticReport, CliError> {
+    let mut locations = SourceLocations::new(analysis, sources);
+    let mut report = DiagnosticReport::default();
     for diagnostic in diagnostics {
-        let mut origins = analysis
-            .document
-            .origins_for_range(ExpandedRange::new(diagnostic.range));
-        // An empty document has no source-map segments, but diagnostics at
-        // its start still belong to the primary source.
-        if origins.is_empty()
-            && analysis.document.source.is_empty()
-            && diagnostic.range.is_empty()
-            && diagnostic.range.start() == TextSize::ZERO
-        {
-            origins.push(SourceOrigin {
-                source_id: analysis.analysis.source_id().cloned(),
-                range: OriginRange::new(diagnostic.range),
-            });
-        }
+        report.push(&mut locations, diagnostic, None)?;
+    }
+    Ok(report)
+}
+
+impl DiagnosticReport {
+    /// Project a renderer's expanded range once; project checks already have origins.
+    pub(crate) fn push(
+        &mut self,
+        locations: &mut SourceLocations<'_>,
+        diagnostic: &Diagnostic,
+        projected: Option<&[SourceOrigin]>,
+    ) -> Result<(), CliError> {
+        let mut mapped;
+        let origins = if let Some(origins) = projected {
+            origins
+        } else {
+            let input = locations.analysis;
+            mapped = input
+                .document
+                .origins_for_range(ExpandedRange::new(diagnostic.range));
+            // An empty input has no source-map segments.
+            if mapped.is_empty()
+                && input.document.source.is_empty()
+                && diagnostic.range.is_empty()
+                && diagnostic.range.start() == TextSize::ZERO
+            {
+                mapped.push(SourceOrigin {
+                    source_id: input.analysis.source_id().cloned(),
+                    range: OriginRange::new(diagnostic.range),
+                });
+            }
+            &mapped
+        };
         if origins.is_empty() {
-            return Err(Error::Serialize(
+            return Err(CliError::Serialize(
                 "render diagnostic has no original source range".to_owned(),
             ));
         }
         for origin in origins {
-            let source_id = origin
-                .source_id
-                .as_ref()
-                .or_else(|| analysis.analysis.source_id());
-            let view = source_id
-                .and_then(|source_id| sources.get(source_id))
-                .ok_or_else(|| {
-                    Error::Serialize(format!(
-                        "project result has no source body for {}",
-                        source_id.map_or("<unknown>", adocweave_core::SourceId::as_str)
-                    ))
-                })?;
-            let source = SourceDocument::new(view.source).map_err(Error::Position)?;
-            let position = source
-                .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
-                .map_err(Error::Position)?;
-            counts.add(diagnostic.severity);
+            let (name, position) = locations.locate(origin)?;
+            self.counts.add(diagnostic.severity);
             writeln!(
-                output,
+                self.output,
                 "{}:{}:{}: {}[{}]: {}",
-                view.display_id,
+                name,
                 position.line + 1,
                 position.character + 1,
                 diagnostic.severity.as_str(),
                 diagnostic.code.as_str(),
-                diagnostic.message,
+                diagnostic.message
             )
             .expect("writing to a String cannot fail");
         }
+        Ok(())
     }
-    Ok(DiagnosticReport { output, counts })
 }
 
 #[cfg(test)]
@@ -216,7 +215,7 @@ mod tests {
 
         assert!(matches!(
             render_diagnostics(&analysis, &output.diagnostics, &sources(source)),
-            Err(Error::Serialize(message)) if message == "render diagnostic has no original source range"
+            Err(CliError::Serialize(message)) if message == "render diagnostic has no original source range"
         ));
     }
 }

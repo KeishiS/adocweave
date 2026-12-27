@@ -12,6 +12,7 @@ xref:../../../CONTRIBUTING.adoc[開発ガイド]で確認できます。
 * xref:0004-joint-syntax-and-fact-recognition.adoc[0004　構文と原文情報の同時認識]
 * xref:0010-position-dependent-document-attributes.adoc[0010　記述位置ごとの属性の解決]
 * xref:0024-include-processing-by-default.adoc[0024　includeの既定の動作]
+* xref:0058-project-purpose.adoc[0058　処理の目的と診断の位置]
 * xref:0055-shared-settings.adoc[0055　プロジェクトとWebAssemblyで共用する設定]
 * xref:0045-project-owned-configuration.adoc[0045　プロジェクト設定の決定]（一部有効）
 * xref:0046-project-owned-local-filesystem.adoc[0046　ローカルファイルの読み書き]

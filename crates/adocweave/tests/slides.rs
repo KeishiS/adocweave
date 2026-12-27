@@ -3098,3 +3098,38 @@ fn check_slide_selection_is_explicit_and_needs_no_assets_or_helper() {
             .contains("empty.adoc:1:1: error[slides-empty-deck]")
     );
 }
+
+#[test]
+fn slide_diagnostics_keep_output_checks_and_respect_disabled_local_reference_lint() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "talk.adoc",
+        "= Talk\n\n== Slide\n\n<<missing>> footnote:[<<inside>>] link:javascript:alert(1)[unsafe]\n",
+    );
+    for enabled in [true, false] {
+        let config = serde_json::json!({
+            "schemaVersion":3,
+            "settings":{"lint":{"rules":{"unresolved-cross-reference":{"enabled":enabled}}}}
+        });
+        write(root, ".adocweave.json", &config.to_string());
+        let output = convert(root, &["talk.adoc", "--to", "revealjs", "--single-file"]);
+        success(&output);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr.matches("[unresolved-cross-reference]").count(),
+            if enabled { 2 } else { 1 },
+            "{stderr}"
+        );
+        assert_eq!(
+            stderr.matches("[invalid-url-scheme]").count(),
+            2,
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("configured policy") && stderr.contains("render policy"),
+            "{stderr}"
+        );
+    }
+}

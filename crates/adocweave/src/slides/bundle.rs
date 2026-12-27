@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use adocweave_core::output::diagnostics::{Diagnostic, Severity, sort_diagnostics};
-use adocweave_core::output::html::{HtmlRegionError, HtmlSlidePlan};
+use adocweave_core::output::html::{HtmlRegionError, HtmlSlidePlan, checked_during_analysis};
 use adocweave_core::preprocess::PreprocessedAnalysis;
 use adocweave_core::resolution::RenderInputs;
 use adocweave_core::{CancellationCheck, OutputLimits};
@@ -62,12 +62,12 @@ pub(super) type Stage<T> = Result<T, Failure>;
 
 pub(crate) enum Failure {
     Diagnostics,
-    Error(CliError),
+    Error(Box<CliError>),
 }
 
 impl From<CliError> for Failure {
     fn from(error: CliError) -> Self {
-        Self::Error(error)
+        Self::Error(Box::new(error))
     }
 }
 
@@ -320,7 +320,7 @@ fn host<T>(result: helper::HostResult<T>, diagnostics: &mut Vec<Diagnostic>) -> 
             problem(diagnostics, error.code, &error.message, range);
             Failure::Diagnostics
         } else {
-            Failure::Error(CliError::Slides(error.to_string()))
+            CliError::Slides(error.to_string()).into()
         }
     })
 }
@@ -543,14 +543,9 @@ impl Generation<'_> {
         let mut rendered = deck
             .render(plan, output.audience(), &policy, &body, &notes, limits)
             .map_err(|error| render_error(error, &mut self.diagnostics))?;
-        let known = self
-            .diagnostics
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<BTreeSet<_>>();
         rendered
             .diagnostics
-            .retain(|item| !known.contains(item.id.as_str()));
+            .retain(|item| !checked_during_analysis(&self.preprocessed.analysis, item));
         self.diagnostics.extend(rendered.diagnostics);
         check(&self.diagnostics)?;
         Ok((rendered.html, files))
@@ -631,10 +626,11 @@ fn helper_diagnostics(
 fn render_error(error: HtmlRegionError, diagnostics: &mut Vec<Diagnostic>) -> Failure {
     let (code, range) = match &error {
         HtmlRegionError::OutputLimit { limit, actual } => {
-            return Failure::Error(CliError::OutputLimit {
+            return CliError::OutputLimit {
                 limit: *limit,
                 actual: *actual as u64,
-            });
+            }
+            .into();
         }
         HtmlRegionError::GeneratedIdCollision { range, .. } => {
             ("slides-generated-id-collision", *range)
@@ -645,7 +641,7 @@ fn render_error(error: HtmlRegionError, diagnostics: &mut Vec<Diagnostic>) -> Fa
         HtmlRegionError::ReferenceOutsideScope { range } => {
             ("slides-reference-outside-scope", *range)
         }
-        _ => return Failure::Error(CliError::Slides(error.to_string())),
+        _ => return CliError::Slides(error.to_string()).into(),
     };
     problem(diagnostics, code, &error.to_string(), range);
     Failure::Diagnostics

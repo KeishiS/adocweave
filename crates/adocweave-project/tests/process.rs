@@ -5,11 +5,11 @@ use std::sync::Arc;
 use adocweave_core::preprocess::PreprocessErrorKind;
 use adocweave_core::{NeverCancel, SourceId};
 use adocweave_project::{
-    ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectError,
-    ProjectExpansionError, ProjectLimit, ProjectLimits, ProjectRequest, ProjectResourceErrorCode,
-    ProjectResourceFailure, ProjectResourceKind, ProjectResourceLimits, ProjectResourceOutcome,
-    ProjectResourceSelection, ProjectSource, ProjectTarget, ProjectTargetError,
-    TargetSelectionError, process as process_project,
+    ProjectAnalysis, ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection,
+    ProjectError, ProjectExpansionError, ProjectLimit, ProjectLimits, ProjectPurpose,
+    ProjectRequest, ProjectResourceErrorCode, ProjectResourceFailure, ProjectResourceKind,
+    ProjectResourceLimits, ProjectResourceOutcome, ProjectSource, ProjectTarget,
+    ProjectTargetError, TargetSelectionError, process as process_project,
 };
 
 fn process(request: ProjectRequest) -> adocweave_project::ProjectOutcome {
@@ -23,8 +23,7 @@ fn request(root: &Path, targets: Vec<ProjectTarget>) -> ProjectRequest {
         sources: Vec::new(),
         config: ProjectConfigSelection::Discover,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: ProjectResourceSelection {
+        purpose: ProjectPurpose::Inspect {
             local_targets: true,
             stylesheets: true,
         },
@@ -73,12 +72,20 @@ fn target_path_ends(target: &adocweave_project::ProjectTargetResult, suffix: &st
 
 fn expansion(
     target: &adocweave_project::ProjectTargetResult,
-) -> &Result<adocweave_project::ProjectExpandedAnalysis, ProjectExpansionError> {
-    &target
-        .analysis
-        .as_ref()
-        .expect("the primary source remains analyzed")
-        .expanded
+) -> Result<&adocweave_project::ProjectExpandedAnalysis, &ProjectExpansionError> {
+    match &target.analysis {
+        Ok(ProjectAnalysis::Inspected { expanded, .. }) => expanded.as_deref(),
+        Ok(ProjectAnalysis::Checked(analysis)) => Ok(analysis),
+        Err(ProjectTargetError::Expansion(error)) => Err(error),
+        other => panic!("expected an inspection or checks, got {other:?}"),
+    }
+}
+
+fn primary_analysis(target: &adocweave_project::ProjectTargetResult) -> &adocweave_core::Analysis {
+    let Ok(ProjectAnalysis::Inspected { primary, .. }) = &target.analysis else {
+        panic!("the original source should remain available");
+    };
+    primary
 }
 
 #[test]
@@ -112,11 +119,8 @@ fn processes_discovered_config_include_stylesheet_and_local_target() {
         .iter()
         .find(|target| target_path_ends(target, "guide.adoc"))
         .expect("guide is selected");
-    let analysis = guide.analysis.as_ref().expect("guide is analyzed");
     assert!(
-        analysis
-            .expanded
-            .as_ref()
+        expansion(guide)
             .expect("include expansion succeeds")
             .preprocessed
             .document
@@ -246,7 +250,10 @@ fn unselected_local_targets_do_not_expand_the_include_roots() {
         root,
         vec![ProjectTarget::Path(PathBuf::from("docs/guide.adoc"))],
     );
-    unselected.resource_selection.local_targets = false;
+    unselected.purpose = ProjectPurpose::Inspect {
+        local_targets: false,
+        stylesheets: true,
+    };
     let result = process(unselected).expect("project processing remains target-local");
     assert!(expansion(&result.targets[0]).is_err());
 
@@ -341,12 +348,7 @@ fn processing_iteration_limit_returns_incomplete_target() {
         ))
     ));
     assert_eq!(
-        result.targets[0]
-            .analysis
-            .as_ref()
-            .expect("primary analysis remains available")
-            .primary
-            .source(),
+        primary_analysis(&result.targets[0]).source(),
         "include::part.adoc[]\n"
     );
 }
@@ -367,15 +369,9 @@ fn missing_include_keeps_the_primary_analysis() {
 
     let result = process(request).expect("missing include remains target-local");
     let target = &result.targets[0];
-    let analysis = target
-        .analysis
-        .as_ref()
-        .expect("the primary source remains analyzed");
-    assert_eq!(
-        analysis.primary.source(),
-        "= Guide\n\ninclude::missing.adoc[]\n"
-    );
-    let error = match &analysis.expanded {
+    let analysis = primary_analysis(target);
+    assert_eq!(analysis.source(), "= Guide\n\ninclude::missing.adoc[]\n");
+    let error = match expansion(target) {
         Err(ProjectExpansionError::Preprocess(error)) => error,
         other => panic!("unexpected expansion result: {other:?}"),
     };
@@ -415,14 +411,11 @@ fn include_outside_configured_roots_keeps_the_primary_analysis() {
     ))
     .expect("rejected include remains target-local");
     let target = &result.targets[0];
-    let analysis = target
-        .analysis
-        .as_ref()
-        .expect("the primary source remains analyzed");
-    assert_eq!(analysis.primary.source(), "include::outside.adoc[]\n");
+    let analysis = primary_analysis(target);
+    assert_eq!(analysis.source(), "include::outside.adoc[]\n");
     assert!(matches!(
-        analysis.expanded,
-        Err(ProjectExpansionError::Resource(ref error))
+        expansion(target),
+        Err(ProjectExpansionError::Resource(error))
             if error.code == ProjectResourceErrorCode::OutsideAuthority
     ));
     assert!(target.write.is_none());
@@ -785,12 +778,7 @@ fn external_primary_resolves_relative_include_from_its_own_authority() {
     request.overrides.include = Some(true);
     let result = process(request).expect("external primary is processed");
     assert!(
-        result.targets[0]
-            .analysis
-            .as_ref()
-            .expect("analysis succeeds")
-            .expanded
-            .as_ref()
+        expansion(&result.targets[0])
             .expect("include expansion succeeds")
             .preprocessed
             .document
@@ -824,12 +812,7 @@ fn non_utf8_parent_resolves_relative_include_without_lossy_paths() {
     request.overrides.include = Some(true);
     let result = process(request).expect("processing succeeds");
     assert!(
-        result.targets[0]
-            .analysis
-            .as_ref()
-            .expect("analysis succeeds")
-            .expanded
-            .as_ref()
+        expansion(&result.targets[0])
             .expect("include expansion succeeds")
             .preprocessed
             .document
@@ -1460,16 +1443,12 @@ fn local_target_limit_remains_a_projected_diagnostic() {
     .expect("configured limit remains target-local");
     assert!(result.targets[0].analysis.is_ok());
     assert!(
-        result.targets[0]
-            .analysis
-            .as_ref()
-            .expect("local-target limit keeps the analysis usable")
-            .expanded
-            .as_ref()
+        expansion(&result.targets[0])
             .expect("include expansion succeeds")
-            .local_target_diagnostics
+            .project_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.diagnostic.code.as_str() == "local-target-limit-exceeded")
+            .any(|diagnostic| diagnostic.projected.diagnostic.code.as_str()
+                == "local-target-limit-exceeded")
     );
     assert!(result.targets[0].resources.iter().any(|resource| {
         resource.kind == ProjectResourceKind::LocalTarget
@@ -1502,16 +1481,10 @@ fn include_observations_share_the_local_target_inspection_limit() {
         vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))],
     ))
     .expect("include and inspection limits remain target-local");
-    let analysis = result.targets[0]
-        .analysis
-        .as_ref()
-        .expect("include remains within the document-processing limit")
-        .expanded
-        .as_ref()
-        .expect("include expansion succeeds");
-    assert!(analysis.local_target_diagnostics.iter().any(|diagnostic| {
-        diagnostic.diagnostic.code.as_str() == "local-target-limit-exceeded"
-            && diagnostic.target == "asset.dat"
+    let analysis = expansion(&result.targets[0]).expect("include expansion succeeds");
+    assert!(analysis.project_diagnostics.iter().any(|diagnostic| {
+        diagnostic.projected.diagnostic.code.as_str() == "local-target-limit-exceeded"
+            && diagnostic.target.as_deref() == Some("asset.dat")
     }));
 }
 
@@ -1597,7 +1570,11 @@ fn file_and_pathless_targets_share_config_and_count_each_source_once() {
             .sources
             .push(ProjectSource::memory(id, root.to_owned(), original));
         request.config = ProjectConfigSelection::Disabled;
-        request.apply_safe_fixes = true;
+        request.purpose = ProjectPurpose::Check {
+            fix: true,
+            slides: false,
+            xref_anchors: false,
+        };
         request.limits.max_output_bytes = limit;
         process(request).expect("processing succeeds")
     };
@@ -1658,15 +1635,12 @@ fn include_output_limit_keeps_only_the_primary_analysis() {
 
     let result = process(request).expect("request remains coherent");
     let target = &result.targets[0];
-    let analysis = target
-        .analysis
-        .as_ref()
-        .expect("the primary analysis fits the output limit");
-    assert_eq!(analysis.primary.source(), primary);
+    let analysis = primary_analysis(target);
+    assert_eq!(analysis.source(), primary);
     assert!(matches!(
-        analysis.expanded,
+        expansion(target),
         Err(ProjectExpansionError::Incomplete(ProjectLimit::OutputBytes { limit }))
-            if limit == u32::try_from(primary.len() + 32).expect("small fixture")
+            if *limit == u32::try_from(primary.len() + 32).expect("small fixture")
     ));
     assert!(target.write.is_none());
     assert!(target.resources.iter().any(|resource| matches!(
@@ -2414,5 +2388,56 @@ fn stylesheet_and_local_target_symlinks_are_retained_as_failures() {
     assert_eq!(
         local_target_observation.kind,
         adocweave_project::ProjectObservationKind::Existence
+    );
+}
+
+#[test]
+fn cross_document_checks_reuse_local_inspections_without_reading_any_more_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(
+        root.join("source.adoc"),
+        "xref:selected.adoc#missing[] xref:other.adoc#unknown[]\n",
+    );
+    write(root.join("selected.adoc"), "= Selected\n");
+    fs::write(root.join("other.adoc"), [0xff]).unwrap();
+    let mut input = request(
+        root,
+        vec![
+            ProjectTarget::Path("source.adoc".into()),
+            ProjectTarget::Path("selected.adoc".into()),
+        ],
+    );
+    input.config = ProjectConfigSelection::Disabled;
+    input.overrides.local_target_project_root = Some(root.into());
+    let run = |xref_anchors| {
+        let mut request = input.clone();
+        request.purpose = ProjectPurpose::Check {
+            fix: false,
+            slides: false,
+            xref_anchors,
+        };
+        process(request).unwrap()
+    };
+    let plain = run(false);
+    let checked = run(true);
+    assert_eq!(plain.usage, checked.usage);
+    for (before, after) in plain.targets.iter().zip(&checked.targets) {
+        assert_eq!(before.resources, after.resources);
+    }
+    assert!(
+        expansion(&plain.targets[1])
+            .unwrap()
+            .project_diagnostics
+            .is_empty()
+    );
+    let codes: Vec<_> = expansion(&checked.targets[1])
+        .unwrap()
+        .diagnostics()
+        .map(|(d, _)| d.diagnostic.code.as_str())
+        .collect();
+    assert_eq!(
+        codes,
+        ["missing-reference-anchor", "unchecked-reference-anchor"]
     );
 }

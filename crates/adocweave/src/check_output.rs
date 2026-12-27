@@ -1,10 +1,70 @@
 //! Stable diagnostic output and CI failure contracts.
 
+use crate::cli_error::CliError;
+use adocweave_core::SourceId;
 use adocweave_core::output::diagnostics as diagnostic;
+use adocweave_core::preprocess::{PreprocessedAnalysis, SourceOrigin};
+use adocweave_core::text::{Position, PositionEncoding, SourceDocument};
+use std::collections::{BTreeMap, btree_map::Entry};
 
 pub(crate) struct ProjectSourceView<'source> {
     pub(crate) display_id: String,
     pub(crate) source: &'source str,
+}
+
+/// Build at most one position index per original file, on first use.
+pub(crate) struct SourceLocations<'a> {
+    pub(crate) analysis: &'a PreprocessedAnalysis,
+    sources: &'a BTreeMap<SourceId, ProjectSourceView<'a>>,
+    indexes: BTreeMap<&'a SourceId, SourceDocument>,
+}
+
+impl<'a> SourceLocations<'a> {
+    pub(crate) fn new(
+        analysis: &'a PreprocessedAnalysis,
+        sources: &'a BTreeMap<SourceId, ProjectSourceView<'a>>,
+    ) -> Self {
+        Self {
+            analysis,
+            sources,
+            indexes: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn source(
+        &self,
+        origin: &SourceOrigin,
+    ) -> Result<(&'a SourceId, &'a ProjectSourceView<'a>), CliError> {
+        let source = origin
+            .source_id
+            .as_ref()
+            .or_else(|| self.analysis.analysis.source_id());
+        source
+            .and_then(|id| self.sources.get_key_value(id))
+            .ok_or_else(|| {
+                CliError::Serialize(format!(
+                    "project result has no source body for {}",
+                    source.map_or("<unknown>", SourceId::as_str)
+                ))
+            })
+    }
+
+    pub(crate) fn locate(
+        &mut self,
+        origin: &SourceOrigin,
+    ) -> Result<(&'a str, Position), CliError> {
+        let (id, view) = self.source(origin)?;
+        let index = match self.indexes.entry(id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                entry.insert(SourceDocument::new(view.source).map_err(CliError::Position)?)
+            }
+        };
+        let at = index
+            .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
+            .map_err(CliError::Position)?;
+        Ok((&view.display_id, at))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, clap::ValueEnum)]
@@ -42,10 +102,6 @@ impl DiagnosticCounts {
         }
     }
 
-    pub(crate) fn add_host_errors(&mut self, count: usize) {
-        self.errors += count;
-    }
-
     pub(crate) const fn fails(self, threshold: FailOn) -> bool {
         match threshold {
             FailOn::Error => self.errors > 0,
@@ -60,18 +116,6 @@ impl DiagnosticCounts {
             self.errors, self.warnings, self.information, self.hints
         )
     }
-
-    pub(crate) fn merge(&mut self, other: Self) {
-        self.errors += other.errors;
-        self.warnings += other.warnings;
-        self.information += other.information;
-        self.hints += other.hints;
-    }
-}
-
-pub(crate) struct CheckOutcome {
-    pub(crate) output: String,
-    pub(crate) counts: DiagnosticCounts,
 }
 
 pub(crate) fn github_annotation(
@@ -157,18 +201,4 @@ pub(crate) fn sarif_log(results: Vec<serde_json::Value>) -> String {
         }]
     }))
     .expect("SARIF diagnostics are serializable")
-}
-
-pub(crate) fn sarif_results(output: &str) -> Vec<serde_json::Value> {
-    serde_json::from_str::<serde_json::Value>(output)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("runs")?
-                .get(0)?
-                .get("results")?
-                .as_array()
-                .cloned()
-        })
-        .expect("check SARIF contains one run with a results array")
 }

@@ -16,6 +16,7 @@
 //! returns all owned results before it finishes.
 
 mod bundle;
+mod checks;
 mod config;
 mod filesystem;
 #[cfg(test)]
@@ -37,7 +38,7 @@ use adocweave_core::output::html::RenderPolicy;
 use adocweave_core::preprocess::PreprocessOptions;
 use adocweave_core::preprocess::{
     AnalysisProjection, PreprocessError, PreprocessedAnalysis, ProcessingOptionsError,
-    ProjectionError,
+    ProjectedDiagnostic, ProjectionError,
 };
 use adocweave_core::{Analysis, AnalysisOptions, ParseError, SourceId};
 use adocweave_settings::ConfigError;
@@ -107,30 +108,72 @@ pub(crate) const MAX_TOTAL_GLOB_PATTERN_BYTES: usize = 64 * 1024;
 /// A live caller which needs to compare returned observations after this
 /// request must retain [`ProjectAuthority::observation_access`] before passing
 /// the request to [`process`].
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ProjectRequest {
     pub targets: Vec<ProjectTarget>,
     /// In-memory sources available as primary documents or include overlays.
     pub sources: Vec<ProjectSource>,
     pub config: ProjectConfigSelection,
     pub overrides: ProjectConfigOverrides,
-    /// Applies diagnostics edits marked as always safe before project analysis.
-    pub apply_safe_fixes: bool,
-    /// Related resources which this caller needs in the returned result.
-    pub resource_selection: ProjectResourceSelection,
+    /// Chooses which analyses, additional checks, resources and write access are needed.
+    pub purpose: ProjectPurpose,
     pub authority: ProjectAuthority,
     pub limits: ProjectLimits,
 }
 
-/// Related resources and checks required by the caller.
-///
-/// Includes remain controlled by the resolved configuration. Local-target
-/// selection also allows include failures to be reported as local-target
-/// diagnostics while analysis continues.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ProjectResourceSelection {
-    pub local_targets: bool,
-    pub stylesheets: bool,
+/// Processing for one request. File settings can narrow the allowed resources.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProjectPurpose {
+    /// Analyze only the expanded document (conversion, terminal or symbol output).
+    Render { stylesheets: bool },
+    /// Validate preprocessing but format the original text, never its includes.
+    Format { write: bool },
+    /// Report problems at the original locations. Fixes apply to the primary source.
+    Check {
+        fix: bool,
+        slides: bool,
+        xref_anchors: bool,
+    },
+    /// Render with diagnostics and dependency observations for live updates.
+    Preview,
+    /// Keep the primary analysis usable by editors even when expansion fails.
+    Inspect {
+        local_targets: bool,
+        stylesheets: bool,
+    },
+}
+
+impl ProjectPurpose {
+    fn local_targets(self) -> bool {
+        matches!(
+            self,
+            Self::Check { .. }
+                | Self::Preview
+                | Self::Inspect {
+                    local_targets: true,
+                    ..
+                }
+        )
+    }
+
+    fn stylesheets(self) -> bool {
+        matches!(
+            self,
+            Self::Render { stylesheets: true }
+                | Self::Preview
+                | Self::Inspect {
+                    stylesheets: true,
+                    ..
+                }
+        )
+    }
+
+    fn can_write(self) -> bool {
+        matches!(
+            self,
+            Self::Format { write: true } | Self::Check { fix: true, .. }
+        )
+    }
 }
 
 /// Verified filesystem authority for one project request.
@@ -591,10 +634,7 @@ pub struct ProjectTargetResult {
     pub config: Arc<ProjectConfigSnapshot>,
     /// Files read or inspected on behalf of this target.
     pub resources: Vec<ProjectResourceResult>,
-    /// Primary-source analysis, or the failure which prevents publishing it.
-    ///
-    /// A successful value can still contain an unsuccessful include expansion
-    /// in [`ProjectAnalysis::expanded`].
+    /// The requested result, or a failure confined to this target.
     pub analysis: Result<ProjectAnalysis, ProjectTargetError>,
 }
 
@@ -638,35 +678,65 @@ impl ProjectWriteCapability {
     }
 }
 
-/// Analysis of one primary source and the result of expanding its includes.
+/// The result shape is determined by [`ProjectRequest::purpose`].
 #[derive(Debug)]
-pub struct ProjectAnalysis {
-    /// Analysis of the unexpanded primary source.
-    pub primary: Analysis,
-    /// Analysis which requires include expansion and source-position mapping.
-    ///
-    /// When this is unsuccessful, [`Self::primary`] remains valid and can be
-    /// used independently.
-    pub expanded: Result<ProjectExpandedAnalysis, ProjectExpansionError>,
+pub enum ProjectAnalysis {
+    /// Expanded document for rendering. No editor projection is constructed.
+    Render(Box<PreprocessedAnalysis>),
+    /// Original source used by the formatter after validating its includes.
+    Format(Box<Analysis>),
+    /// Expanded document and diagnostics for check and preview.
+    Checked(Box<ProjectExpandedAnalysis>),
+    /// The editor keeps its primary analysis even if an include failed.
+    Inspected {
+        primary: Box<Analysis>,
+        expanded: Result<Box<ProjectExpandedAnalysis>, ProjectExpansionError>,
+    },
 }
 
-/// Analysis derived from one successful include expansion.
+impl ProjectAnalysis {
+    /// The preprocessed input available to renderers and other read-only consumers.
+    pub fn preprocessed(&self) -> Option<&PreprocessedAnalysis> {
+        match self {
+            Self::Render(input) => Some(input),
+            Self::Format(_) => None,
+            Self::Checked(input) => Some(&input.preprocessed),
+            Self::Inspected { expanded, .. } => {
+                expanded.as_ref().ok().map(|input| &input.preprocessed)
+            }
+        }
+    }
+}
+
+/// An expanded document with its original source locations and project checks.
 #[derive(Debug)]
 pub struct ProjectExpandedAnalysis {
-    /// Analysis of the include-expanded document and its source map.
     pub preprocessed: PreprocessedAnalysis,
-    /// Editor-facing facts mapped back to positions in the original sources.
     pub source_mapping: AnalysisProjection,
-    /// Local-reference failures mapped to each original source occurrence.
-    pub local_target_diagnostics: Vec<ProjectLocalTargetDiagnostic>,
+    /// Project-level checks, separate from syntax so editors can retain primary diagnostics.
+    pub project_diagnostics: Vec<ProjectDiagnostic>,
 }
 
-/// One local-reference diagnostic ready for caller-specific presentation.
+/// A project diagnostic with original source locations and an optional local file target.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ProjectLocalTargetDiagnostic {
-    pub diagnostic: adocweave_core::output::diagnostics::Diagnostic,
-    pub source_id: SourceId,
-    pub target: String,
+pub struct ProjectDiagnostic {
+    pub projected: ProjectedDiagnostic,
+    pub target: Option<String>,
+}
+
+impl ProjectExpandedAnalysis {
+    /// Includes source diagnostics, structural checks and local-target failures.
+    pub fn diagnostics(&self) -> impl Iterator<Item = (&ProjectedDiagnostic, Option<&str>)> {
+        self.source_mapping
+            .diagnostics
+            .iter()
+            .map(|item| (item, None))
+            .chain(
+                self.project_diagnostics
+                    .iter()
+                    .map(|item| (&item.projected, item.target.as_deref())),
+            )
+    }
 }
 
 /// Why one filesystem resource was acquired.
@@ -1018,6 +1088,7 @@ impl std::error::Error for ProjectInputError {}
 /// Failure confined to one selected document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectTargetError {
+    Expansion(ProjectExpansionError),
     Read(ProjectResourceError),
     Parse(ProjectParseError),
     /// Safe edits selected from one source overlap or otherwise conflict.
@@ -1267,6 +1338,7 @@ impl fmt::Display for ProjectTargetError {
             Self::Read(error) => error.fmt(formatter),
             Self::Parse(error) => error.fmt(formatter),
             Self::EditConflict(message) => formatter.write_str(message),
+            Self::Expansion(error) => error.fmt(formatter),
             Self::Incomplete(error) => error.fmt(formatter),
         }
     }
@@ -1278,6 +1350,7 @@ impl std::error::Error for ProjectTargetError {
             Self::Read(error) => Some(error),
             Self::Parse(error) => Some(error),
             Self::EditConflict(_) => None,
+            Self::Expansion(error) => Some(error),
             Self::Incomplete(error) => Some(error),
         }
     }

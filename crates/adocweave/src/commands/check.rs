@@ -1,16 +1,16 @@
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use adocweave_core::output::diagnostics as diagnostic;
 use adocweave_core::preprocess::{ProjectedDiagnostic, SourceOrigin};
-use adocweave_core::text::{PositionEncoding, SourceDocument};
+use adocweave_project::ProjectExpandedAnalysis;
 
 use crate::check_output::{
-    CheckOutcome, DiagnosticCounts, DiagnosticFormat, FailOn, ProjectSourceView, github_annotation,
-    sarif_log, sarif_result,
+    DiagnosticCounts, DiagnosticFormat, FailOn, ProjectSourceView, SourceLocations,
+    github_annotation, sarif_log, sarif_result,
 };
-use crate::{diagnostic_json, local_target};
-
-pub(crate) mod xref;
+use crate::cli_error::CliError;
+use crate::diagnostic_json;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Options {
@@ -24,201 +24,193 @@ pub(crate) struct Options {
     pub(crate) enabled_rules: Vec<diagnostic::LintRuleId>,
 }
 
-#[derive(Debug)]
-pub(crate) enum Error {
-    Position(adocweave_core::text::PositionError),
-    Serialize(String),
+/// One report spans the entire command, even when several inputs include
+/// the same source. Machine formats get their envelope only at the end.
+pub(crate) struct Report {
+    pub(crate) counts: DiagnosticCounts,
+    output: Output,
 }
 
-pub(crate) fn process_project(
-    analysis: &adocweave_project::ProjectExpandedAnalysis,
-    check: &Options,
-    additional: &[ProjectedDiagnostic],
-    sources: &BTreeMap<adocweave_core::SourceId, ProjectSourceView<'_>>,
-) -> Result<CheckOutcome, Error> {
-    let diagnostics = || analysis.source_mapping.diagnostics.iter().chain(additional);
-    let source_view = |source_id: Option<&adocweave_core::SourceId>| {
-        let source_id = source_id.or_else(|| analysis.preprocessed.analysis.source_id());
-        source_id
-            .and_then(|source_id| sources.get_key_value(source_id))
-            .ok_or_else(|| {
-                Error::Serialize(format!(
-                    "project result has no source body for {}",
-                    source_id.map_or("<unknown>", adocweave_core::SourceId::as_str)
-                ))
-            })
-    };
-    let mut host = analysis
-        .local_target_diagnostics
-        .iter()
-        .map(|item| {
-            let (_, view) = source_view(Some(&item.source_id))?;
-            Ok(local_target::diagnostic_from_project(
-                &item.diagnostic,
-                &view.display_id,
-                view.source,
-                &item.target,
-            ))
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    host.sort_by(|left, right| {
-        (
-            left.source_id.as_str(),
-            left.range.start(),
-            left.range.end(),
-            left.code.as_str(),
-            left.target.as_str(),
-        )
-            .cmp(&(
-                right.source_id.as_str(),
-                right.range.start(),
-                right.range.end(),
-                right.code.as_str(),
-                right.target.as_str(),
-            ))
-    });
-    let mut counts = DiagnosticCounts::default();
-    for item in diagnostics() {
-        for _ in &item.origins {
-            counts.add(item.diagnostic.severity);
+enum Output {
+    Human(String),
+    Github(String),
+    Json(Vec<serde_json::Value>),
+    Sarif(Vec<serde_json::Value>),
+}
+
+struct Finding<'a> {
+    projected: &'a ProjectedDiagnostic,
+    origin: &'a SourceOrigin,
+    source: &'a str,
+    target: Option<&'a str>,
+}
+
+impl Report {
+    pub(crate) fn new(format: DiagnosticFormat) -> Self {
+        Self {
+            counts: DiagnosticCounts::default(),
+            output: match format {
+                DiagnosticFormat::Human => Output::Human(String::new()),
+                DiagnosticFormat::Github => Output::Github(String::new()),
+                DiagnosticFormat::Json => Output::Json(Vec::new()),
+                DiagnosticFormat::Sarif => Output::Sarif(Vec::new()),
+            },
         }
     }
-    counts.add_host_errors(host.len());
 
-    if check.format == DiagnosticFormat::Json {
-        let mut values = Vec::new();
-        for diagnostic in diagnostics() {
-            for origin in &diagnostic.origins {
-                let (_, view) = source_view(origin.source_id.as_ref())?;
-                values.push(diagnostic_json::projected_record_with_source(
-                    diagnostic,
-                    origin,
-                    Some(&view.display_id),
-                ));
-            }
-        }
-        values.extend(local_target::json_values(&host));
-        return serde_json::to_string(&values)
-            .map(|output| CheckOutcome { output, counts })
-            .map_err(|error| Error::Serialize(error.to_string()));
-    }
-
-    // Repeated includes can interleave diagnostics from the same source.
-    let mut indexes = BTreeMap::new();
-    let mut locate = |origin: &SourceOrigin| {
-        let (id, view) = source_view(origin.source_id.as_ref())?;
-        let index = match indexes.entry(id) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                entry.insert(SourceDocument::new(view.source).map_err(Error::Position)?)
-            }
+    pub(crate) fn push_diff(&mut self, diff: &str) {
+        let Output::Human(output) = &mut self.output else {
+            unreachable!("--diff requires --format human");
         };
-        let position = index
-            .offset_to_position(origin.range.start(), PositionEncoding::Utf8)
-            .map_err(Error::Position)?;
-        Ok::<_, Error>((view, position))
-    };
+        output.push_str(diff);
+    }
 
-    if check.format == DiagnosticFormat::Sarif {
-        let mut results = Vec::new();
-        for diagnostic in diagnostics() {
-            for origin in &diagnostic.origins {
-                let (view, position) = locate(origin)?;
-                let id = if view.display_id == "<stdin>" {
-                    diagnostic.diagnostic.id.as_str().to_owned()
-                } else {
-                    format!(
-                        "{}@{}:{}:{}",
-                        diagnostic.diagnostic.code.as_str(),
-                        view.display_id,
-                        origin.range.start().to_u32(),
-                        origin.range.end().to_u32()
-                    )
+    pub(crate) fn add_document(
+        &mut self,
+        analysis: &ProjectExpandedAnalysis,
+        sources: &BTreeMap<adocweave_core::SourceId, ProjectSourceView<'_>>,
+    ) -> Result<(), CliError> {
+        let mut locations = SourceLocations::new(&analysis.preprocessed, sources);
+        let mut files = Vec::new();
+        for (projected, target) in analysis.diagnostics() {
+            for origin in &projected.origins {
+                let (_, view) = locations.source(origin)?;
+                let finding = Finding {
+                    projected,
+                    origin,
+                    source: &view.display_id,
+                    target,
                 };
-                results.push(sarif_result(
-                    &id,
-                    diagnostic.diagnostic.severity,
-                    diagnostic.diagnostic.code.as_str(),
-                    &diagnostic.diagnostic.message,
-                    &view.display_id,
-                    position.line + 1,
-                    position.character + 1,
-                ));
+                if target.is_some() {
+                    files.push(finding);
+                } else {
+                    self.push(finding, &mut locations)?;
+                }
             }
         }
-        results.extend(host.iter().map(|item| {
-            let id = format!(
-                "{}@{}:{}:{}",
-                item.code,
-                item.source_id,
-                item.range.start().to_u32(),
-                item.range.end().to_u32()
-            );
-            sarif_result(
-                &id,
-                diagnostic::Severity::Error,
-                &item.code,
-                &item.message,
-                &item.source_id,
-                item.line,
-                item.column,
+        // Keep file diagnostics last, ordered by the displayed source name.
+        files.sort_by_key(|item| {
+            (
+                item.source,
+                item.origin.range.text_range(),
+                item.projected.diagnostic.code.as_str(),
+                item.target,
             )
-        }));
-        return Ok(CheckOutcome {
-            output: sarif_log(results),
-            counts,
         });
+        for finding in files {
+            self.push(finding, &mut locations)?;
+        }
+        Ok(())
     }
 
-    let mut output = String::new();
-    for diagnostic in diagnostics() {
-        for origin in &diagnostic.origins {
-            let (view, position) = locate(origin)?;
-            if check.format == DiagnosticFormat::Github {
-                output.push_str(&github_annotation(
-                    diagnostic.diagnostic.severity,
-                    diagnostic.diagnostic.code.as_str(),
-                    &diagnostic.diagnostic.message,
-                    &view.display_id,
-                    position.line + 1,
-                    position.character + 1,
-                ));
-            } else {
-                use std::fmt::Write as _;
-                writeln!(
+    fn push(
+        &mut self,
+        finding: Finding<'_>,
+        locations: &mut SourceLocations<'_>,
+    ) -> Result<(), CliError> {
+        let Finding {
+            projected,
+            origin,
+            source,
+            target,
+        } = finding;
+        let diagnostic = &projected.diagnostic;
+        self.counts.add(diagnostic.severity);
+        let code = diagnostic.code.as_str();
+        let message = &diagnostic.message;
+        let local_id = || {
+            format!(
+                "{code}@{source}:{}:{}",
+                origin.range.start().to_u32(),
+                origin.range.end().to_u32()
+            )
+        };
+        let position = |locations: &mut SourceLocations<'_>| {
+            let (_, at) = locations.locate(origin)?;
+            Ok::<_, CliError>((at.line + 1, at.character + 1))
+        };
+        match &mut self.output {
+            Output::Json(records) => {
+                let mut record =
+                    diagnostic_json::projected_record(projected, origin, source, locations)?;
+                // Only local targets need a line index in addition to a byte range.
+                if let Some(path) = target {
+                    let (line, column) = position(locations)?;
+                    record["id"] = local_id().into();
+                    record["target"] = path.into();
+                    record["line"] = line.into();
+                    record["column"] = column.into();
+                }
+                records.push(record);
+            }
+            Output::Human(output) => {
+                let (line, column) = position(locations)?;
+                write!(
                     output,
-                    "{}:{}:{}: {}[{}]: {}",
-                    view.display_id,
-                    position.line + 1,
-                    position.character + 1,
-                    diagnostic.diagnostic.severity.as_str(),
-                    diagnostic.diagnostic.code.as_str(),
-                    diagnostic.diagnostic.message,
+                    "{}:{line}:{column}: {}[{code}]: {message}",
+                    visible(source),
+                    diagnostic.severity.as_str()
                 )
-                .expect("writing to a String cannot fail");
+                .unwrap();
+                if let Some(path) = target {
+                    write!(output, " (target: {})", visible(path)).unwrap();
+                }
+                output.push('\n');
+            }
+            Output::Github(output) => {
+                let (line, column) = position(locations)?;
+                output.push_str(&github_annotation(
+                    diagnostic.severity,
+                    code,
+                    message,
+                    source,
+                    line,
+                    column,
+                ));
+            }
+            Output::Sarif(records) => {
+                let (line, column) = position(locations)?;
+                let id = if source == "<stdin>" && target.is_none() {
+                    diagnostic.id.as_str().to_owned()
+                } else {
+                    local_id()
+                };
+                records.push(sarif_result(
+                    &id,
+                    diagnostic.severity,
+                    code,
+                    message,
+                    source,
+                    line,
+                    column,
+                ));
             }
         }
+        Ok(())
     }
-    for item in &host {
-        if check.format == DiagnosticFormat::Github {
-            output.push_str(&github_annotation(
-                diagnostic::Severity::Error,
-                &item.code,
-                &item.message,
-                &item.source_id,
-                item.line,
-                item.column,
-            ));
-            continue;
+
+    pub(crate) fn finish(self) -> String {
+        match self.output {
+            Output::Human(text) | Output::Github(text) => text,
+            Output::Json(records) => {
+                serde_json::to_string(&records).expect("JSON records are serializable")
+            }
+            Output::Sarif(records) => sarif_log(records),
         }
-        let view = sources
-            .values()
-            .find(|view| view.display_id == item.source_id)
-            .ok_or_else(|| Error::Serialize("project local-target source is missing".to_owned()))?;
-        output.push_str(
-            &local_target::render_human(std::slice::from_ref(item), view.source)
-                .map_err(Error::Position)?,
-        );
     }
-    Ok(CheckOutcome { output, counts })
+}
+
+fn visible(value: &str) -> std::borrow::Cow<'_, str> {
+    if !value.contains(char::is_control) {
+        return value.into();
+    }
+    let mut output = String::new();
+    for character in value.chars() {
+        if character.is_control() {
+            output.extend(character.escape_default());
+        } else {
+            output.push(character);
+        }
+    }
+    output.into()
 }
