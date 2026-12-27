@@ -143,6 +143,11 @@ fn rejects_ambiguous_input_before_removing_native_fields() {
 fn error_locations_do_not_echo_values() {
     for (json, code, field) in [
         (
+            r#"{"schemaVersion":3,"unknown":true}"#,
+            ConfigErrorCode::InvalidJson,
+            "unknown",
+        ),
+        (
             r#"{"schemaVersion":2}"#,
             ConfigErrorCode::UnsupportedSchema,
             "schemaVersion",

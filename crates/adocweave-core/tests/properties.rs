@@ -10,7 +10,7 @@ use adocweave_core::semantic::{
     Block, DelimitedContent, SemanticNode, TableCellContent, TableCellStyle, TableFormat,
     TableSection, generate_heading_ids, reference_targets, walk as walk_semantic,
 };
-use adocweave_core::text::{PositionEncoding, SourceDocument, SyntaxKind, TextSize};
+use adocweave_core::text::{PositionEncoding, PositionError, SourceDocument, SyntaxKind, TextSize};
 use adocweave_core::{AnalysisOptions, Engine};
 
 fn corpus() -> Vec<String> {
@@ -35,6 +35,11 @@ fn corpus() -> Vec<String> {
         "++++",
     ];
     let mut values = alphabet.iter().map(ToString::to_string).collect::<Vec<_>>();
+    values.extend([
+        "= Guide\n\n[#intro]\n== Intro\n\nSee <<intro>> and xref:other.adoc[].\n".to_owned(),
+        "https://example.com[] and stem:[x].\n\n. First\n. Second\n".to_owned(),
+        "[source,rust]\n----\nfn main() {}\n----\n".to_owned(),
+    ]);
     let mut state = 0x6d5a_56da_u32;
     for length in 0..128 {
         let mut value = String::new();
@@ -85,31 +90,7 @@ fn arbitrary_utf8_like_corpus_is_lossless_and_has_valid_ranges() {
 }
 
 #[test]
-fn formatter_is_idempotent_over_generated_corpus() {
-    let engine = Engine::new(AnalysisOptions::default());
-    for source in corpus() {
-        let first_analysis = engine.analyze(&source).expect("first analysis");
-        let first = format_analysis(
-            &first_analysis,
-            &FormatConfig::default(),
-            &adocweave_core::NeverCancel,
-        )
-        .expect("format");
-        let second_analysis = engine
-            .analyze(&first.formatted)
-            .expect("formatted analysis");
-        let second = format_analysis(
-            &second_analysis,
-            &FormatConfig::default(),
-            &adocweave_core::NeverCancel,
-        )
-        .expect("format");
-        assert_eq!(first.formatted, second.formatted);
-    }
-}
-
-#[test]
-fn formatter_preserves_semantics_and_protected_source_regions() {
+fn formatting_is_idempotent_and_preserves_semantics_and_protected_regions() {
     let engine = Engine::new(AnalysisOptions::default());
     for source in corpus() {
         let before = engine.analyze(&source).expect("analysis before format");
@@ -129,7 +110,18 @@ fn formatter_preserves_semantics_and_protected_source_regions() {
         let after = engine
             .analyze(&formatted.formatted)
             .expect("analysis after format");
-        assert_eq!(semantic_signature(&before), semantic_signature(&after));
+        assert_eq!(
+            semantic_signature(&before),
+            semantic_signature(&after),
+            "{source:?}"
+        );
+        let repeated = format_analysis(
+            &after,
+            &FormatConfig::default(),
+            &adocweave_core::NeverCancel,
+        )
+        .expect("format again");
+        assert_eq!(formatted.formatted, repeated.formatted, "{source:?}");
     }
 }
 
@@ -138,10 +130,19 @@ fn positions_round_trip_at_every_character_boundary() {
     for source in corpus() {
         let index = SourceDocument::new(&source).expect("bounded generated source");
         for offset in (0..=source.len()).filter(|offset| source.is_char_boundary(*offset)) {
+            let inside_crlf =
+                source[..offset].ends_with('\r') && source[offset..].starts_with('\n');
             let offset = TextSize::new(offset).expect("small corpus offset");
             for encoding in [PositionEncoding::Utf8, PositionEncoding::Utf16] {
-                if let Ok(position) = index.offset_to_position(offset, encoding) {
-                    assert_eq!(index.position_to_offset(position, encoding), Ok(offset));
+                let position = index.offset_to_position(offset, encoding);
+                if inside_crlf {
+                    assert_eq!(position, Err(PositionError::InsideLineEnding { offset }));
+                } else {
+                    assert_eq!(
+                        position.and_then(|pos| index.position_to_offset(pos, encoding)),
+                        Ok(offset),
+                        "{source:?} {encoding:?}"
+                    );
                 }
             }
         }
@@ -149,51 +150,45 @@ fn positions_round_trip_at_every_character_boundary() {
 }
 
 #[test]
-fn renderer_and_projections_are_deterministic_for_generated_input() {
+fn independent_analyses_preserve_rendering_projections_and_references() {
     let engine = Engine::new(AnalysisOptions::default());
+    let policy = RenderPolicy::default();
+    let inputs = adocweave_core::resolution::RenderInputs::default();
     for source in corpus() {
-        let analysis = engine.analyze(&source).expect("analysis");
-        let first_html = render(analysis.document(), &RenderPolicy::default());
-        let second_html = render(analysis.document(), &RenderPolicy::default());
-        assert_eq!(first_html, second_html);
-        let inputs = adocweave_core::resolution::RenderInputs::default();
-        assert_eq!(document_title(&analysis), document_title(&analysis));
-        assert_eq!(external_links(&analysis), external_links(&analysis));
-        assert_eq!(
-            reference_edges(&analysis, &inputs),
-            reference_edges(&analysis, &inputs)
-        );
-        assert_eq!(source_blocks(&analysis), source_blocks(&analysis));
-        assert_eq!(formulas(&analysis), formulas(&analysis));
-        assert_eq!(ordered_lists(&analysis), ordered_lists(&analysis));
-        assert_eq!(
-            block_presentations(&analysis),
-            block_presentations(&analysis)
-        );
-        assert_eq!(rendering_features(&analysis), rendering_features(&analysis));
-        assert_eq!(searchable_text(&analysis), searchable_text(&analysis));
-        assert!(first_html.html.len() <= source.len().saturating_mul(32).max(64));
-    }
-}
+        let first = engine.analyze(&source).expect("first analysis");
+        let second = engine.analyze(&source).expect("second analysis");
+        let output = render(first.document(), &policy);
+        assert_eq!(output, render(second.document(), &policy), "{source:?}");
+        assert!(output.html.len() <= source.len().saturating_mul(32).max(64));
 
-#[test]
-fn generated_reference_keys_and_targets_are_stable_and_bounded() {
-    let engine = Engine::new(AnalysisOptions::default());
-    for source in corpus() {
-        let analysis = engine.analyze(&source).expect("analysis");
+        assert_eq!(document_title(&first), document_title(&second));
+        assert_eq!(external_links(&first), external_links(&second));
         assert_eq!(
-            generate_heading_ids(analysis.document()),
-            generate_heading_ids(analysis.document())
+            reference_edges(&first, &inputs),
+            reference_edges(&second, &inputs)
+        );
+        assert_eq!(source_blocks(&first), source_blocks(&second));
+        assert_eq!(formulas(&first), formulas(&second));
+        assert_eq!(ordered_lists(&first), ordered_lists(&second));
+        assert_eq!(block_presentations(&first), block_presentations(&second));
+        assert_eq!(rendering_features(&first), rendering_features(&second));
+        assert_eq!(searchable_text(&first), searchable_text(&second));
+        assert_eq!(
+            generate_heading_ids(first.document()),
+            second.document().heading_ids()
         );
         assert_eq!(
-            reference_targets(analysis.document()),
-            analysis.reference_targets()
+            reference_targets(first.document()),
+            second.reference_targets()
         );
-        for reference in analysis.references() {
-            if let Some(key) = reference.target.clone() {
-                assert_eq!(Some(key.clone()), reference.target.clone());
-                assert!(reference.range.end().to_usize() <= source.len());
-            }
+        assert_eq!(first.references(), second.references());
+        for reference in first.references() {
+            let range = reference.range;
+            assert!(
+                source
+                    .get(range.start().to_usize()..range.end().to_usize())
+                    .is_some()
+            );
         }
     }
 }
@@ -255,8 +250,7 @@ fn url_classification_is_case_stable_and_rejects_obfuscated_controls() {
         "../outside.adoc",
     ];
     for value in safe {
-        assert_eq!(policy.classify(value), UrlDecision::Allowed);
-        assert_eq!(policy.classify(value), policy.classify(value));
+        assert_eq!(policy.classify(value), UrlDecision::Allowed, "{value}");
     }
 
     let unsafe_values = [
