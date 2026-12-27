@@ -143,6 +143,8 @@ roles = ["observation"]
 設定ファイルの隣に `theme.css` を置くと、変換時にCSSを埋め込みます。
 `[.observation]` を付けた段落には `role-observation` というクラスが付きます。
 HTMLに残せるロールは `roles` に列挙した名前だけです。名前には半角英数字、`-`、`_` を使います。
+`adocweave config show` の `html.roles` には原稿と同じ名前が表示されます。
+この例では `["observation"]`、許可するロールがない場合は `[]` です。
 CSSの制約は xref:command-line.adoc#html-css[HTMLの作成]を参照してください。
 
 [#bibliography-labels]

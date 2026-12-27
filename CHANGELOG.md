@@ -8,6 +8,12 @@ separate changelogs for the
 [VS Code extension](https://github.com/KeishiS/adocweave/blob/main/editors/vscode/CHANGELOG.md), and
 [Zed extension](https://github.com/KeishiS/adocweave/blob/main/editors/zed/CHANGELOG.md).
 
+## [0.62.1] - 2026-12-27
+
+### Fixed
+
+- `adocweave config show` now includes the effective HTML role allowlist in `html.roles`. For example, `memo` appears as `memo` even though the generated CSS class is `role-memo`. The array is empty when no roles are allowed. Attribute values remain redacted.
+
 ## [0.62.0] - 2026-12-26
 
 ### Main changes
@@ -183,6 +189,7 @@ if let Ok(expanded) = analysis.expanded {
 }
 ```
 
+[0.62.1]: https://github.com/KeishiS/adocweave/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/KeishiS/adocweave/compare/v0.58.0...v0.62.0
 [0.58.0]: https://github.com/KeishiS/adocweave/compare/v0.57.0...v0.58.0
 [0.57.0]: https://github.com/KeishiS/adocweave/compare/v0.56.5...v0.57.0

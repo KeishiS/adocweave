@@ -2086,6 +2086,43 @@ fn config_show_reports_source_and_redacts_attribute_values() {
 }
 
 #[test]
+fn config_show_lists_the_roles_allowed_in_html() {
+    let root = tempfile::tempdir().expect("project");
+    std::fs::write(
+        root.path().join(".adocweave.toml"),
+        "schema-version = 2\n[html]\nroles = [\"memo\", \"Callout_1\", \"memo\"]\n",
+    )
+    .expect("configuration");
+    std::fs::write(
+        root.path().join("manual.adoc"),
+        "[.memo.Callout_1.hidden]\nText.\n",
+    )
+    .expect("source");
+    let run = |args: &[&str]| {
+        let output = adocweave()
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .expect("command");
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).expect("UTF-8 output")
+    };
+    let defaults: serde_json::Value =
+        serde_json::from_str(&run(&["config", "show", "--no-config"])).expect("defaults");
+    assert_eq!(defaults["html"]["roles"], serde_json::json!([]));
+    let config: serde_json::Value =
+        serde_json::from_str(&run(&["config", "show"])).expect("config");
+    assert_eq!(
+        config["html"]["roles"],
+        serde_json::json!(["Callout_1", "memo"])
+    );
+    let html = run(&["convert", "manual.adoc"]);
+    assert!(html.contains("role-memo"));
+    assert!(html.contains("role-Callout_1"));
+    assert!(!html.contains("role-hidden"));
+}
+
+#[test]
 fn format_write_recurses_deterministically_and_preserves_file_mode() {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
