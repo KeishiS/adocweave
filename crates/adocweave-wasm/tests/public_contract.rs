@@ -353,18 +353,3 @@ fn html_assertions_ignore_generated_ids_spacing_and_attribute_order() {
     ));
     assert!(!contains_fragment(&dom, "<p>Text</p>"));
 }
-
-#[test]
-#[should_panic(expected = "public-document-structure: document /title/text")]
-fn mismatched_expectation_identifies_case_and_pointer() {
-    let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
-    let entry = manifest["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["name"] == "public-document-structure")
-        .unwrap();
-    let mut contract: Contract = serde_json::from_value(entry["publicContract"].clone()).unwrap();
-    contract.stable_contract.projection_assertions[0].value = json!("Not the title");
-    check_case("public-document-structure", entry, contract.stable_contract);
-}

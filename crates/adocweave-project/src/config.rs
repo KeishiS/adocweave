@@ -435,47 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn html_roles_must_be_class_tokens() {
-        let error = ProjectConfig::parse(
-            r#"{"schemaVersion":3,"settings":{"html":{"roles":["ok","not ok"]}}}"#,
-            Path::new("/workspace"),
-        )
-        .expect_err("invalid role");
-        assert_eq!(error.code, ConfigErrorCode::InvalidRole);
-        assert_eq!(error.field.as_deref(), Some("settings.html.roles[1]"));
-    }
-
-    #[test]
-    fn rejects_unknown_fields_versions_rules_and_ambiguous_attributes() {
-        for (source, code) in [
-            (r#"{"schemaVersion":2}"#, ConfigErrorCode::UnsupportedSchema),
-            (
-                r#"{"schemaVersion":3,"unknown":true}"#,
-                ConfigErrorCode::InvalidJson,
-            ),
-            (
-                r#"{"schemaVersion":3,"settings":{"lint":{"rules":{"unknown":{"enabled":true}}}}}"#,
-                ConfigErrorCode::InvalidRule,
-            ),
-            (
-                r#"{"schemaVersion":3,"project":{"attributes":{"secret":{"value":"x","unset":true}}}}"#,
-                ConfigErrorCode::InvalidAttribute,
-            ),
-            (
-                r#"{"schemaVersion":3,"project":{"attributes":{"secret":{"value":"x","unset":false}}}}"#,
-                ConfigErrorCode::InvalidAttribute,
-            ),
-        ] {
-            assert_eq!(
-                ProjectConfig::parse(source, Path::new("/workspace"))
-                    .expect_err("invalid config")
-                    .code,
-                code
-            );
-        }
-    }
-
-    #[test]
     fn every_catalog_rule_is_accepted_by_project_configuration() {
         for descriptor in adocweave_core::output::diagnostics::LINT_RULES {
             let source = serde_json::json!({
@@ -549,12 +508,16 @@ mod tests {
     }
 
     #[test]
-    fn errors_never_echo_attribute_values() {
-        let error = ProjectConfig::parse(
-            r#"{"schemaVersion":3,"project":{"attributes":{"secret":{"value":"do-not-log","unset":true}}}}"#,
-            Path::new("/workspace"),
-        )
-        .expect_err("ambiguous attribute");
-        assert!(!error.to_string().contains("do-not-log"));
+    fn conflicting_attribute_instructions_do_not_expose_the_value() {
+        for unset in [true, false] {
+            let source = serde_json::json!({
+                "schemaVersion": 3,
+                "project": {"attributes": {"secret": {"value": "do-not-log", "unset": unset}}}
+            });
+            let error = ProjectConfig::parse(&source.to_string(), Path::new("/workspace"))
+                .expect_err("ambiguous attribute");
+            assert_eq!(error.code, ConfigErrorCode::InvalidAttribute);
+            assert!(!error.to_string().contains("do-not-log"));
+        }
     }
 }

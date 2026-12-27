@@ -37,22 +37,29 @@ fn responsibility_specific_configuration_is_publicly_importable() {
 }
 
 #[test]
-fn release_note_configuration_example_uses_public_paths() {
-    let mut lint = adocweave_core::output::diagnostics::LintConfig::default();
-    lint.authored_url_policy.allow_relative = true;
-    let _engine = adocweave_core::Engine::new(adocweave_core::AnalysisOptions {
-        diagnostics: adocweave_core::DiagnosticProfile { lint },
-        ..adocweave_core::AnalysisOptions::default()
-    });
-    let policy = adocweave_core::output::html::RenderPolicy {
-        active_urls: adocweave_core::resolution::ActiveUrlPolicy {
-            allow_authored_relative: true,
-            ..adocweave_core::resolution::ActiveUrlPolicy::default()
-        },
-        ..adocweave_core::output::html::RenderPolicy::default()
-    };
+fn authored_links_can_be_reported_and_rendered_independently() {
+    for allow in [false, true] {
+        let mut options = AnalysisOptions::default();
+        options.diagnostics.lint.authored_url_policy.allow_relative = allow;
+        let analysis = Engine::new(options)
+            .analyze("link:guide.pdf[Guide]")
+            .expect("link analysis");
+        let rejected = analysis
+            .diagnostics()
+            .iter()
+            .any(|d| d.code.as_str() == "invalid-url-scheme");
+        assert_eq!(rejected, !allow);
 
-    assert!(policy.active_urls.allow_authored_relative);
+        let policy = RenderPolicy {
+            active_urls: ActiveUrlPolicy {
+                allow_authored_relative: !allow,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let output = adocweave_core::output::html::render(analysis.document(), &policy);
+        assert_eq!(output.html.contains(r#"href="guide.pdf""#), !allow);
+    }
 }
 
 #[test]
@@ -105,7 +112,7 @@ fn cancellable_lint_api_is_public() {
     assert_eq!(
         adocweave_core::output::diagnostics::lint_analysis(
             &analysis,
-            &adocweave_core::output::diagnostics::LintConfig::default(),
+            &LintConfig::default(),
             &cancellation,
         )
         .expect_err("cancelled lint"),
@@ -114,31 +121,32 @@ fn cancellable_lint_api_is_public() {
 }
 
 #[test]
-fn the_rule_constant_configures_the_rule_it_names() {
-    let mut config = LintConfig::default();
-    assert!(
-        config.rule(UNPROCESSED_DIRECTIVE).enabled,
-        "the rule reports without configuration"
-    );
+fn the_public_rule_id_can_disable_an_enabled_diagnostic() {
+    let descriptor = LINT_RULES
+        .iter()
+        .find(|rule| rule.id == UNPROCESSED_DIRECTIVE)
+        .expect("catalog entry");
+    assert!(descriptor.default_enabled);
+    assert!(descriptor.user_configurable);
+    assert!(!descriptor.fixable);
 
-    config.set_rule(
+    let source = "include::part.adoc[]\n";
+    let mut options = AnalysisOptions::default();
+    let initial = Engine::new(options.clone())
+        .analyze(source)
+        .expect("analysis");
+    let [diagnostic] = initial.diagnostics() else {
+        panic!("expected only the directive diagnostic");
+    };
+    assert_eq!(diagnostic.code.as_str(), descriptor.id.as_str());
+
+    options.diagnostics.lint.set_rule(
         UNPROCESSED_DIRECTIVE,
         RuleSettings {
             enabled: false,
             severity: Severity::Warning,
         },
     );
-    assert!(!config.rule(UNPROCESSED_DIRECTIVE).enabled);
-}
-
-#[test]
-fn the_catalog_describes_the_rule_the_constant_names() {
-    let descriptor = LINT_RULES
-        .iter()
-        .find(|rule| rule.id == UNPROCESSED_DIRECTIVE)
-        .expect("catalog entry");
-
-    assert!(descriptor.default_enabled);
-    assert!(descriptor.user_configurable);
-    assert!(!descriptor.fixable);
+    let disabled = Engine::new(options).analyze(source).expect("analysis");
+    assert!(disabled.diagnostics().is_empty());
 }

@@ -407,56 +407,35 @@ mod tests {
     }
 
     #[test]
-    fn block_recognizer_priority_is_explicit_complete_and_unique() {
-        assert_eq!(
-            BLOCK_RECOGNIZER_PRIORITY,
-            &[
-                BlockRecognizer::Math,
-                BlockRecognizer::Delimited,
-                BlockRecognizer::Anchor,
-                BlockRecognizer::BlockTitle,
-                BlockRecognizer::BlockMetadata,
-                BlockRecognizer::Comment,
-                BlockRecognizer::Blank,
-                BlockRecognizer::DocumentAttribute,
-                BlockRecognizer::Break,
-                BlockRecognizer::LiteralParagraph,
-                BlockRecognizer::Heading,
-                BlockRecognizer::List,
-                BlockRecognizer::PreprocessorDirective,
-                BlockRecognizer::Unsupported,
-            ]
-        );
-        let mut unique = BLOCK_RECOGNIZER_PRIORITY.to_vec();
-        unique.sort_by_key(|recognizer| *recognizer as u8);
-        unique.dedup();
-        assert_eq!(unique.len(), BLOCK_RECOGNIZER_PRIORITY.len());
-    }
-
-    #[test]
-    fn overlapping_forms_follow_the_static_priority() {
-        assert_eq!(
-            recognize("[source,rust]", Some("----"), false),
-            LineRecognition::BlockMetadata
-        );
-        assert_eq!(
-            recognize("[stem]", Some("++++"), false),
-            LineRecognition::Math
-        );
-        assert_eq!(recognize("----", None, false), LineRecognition::Delimited);
-        assert_eq!(recognize("   ", None, false), LineRecognition::Blank);
-        assert_eq!(
-            recognize(" indented", None, false),
-            LineRecognition::LiteralParagraph
-        );
-        assert_eq!(
-            recognize(":name: value", None, true),
-            LineRecognition::DocumentAttribute
-        );
-        assert_eq!(
-            recognize(":name: value", None, false),
-            LineRecognition::Paragraph
-        );
+    fn overlapping_block_forms_are_classified_by_context() {
+        use LineRecognition::*;
+        for (line, next, in_header, expected) in [
+            ("[source,rust]", Some("----"), false, BlockMetadata),
+            ("[stem]", Some("++++"), false, Math),
+            ("[stem]", None, false, BlockMetadata),
+            ("----", None, false, Delimited),
+            ("====", None, false, Delimited),
+            ("== Heading", None, false, Heading),
+            ("////", None, false, Delimited),
+            ("// comment", None, false, Comment),
+            ("[[target]]", None, false, Anchor),
+            ("[#target]", None, false, BlockMetadata),
+            (".Title", None, false, BlockTitle),
+            (". Item", None, false, List),
+            ("****", None, false, Delimited),
+            ("**** item", None, false, List),
+            ("term:: description", None, false, List),
+            ("   ", None, false, Blank),
+            (" indented", None, false, LiteralParagraph),
+            (":name: value", None, true, DocumentAttribute),
+            (":name: value", None, false, Paragraph),
+        ] {
+            assert_eq!(
+                recognize(line, next, in_header),
+                expected,
+                "{line:?} before {next:?}"
+            );
+        }
     }
 
     #[test]

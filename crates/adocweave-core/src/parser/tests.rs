@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::cancellation::tests::CancelAfter;
 
 use super::{
     AdmonitionKind, AstBlock, BreakBlock, BreakKind, ChecklistState, DelimitedBlockKind,
@@ -7,15 +7,30 @@ use super::{
 };
 
 #[test]
+fn cancellation_between_blocks_stops_the_parser() {
+    use crate::core::CancellationCheck;
+    let source = "== First\n\n== Second\n";
+    let document = crate::source::SourceDocument::new(source).expect("document");
+    let config = super::ParseConfig::default();
+    let mut budget = super::ParseBudget::new(config.limits).expect("default limits");
+    let cancellation = CancelAfter::new(1);
+    let result = super::parse_block_sequence(
+        source,
+        super::BlockInput::new(&document, 0..document.lines().len()).expect("block input"),
+        &config,
+        &|| cancellation.is_cancelled(),
+        &mut budget,
+        super::BlockContext::root(),
+    );
+    assert!(matches!(
+        result,
+        Err(crate::parser_support::ParseFailure::Cancelled)
+    ));
+    cancellation.assert_stopped_on_cancellation();
+}
+
+#[test]
 fn finish_document_propagates_lowering_cancellation_without_partial_output() {
-    struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-    impl crate::core::CancellationCheck for CancelAfterFirstCheckpoint {
-        fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed) >= 1
-        }
-    }
-
     let source = (0..crate::cancellation::CHECKPOINT_INTERVAL * 2)
         .map(|index| format!("paragraph {index}\n\n"))
         .collect::<String>();
@@ -35,7 +50,7 @@ fn finish_document_propagates_lowering_cancellation_without_partial_output() {
         super::BlockContext::root(),
     )
     .expect("block parsing completes");
-    let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+    let cancellation = CancelAfter::new(1);
 
     let result = super::finish_document(
         sequence,
@@ -49,7 +64,7 @@ fn finish_document_propagates_lowering_cancellation_without_partial_output() {
         result,
         Err(crate::parser_support::ParseFailure::Cancelled)
     ));
-    assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]

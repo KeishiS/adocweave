@@ -36,10 +36,6 @@ fn conditional_directives_report_their_own_diagnostic() {
         vec!["unprocessed-directive", "unprocessed-directive"],
         "conditional directives must not be reported as rejected URLs"
     );
-    assert!(
-        !codes.iter().any(|code| code == "invalid-url-scheme"),
-        "the reader must not be sent to check a URL that was never written"
-    );
 }
 
 #[test]

@@ -1,6 +1,5 @@
 //! Check tracked manuscripts, crate dependencies and isolation from host APIs.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::process::Command;
 
@@ -11,9 +10,6 @@ fn repository_root() -> std::path::PathBuf {
 }
 
 fn collect_rust_files(directory: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
-    if !directory.exists() {
-        return;
-    }
     for entry in fs::read_dir(directory).expect("Rust module directory") {
         let path = entry.expect("Rust module entry").path();
         if path.is_dir() {
@@ -113,56 +109,48 @@ fn malformed_documents_report_the_expected_diagnostics_in_order() {
     }
 }
 
-fn workspace_dependencies(manifest: &str) -> BTreeSet<&str> {
-    manifest
-        .lines()
-        .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
-        .filter(|name| name.starts_with("adocweave"))
-        .collect()
-}
-
 #[test]
-fn workspace_crates_have_the_final_dependency_direction() {
-    let root = repository_root();
-    let core =
-        fs::read_to_string(root.join("crates/adocweave-core/Cargo.toml")).expect("core manifest");
-    let cli = fs::read_to_string(root.join("crates/adocweave/Cargo.toml")).expect("CLI manifest");
-    let lsp =
-        fs::read_to_string(root.join("crates/adocweave-lsp/Cargo.toml")).expect("LSP manifest");
-    let project = fs::read_to_string(root.join("crates/adocweave-project/Cargo.toml"))
-        .expect("project manifest");
-    let settings = fs::read_to_string(root.join("crates/adocweave-settings/Cargo.toml"))
-        .expect("settings manifest");
-    let wasm = fs::read_to_string(root.join("crates/adocweave-wasm/Cargo.toml"))
-        .expect("WebAssembly manifest");
-    let textlint = fs::read_to_string(root.join("crates/adocweave-textlint/Cargo.toml"))
-        .expect("textlint manifest");
-
-    assert_eq!(workspace_dependencies(&core), BTreeSet::new());
-    assert_eq!(
-        workspace_dependencies(&settings),
-        BTreeSet::from(["adocweave-core"])
+fn workspace_dependencies_respect_the_host_boundary() {
+    // Use package names resolved by Cargo, including renamed and optional dependencies.
+    let output = Command::new(env!("CARGO"))
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version=1",
+            "--locked",
+            "--offline",
+        ])
+        .current_dir(repository_root())
+        .output()
+        .expect("cargo metadata");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        workspace_dependencies(&cli),
-        BTreeSet::from(["adocweave-core", "adocweave-lsp", "adocweave-project"])
-    );
-    assert_eq!(
-        workspace_dependencies(&lsp),
-        BTreeSet::from(["adocweave-core", "adocweave-project"])
-    );
-    assert_eq!(
-        workspace_dependencies(&project),
-        BTreeSet::from(["adocweave-core", "adocweave-settings"])
-    );
-    assert_eq!(
-        workspace_dependencies(&wasm),
-        BTreeSet::from(["adocweave-core", "adocweave-settings"])
-    );
-    assert_eq!(
-        workspace_dependencies(&textlint),
-        BTreeSet::from(["adocweave-core"])
-    );
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("Cargo metadata");
+    let packages = metadata["packages"].as_array().expect("workspace packages");
+    for package in packages {
+        let name = package["name"].as_str().expect("package name");
+        let allowed: &[&str] = match name {
+            "adocweave-core" => &[],
+            "adocweave-settings" | "adocweave-textlint" => &["adocweave-core"],
+            "adocweave-project" | "adocweave-wasm" => &["adocweave-core", "adocweave-settings"],
+            "adocweave-lsp" => &["adocweave-core", "adocweave-project"],
+            "adocweave" => &["adocweave-core", "adocweave-project", "adocweave-lsp"],
+            _ => continue,
+        };
+        for dependency in package["dependencies"].as_array().expect("dependencies") {
+            let target = dependency["name"].as_str().expect("dependency name");
+            if packages.iter().any(|p| p["name"] == target) {
+                assert!(
+                    allowed.contains(&target),
+                    "{name} must not depend on {target}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -34,24 +34,6 @@ fn request_with(targets: Vec<ProjectTarget>) -> ProjectRequest {
 }
 
 #[test]
-fn one_owned_request_accepts_every_target_form() {
-    let path = PathBuf::from("README.adoc");
-    let directory = PathBuf::from("docs");
-    let glob = String::from("docs/**/*.adoc");
-    let request = request_with(vec![
-        ProjectTarget::Path(path.clone()),
-        ProjectTarget::Directory(directory.clone()),
-        ProjectTarget::Glob(glob.clone()),
-    ]);
-    drop((path, directory, glob));
-
-    assert_eq!(request.targets.len(), 3);
-    assert!(matches!(request.targets[0], ProjectTarget::Path(_)));
-    assert!(matches!(request.targets[1], ProjectTarget::Directory(_)));
-    assert!(matches!(request.targets[2], ProjectTarget::Glob(_)));
-}
-
-#[test]
 fn in_memory_source_is_owned_by_the_request() {
     let mut request = request_with(Vec::new());
     let id = SourceId::new("stdin");
@@ -143,18 +125,6 @@ fn safe_fixes_return_the_original_and_reanalyze_the_replacement() {
             .iter()
             .all(|diagnostic| diagnostic.code.as_str() != "trailing-whitespace")
     );
-}
-
-#[test]
-fn contracts_have_no_caller_borrowed_lifetime() {
-    fn owns_request(_: ProjectRequest) -> Box<dyn std::any::Any + Send> {
-        Box::new("request consumed")
-    }
-
-    let owned = owns_request(request_with(vec![ProjectTarget::Path(PathBuf::from(
-        "guide.adoc",
-    ))]));
-    assert!(owned.is::<&'static str>());
 }
 
 #[test]

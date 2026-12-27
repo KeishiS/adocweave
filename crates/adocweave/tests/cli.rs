@@ -1058,23 +1058,6 @@ fn preview_recovers_after_a_document_exceeds_then_returns_under_its_limit() {
 }
 
 #[test]
-fn every_subcommand_displays_help() {
-    for command in ["convert", "check", "format"] {
-        let output = adocweave()
-            .args([command, "--help"])
-            .output()
-            .expect("the adocweave binary should run");
-
-        assert!(output.status.success(), "{command} --help should succeed");
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("Usage:"),
-            "{command} --help should display usage"
-        );
-        assert!(output.stderr.is_empty());
-    }
-}
-
-#[test]
 fn missing_command_displays_usage_and_fails() {
     let output = adocweave().output().expect("missing command");
 
@@ -1190,34 +1173,7 @@ fn invalid_argument_forms_use_the_standard_argument_error_exit() {
 
 #[test]
 fn public_help_paths_describe_every_command() {
-    let mut root_help = None;
-    for arguments in [&["--help"][..], &["-h"][..], &["help"][..]] {
-        let output = adocweave().args(arguments).output().expect("root help");
-        assert!(output.status.success(), "{arguments:?}");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("Usage: adocweave"), "{arguments:?}");
-        for command in [
-            "convert",
-            "view",
-            "preview",
-            "check",
-            "format",
-            "symbols",
-            "rules",
-            "config",
-            "completion",
-        ] {
-            assert!(stdout.contains(command), "{arguments:?}: {command}");
-        }
-        assert!(output.stderr.is_empty(), "{arguments:?}");
-        if let Some(expected) = &root_help {
-            assert_eq!(&output.stdout, expected, "{arguments:?}");
-        } else {
-            root_help = Some(output.stdout);
-        }
-    }
-
-    for (path, expected) in [
+    let commands = [
         (
             &["convert"][..],
             &[
@@ -1258,6 +1214,8 @@ fn public_help_paths_describe_every_command() {
             &[
                 "<FILE>",
                 "--bind <ADDRESS>",
+                "127.0.0.1",
+                "auto",
                 "--port <PORT>",
                 "--debounce-ms <MILLISECONDS>",
                 "--allow-external",
@@ -1275,6 +1233,17 @@ fn public_help_paths_describe_every_command() {
                 "Example:",
             ][..],
         ),
+        (
+            &["serve"][..],
+            &[
+                "<DIR>",
+                "--bind <ADDRESS>",
+                "--port <PORT>",
+                "--allow-external",
+            ][..],
+        ),
+        (&["lsp"][..], &["Language Server"][..]),
+        (&["config"][..], &["show"][..]),
         (
             &["check"][..],
             &[
@@ -1294,6 +1263,7 @@ fn public_help_paths_describe_every_command() {
                 "--enable-rule <CODE>",
                 "--glob <PATTERN>",
                 "--project-root <DIR>",
+                "--check-xref-anchors",
                 "--include",
                 "--no-include",
                 "--stdin-base <DIR>",
@@ -1349,7 +1319,32 @@ fn public_help_paths_describe_every_command() {
             &["completion"][..],
             &["<SHELL>", "bash", "zsh", "fish", "powershell", "Example:"][..],
         ),
-    ] {
+    ];
+
+    let mut root_help = None;
+    for arguments in [&["--help"][..], &["-h"][..], &["help"][..]] {
+        let output = adocweave().args(arguments).output().expect("root help");
+        assert!(output.status.success(), "{arguments:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("Usage: adocweave"), "{arguments:?}");
+        for (path, _) in commands {
+            let command = path[0];
+            assert!(
+                stdout
+                    .lines()
+                    .any(|line| line.split_whitespace().next() == Some(command)),
+                "{arguments:?}: {command}"
+            );
+        }
+        assert!(output.stderr.is_empty(), "{arguments:?}");
+        if let Some(expected) = &root_help {
+            assert_eq!(&output.stdout, expected, "{arguments:?}");
+        } else {
+            root_help = Some(output.stdout);
+        }
+    }
+
+    for (path, expected) in commands {
         let output = adocweave()
             .args(path.iter().copied().chain(["--help"]))
             .output()

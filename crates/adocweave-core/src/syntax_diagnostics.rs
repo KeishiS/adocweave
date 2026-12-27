@@ -555,16 +555,10 @@ mod tests {
     /// Cancellation stops projection and reports nothing partial.
     #[test]
     fn cancellation_stops_projection_before_the_next_problem() {
-        struct AlwaysCancel;
-        impl crate::core::CancellationCheck for AlwaysCancel {
-            fn is_cancelled(&self) -> bool {
-                true
-            }
-        }
-
         let mut problems = inline(Inline::UnclosedStrong);
         let mut output = Vec::new();
-        let mut checkpoint = crate::cancellation::CancellationCheckpoint::new(&AlwaysCancel);
+        let cancelled = crate::cancellation::tests::CancelAfter::new(0);
+        let mut checkpoint = crate::cancellation::CancellationCheckpoint::new(&cancelled);
         assert!(inline_issues(&mut problems, &mut output, &mut checkpoint).is_err());
         assert!(output.is_empty());
     }

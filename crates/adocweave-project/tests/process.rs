@@ -577,59 +577,48 @@ fn missing_config_discovery_is_fixed_and_charged_once() {
 }
 
 #[test]
-fn target_results_are_stable_across_selector_order() {
-    let directory = tempfile::tempdir().expect("temporary directory");
-    write(directory.path().join("a.adoc"), "a\n");
-    write(directory.path().join("b.adoc"), "b\n");
-    let targets = |reverse| {
-        let mut targets = vec![
-            ProjectTarget::Path(PathBuf::from("b.adoc")),
-            ProjectTarget::Path(PathBuf::from("a.adoc")),
-        ];
-        if reverse {
-            targets.reverse();
-        }
-        process(request(directory.path(), targets))
-            .expect("processing succeeds")
-            .targets
-            .into_iter()
-            .map(|target| (target.source_id, target.path))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(targets(false), targets(true));
-}
-
-#[test]
-fn selector_permutations_duplicates_and_overlaps_have_one_stable_result_set() {
+fn selector_order_and_overlaps_do_not_change_the_selected_documents() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     fs::create_dir(root.join("nested")).expect("nested directory");
     write(root.join("a.adoc"), "a\n");
     write(root.join("nested/b.adoc"), "b\n");
-    let selectors = vec![
-        ProjectTarget::Path(PathBuf::from("./a.adoc")),
-        ProjectTarget::Path(PathBuf::from("a.adoc")),
-        ProjectTarget::Directory(PathBuf::from("nested/..")),
-        ProjectTarget::Glob("./*.adoc".to_owned()),
+    let expected = [
+        canonical_child(root, "a.adoc"),
+        canonical_child(root, "nested/b.adoc"),
     ];
-    let run = |mut selectors: Vec<ProjectTarget>| {
-        let first = process(request(root, selectors.clone())).expect("selectors are valid");
-        selectors.reverse();
-        let second = process(request(root, selectors)).expect("reversed selectors are valid");
-        let summarize = |result: adocweave_project::ProjectResult| {
-            (
-                result
-                    .targets
-                    .into_iter()
-                    .map(|target| target.path)
-                    .collect::<Vec<_>>(),
-                result.warnings,
-                result.usage,
-            )
-        };
-        assert_eq!(summarize(first), summarize(second));
+
+    let select = |selectors| {
+        let result = process(request(root, selectors)).expect("valid selectors");
+        let paths = result
+            .targets
+            .iter()
+            .map(|target| target.path.as_ref().expect("file target"))
+            .collect::<Vec<_>>();
+        assert_eq!(paths, expected.each_ref());
+        let ids = result
+            .targets
+            .into_iter()
+            .map(|target| target.source_id)
+            .collect::<Vec<_>>();
+        (ids, result.warnings, result.usage)
     };
-    run(selectors);
+    for mut selectors in [
+        vec![
+            ProjectTarget::Path("nested/b.adoc".into()),
+            ProjectTarget::Path("a.adoc".into()),
+        ],
+        vec![
+            ProjectTarget::Path("./a.adoc".into()),
+            ProjectTarget::Path("a.adoc".into()),
+            ProjectTarget::Directory("nested/..".into()),
+            ProjectTarget::Glob("./*.adoc".into()),
+        ],
+    ] {
+        let first = select(selectors.clone());
+        selectors.reverse();
+        assert_eq!(first, select(selectors));
+    }
 }
 
 #[test]

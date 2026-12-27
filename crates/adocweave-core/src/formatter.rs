@@ -260,7 +260,7 @@ fn text_range(start: usize, end: usize) -> Result<TextRange, PositionError> {
 mod tests {
     use super::{FormatConfig, FormatError, NewlineStyle, format, format_analysis};
     use crate::block_model::AstBlock;
-    use crate::core::{AnalysisOptions, CancellationCheck, Engine};
+    use crate::core::{AnalysisOptions, Engine};
     use crate::parser::parse;
     use crate::syntax::SyntaxKind;
 
@@ -291,19 +291,15 @@ mod tests {
 
     #[test]
     fn formatting_stops_before_returning_partial_output_when_cancelled() {
-        struct AlwaysCancel;
-
-        impl CancellationCheck for AlwaysCancel {
-            fn is_cancelled(&self) -> bool {
-                true
-            }
-        }
-
         let analysis = Engine::new(AnalysisOptions::default())
             .analyze("line  \n\n")
             .expect("analysis");
         assert!(matches!(
-            format_analysis(&analysis, &FormatConfig::default(), &AlwaysCancel),
+            format_analysis(
+                &analysis,
+                &FormatConfig::default(),
+                &crate::cancellation::tests::CancelAfter::new(0)
+            ),
             Err(FormatError::Cancelled)
         ));
     }

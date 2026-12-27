@@ -594,10 +594,10 @@ fn project_symbol(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::cancellation::tests::CancelAfter;
 
     use super::*;
-    use crate::core::{AnalysisOptions, CancellationCheck, SourceId};
+    use crate::core::{AnalysisOptions, SourceId};
     use crate::preprocessor::{
         EffectiveProcessingOptions, PreprocessInputs, PreprocessOptions, ResourceDocument,
         ResourceSnapshot,
@@ -618,14 +618,6 @@ mod tests {
 
     #[test]
     fn origin_projection_cancels_at_a_bounded_range_checkpoint() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let source = "xref:target[Target]\n\n".repeat(crate::cancellation::CHECKPOINT_INTERVAL * 2);
         let input = analyze_preprocessed_fixture(
             AnalysisOptions::default(),
@@ -633,14 +625,14 @@ mod tests {
             &ResourceSnapshot::default(),
             &PreprocessOptions::default(),
         );
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
 
         let failure = input
             .project_origins_cancellable(ProjectionLimits::default(), &cancellation)
             .expect_err("projection should be cancelled");
 
         assert_eq!(failure, ProjectionFailure::Cancelled);
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 
     #[test]

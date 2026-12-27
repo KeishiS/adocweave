@@ -14,11 +14,10 @@ test("the Rust and Node request boundary share contract cases", () => {
 test("the Rust and Node normalized inline boundary share node limits", () => {
   for (const { emphasisCount, valid } of contract.richInlines) {
     const convert = () => parseInlines("<em>x</em>".repeat(emphasisCount));
-    if (valid) assert.doesNotThrow(convert);
+    if (valid) assert.equal(convert().length, emphasisCount);
     else assert.throws(convert, /inline tree limit/);
   }
 });
-
 
 test("the Rust and Node inline byte limits include escaping and HTML wrappers", () => {
   const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");

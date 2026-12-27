@@ -408,6 +408,12 @@ fn session_tracks_multiple_workspace_roots() {
 
 #[test]
 fn open_change_and_close_update_one_session_document() {
+    fn assert_source_uri(document: &crate::state::DocumentState, uri: &str) {
+        let view = document.view.as_ref().expect("analysis view");
+        let id = view.primary.source_id().expect("project source ID");
+        assert_eq!(view.sources.get(id).expect("project source").uri, uri);
+    }
+
     let project = TestProject::new();
     let mut session = Session::default();
     initialize(&mut session, &["utf-16"]);
@@ -420,18 +426,7 @@ fn open_change_and_close_update_one_session_document() {
     assert_eq!(document.document_input.revision.version, 3);
     assert_eq!(document.document_input.source.as_ref(), "= Old\n");
     let source_id = document.source_id.clone();
-    let analysis_source_id = document
-        .analysis()
-        .and_then(adocweave_core::Analysis::source_id)
-        .expect("project source ID");
-    assert_eq!(
-        document
-            .view
-            .as_ref()
-            .and_then(|view| view.sources.get(analysis_source_id))
-            .map(|source| source.uri.as_str()),
-        Some(document_uri.as_str())
-    );
+    assert_source_uri(document, document_uri.as_str());
     assert!(session.documents.snapshot(document_uri.as_str()).is_some());
 
     let open_generation = document.document_input.revision.generation;
@@ -472,18 +467,7 @@ fn open_change_and_close_update_one_session_document() {
     assert!(document.document_input.revision.generation > open_generation);
     assert_eq!(document.document_input.source.as_ref(), "= New\n");
     assert_eq!(document.source_id, source_id);
-    let analysis_source_id = document
-        .analysis()
-        .and_then(adocweave_core::Analysis::source_id)
-        .expect("project source ID");
-    assert_eq!(
-        document
-            .view
-            .as_ref()
-            .and_then(|view| view.sources.get(analysis_source_id))
-            .map(|source| source.uri.as_str()),
-        Some(source_id.as_str())
-    );
+    assert_source_uri(document, source_id.as_str());
 
     let cancellation = session
         .document_cancellation(&document_uri)

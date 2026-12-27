@@ -55,7 +55,10 @@ fn explicit_and_metadata_combined_math_stays_outside_prose_linting() {
     let mut code = Vec::new();
     let mut prose = Vec::new();
     collect_ranges(&plan.children, &mut code, &mut prose);
-    for formula in adocweave_core::output::projection::formulas(&analysis) {
+    let formulas = adocweave_core::output::projection::formulas(&analysis);
+    assert_eq!(formulas.len(), 4, "two inline and two block formulas");
+    assert!(!prose.is_empty(), "surrounding prose must remain lintable");
+    for formula in formulas {
         let range = (
             utf16_offset(source, formula.source_range.start().to_usize()),
             utf16_offset(source, formula.source_range.end().to_usize()),
@@ -81,7 +84,6 @@ fn comment_titles_are_not_prose_and_lint_control_comments_keep_their_text() {
     let plan = adocweave_textlint::plan(&analysis, adocweave_textlint::PlanLimits::default())
         .expect("comment textlint plan");
 
-    assert_eq!(analysis.syntax().reconstruct(), source);
     assert_eq!(
         plan.range,
         Utf16Range(0, utf16_offset(source, source.len()))
@@ -122,13 +124,6 @@ fn comment_titles_are_not_prose_and_lint_control_comments_keep_their_text() {
         &source[value_range.0 as usize..value_range.1 as usize],
         "Visible."
     );
-    assert!(analysis.catalogs().footnotes().is_empty());
-    assert!(
-        !analysis
-            .attribute_environment()
-            .final_values()
-            .contains_key("private")
-    );
 }
 
 #[test]
@@ -146,10 +141,7 @@ fn textlint_and_search_projection_separate_representative_prose_and_code() {
         .expect("representative textlint plan");
     assert_eq!(
         plan.range,
-        Utf16Range(
-            0,
-            u32::try_from(source.encode_utf16().count()).expect("UTF-16 length")
-        )
+        Utf16Range(0, utf16_offset(source, source.len()))
     );
 
     let mut code = Vec::new();

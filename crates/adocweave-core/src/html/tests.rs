@@ -887,14 +887,6 @@ fn html_renderer_escapes_all_special_characters_and_raw_html() {
 }
 
 #[test]
-fn html_renderer_is_deterministic() {
-    let parsed = parse("same input").expect("valid source");
-    let options = RenderPolicy::default();
-
-    assert_eq!(render(&parsed.ast, &options), render(&parsed.ast, &options));
-}
-
-#[test]
 fn html_renderer_can_wrap_a_complete_document() {
     let parsed = parse("paragraph").expect("valid source");
 

@@ -1,5 +1,5 @@
+use crate::cancellation::tests::CancelAfter;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::cancellation::CHECKPOINT_INTERVAL;
@@ -13,17 +13,6 @@ fn analyze_preprocessed_fixture(
     EffectiveProcessingOptions::new(analysis_options, options.clone())
         .expect("fixture analysis and preprocess options must match")
         .preprocess_and_analyze(source, snapshot, PreprocessInputs::default())
-}
-
-struct CancelAfter {
-    checks: AtomicUsize,
-    completed_checks: usize,
-}
-
-impl CancellationCheck for CancelAfter {
-    fn is_cancelled(&self) -> bool {
-        self.checks.fetch_add(1, Ordering::Relaxed) >= self.completed_checks
-    }
 }
 
 struct DeferredLookup<'a> {
@@ -340,10 +329,7 @@ fn synchronous_lookup_failure_is_a_terminal_host_error() {
 
 #[test]
 fn selection_transform_and_resume_stages_observe_cancellation() {
-    let finish_cancellation = CancelAfter {
-        checks: AtomicUsize::new(0),
-        completed_checks: 1,
-    };
+    let finish_cancellation = CancelAfter::new(1);
     assert!(matches!(
         preprocess_resumable(
             "",
@@ -353,7 +339,7 @@ fn selection_transform_and_resume_stages_observe_cancellation() {
         ),
         PreprocessStep::Cancelled
     ));
-    assert_eq!(finish_cancellation.checks.load(Ordering::Relaxed), 2);
+    finish_cancellation.assert_stopped_on_cancellation();
 
     let cancellation = crate::core::CancellationToken::new();
     cancellation.cancel();
@@ -639,10 +625,7 @@ fn prepared_document_rejects_a_different_effective_contract() {
 
 #[test]
 fn preprocessing_cancels_at_a_bounded_line_checkpoint() {
-    let cancellation = CancelAfter {
-        checks: AtomicUsize::new(0),
-        completed_checks: 2,
-    };
+    let cancellation = CancelAfter::new(2);
     let source = "paragraph\n".repeat(CHECKPOINT_INTERVAL * 3);
 
     let failure = preprocess_with(
@@ -656,7 +639,7 @@ fn preprocessing_cancels_at_a_bounded_line_checkpoint() {
     .expect_err("preprocessing should be cancelled");
 
     assert_eq!(failure, PreprocessFailure::Cancelled);
-    assert_eq!(cancellation.checks.load(Ordering::Relaxed), 3);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]
@@ -702,25 +685,17 @@ fn enormous_line_range_is_not_materialized() {
 
 #[test]
 fn line_selection_parsing_remains_cancellable() {
-    struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-    impl CancellationCheck for CancelAfterFirstCheckpoint {
-        fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed) >= 1
-        }
-    }
-
     let value = (0..CHECKPOINT_INTERVAL * 3)
         .map(|line| line.to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+    let cancellation = CancelAfter::new(1);
 
     assert_eq!(
         parse_line_selection(&value, &cancellation),
         Err(zero_range())
     );
-    assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]

@@ -498,8 +498,8 @@ fn limit_to_usize(limit: u32) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use crate::cancellation::tests::CancelAfter;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
     use super::{
@@ -509,24 +509,16 @@ mod tests {
 
     #[test]
     fn strict_mode_scan_cancels_after_parser_and_lowering() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let source = (0..crate::cancellation::CHECKPOINT_INTERVAL * 2)
             .map(|index| format!("paragraph {index}\n\n"))
             .collect::<String>();
         let parsed = crate::parser::parse(&source).expect("parse");
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
 
         let result = super::enforce_strict_syntax(&parsed.ast, &cancellation);
 
         assert_eq!(result, Err(ParseError::Cancelled));
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 
     fn assert_send_sync<T: Send + Sync>() {}
@@ -636,15 +628,8 @@ mod tests {
 
     #[test]
     fn cancellation_is_reported_with_stable_code() {
-        struct CancelAfterFirstCheck(std::sync::atomic::AtomicUsize);
-        impl CancellationCheck for CancelAfterFirstCheck {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0
-            }
-        }
-
         let source = "a".repeat(16 * 1024);
-        let cancellation = CancelAfterFirstCheck(std::sync::atomic::AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
         let error = analyze_cancellable_with_source_id(
             &source,
             None,
@@ -655,27 +640,6 @@ mod tests {
         assert_eq!(error, ParseError::Cancelled);
         assert_eq!(error.code().as_str(), "cancelled");
         assert_eq!(error.to_string(), "analysis was cancelled");
-    }
-
-    #[test]
-    fn cancellation_is_checked_inside_the_block_parser_loop() {
-        struct CancelDuringParser(std::sync::atomic::AtomicUsize);
-        impl CancellationCheck for CancelDuringParser {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 3
-            }
-        }
-
-        let cancellation = CancelDuringParser(std::sync::atomic::AtomicUsize::new(0));
-        assert!(matches!(
-            analyze_cancellable_with_source_id(
-                "first\nsecond\nthird\n",
-                None,
-                &AnalysisOptions::default(),
-                &cancellation,
-            ),
-            Err(ParseError::Cancelled)
-        ));
     }
 
     #[test]

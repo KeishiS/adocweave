@@ -144,21 +144,25 @@ fn single_file_writes_public_html_to_stdout_without_a_helper_or_side_files() {
     let root = tempfile::tempdir().unwrap();
     let source = "= Talk\n\n== Slide\n\nPUBLIC BODY\n\n[.notes]\n--\nPRIVATE NOTES latexmath:[secret] cite:[private].\n\nimage::hidden.svg[private]\n--\n";
     write(root.path(), "talk.adoc", source);
-    let output = convert(
-        root.path(),
-        &[
-            "--no-config",
-            "talk.adoc",
-            "--to",
-            "revealjs",
-            "--single-file",
-            "--audience",
-            "public",
-            "--slides-helper",
-            "missing-helper",
-        ],
-    );
+    let options = [
+        "--no-config",
+        "talk.adoc",
+        "--to",
+        "revealjs",
+        "--single-file",
+        "--slides-helper",
+        "missing-helper",
+    ];
+    let output = convert(root.path(), &options);
     success(&output);
+    let mut explicit_options = options.to_vec();
+    explicit_options.extend(["--audience", "public"]);
+    let explicit = convert(root.path(), &explicit_options);
+    success(&explicit);
+    assert!(
+        output.stdout == explicit.stdout,
+        "single-file output must default to the public audience"
+    );
     let html = String::from_utf8(output.stdout).unwrap();
     assert!(html.to_ascii_lowercase().starts_with("<!doctype html>"));
     assert!(html.contains("PUBLIC BODY"));
@@ -200,9 +204,10 @@ fn single_file_failure_keeps_stdout_empty() {
 fn single_file_invalid_options_fail_before_reading_input() {
     let root = tempfile::tempdir().unwrap();
     for options in [
-        vec!["missing.adoc", "--single-file"],
-        vec!["missing.adoc", "--to", "revealjs"],
-        vec![
+        &["convert", "missing.adoc", "--single-file"][..],
+        &["convert", "missing.adoc", "--to", "revealjs"],
+        &[
+            "convert",
             "missing.adoc",
             "--to",
             "revealjs",
@@ -210,7 +215,8 @@ fn single_file_invalid_options_fail_before_reading_input() {
             "--output",
             "dist",
         ],
-        vec![
+        &[
+            "convert",
             "missing.adoc",
             "--to",
             "revealjs",
@@ -218,8 +224,20 @@ fn single_file_invalid_options_fail_before_reading_input() {
             "--audience",
             "presenter",
         ],
+        &[
+            "preview",
+            "missing.adoc",
+            "--to",
+            "revealjs",
+            "--single-file",
+        ],
+        &["serve", "missing", "--single-file"],
     ] {
-        let output = convert(root.path(), &options);
+        let output = Command::new(env!("CARGO_BIN_EXE_adocweave"))
+            .current_dir(root.path())
+            .args(options)
+            .output()
+            .expect("invalid single-file options");
         assert_eq!(output.status.code(), Some(2), "{options:?}");
         assert!(output.stdout.is_empty(), "{options:?}");
     }
