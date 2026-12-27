@@ -2788,18 +2788,10 @@ fn local_target_permission_failure_has_stable_cli_contract() {
     std::fs::create_dir_all(&blocked).expect("fixture directory");
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755))
         .expect("project root permissions");
-    std::fs::write(
-        root.join("root.adoc"),
-        include_str!("../../../fixtures/local-target/permission-limit/permission/root.adoc"),
-    )
-    .expect("root fixture");
-    std::fs::write(
-        blocked.join("target.adoc"),
-        include_str!(
-            "../../../fixtures/local-target/permission-limit/permission/blocked/target.adoc"
-        ),
-    )
-    .expect("target fixture");
+    // Exercise the real permission boundary in a private directory on Unix.
+    std::fs::write(root.join("root.adoc"), "xref:blocked/target.adoc[target]\n")
+        .expect("root fixture");
+    std::fs::write(blocked.join("target.adoc"), "= Target\n").expect("target fixture");
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000))
         .expect("blocked directory permissions");
 

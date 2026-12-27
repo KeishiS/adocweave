@@ -70,7 +70,7 @@ fn parse_text(value: &str, range: TextRange, config: InlineParseConfig) -> Vec<I
 #[cfg(test)]
 pub(crate) fn parse(value: &str, range: TextRange, config: InlineParseConfig) -> InlineParseOutput {
     parse_with_budget_impl(value, range, config, &mut ParseBudget::unlimited())
-        .expect("the test and compatibility parser uses an unlimited budget")
+        .expect("the test parser uses an unlimited budget")
 }
 
 pub(crate) fn parse_with_budget_impl(

@@ -1,35 +1,23 @@
-= Fixture
+= 試験用の原稿と期待結果
 
-fixtureは担当機能ごとに分類する。各機能ディレクトリには次のファイルを配置できる。
+動作ごとに入力を分け、共有する原稿はこのディレクトリから参照します。
+たとえば `release/core.adoc` はCLI、検査、整形の試験で使います。
+変換結果を固定するときは入力と同じ場所に `*.html` や `*.formatted.adoc` を置きます。
+変更しないことを確かめる場合は入力と直接比較します。
 
-- `*.adoc`: ソース文書
-- `*.html`: 期待するHTML断片
-- `*.diagnostics.json`: 期待する診断
-- `*.formatted.adoc`: 期待するFormatter出力
+* 見出しの自動IDは xref:../docs/developer-guide/core-profile.adoc[AdocWeaveの規則]に従います。
+  `heading/basic.html` はこの規則での期待結果です。
+* link:../crates/adocweave-core/tests/repository_conventions.rs[リポジトリ全体の試験]では、
+  追跡中のAsciiDoc原稿を復元できることと、指定した原稿での診断の有無・順序を確認します。
 
-各fixtureは一つの動作へ集中させる。内容を表す名前を使い、正常、不正、不完全、上限・下限付近の値の
-入力を別ファイルとして追加する。
+== 実行環境をまたぐ適合性の確認
 
-`release/core.adoc`は機能横断のコアリリースfixtureである。期待HTMLを同じディレクトリへ
-置き、CLI、Lint、Formatterのテストで同じソースを使う。
+link:../crates/adocweave-core/conformance/cases.json[適合性の事例一覧]の `publicContract` が、
+利用側が依存できる範囲を示します。公開する事例には原稿と、解析結果・HTML・診断のうち
+一致を保証する項目を記載します。原稿は link:../LICENSE-MIT[MIT] または
+link:../LICENSE-APACHE[Apache 2.0] の条件で再利用できます。
 
-runtime横断fixtureのmanifestは、``adocweave-core`` crateが所有するruntime間の公開仕様として
-`../crates/adocweave-core/conformance/cases.json`に置きます。readerはこの固定pathを直接読み、
-`sourceFile`と各`expected*File`をfixture rootである`fixtures/conformance/`を基準に解決します。
-readerのpathを再掲する台帳は置きません。
-
-各caseには互換性分類、差分理由および仕様versionへの影響判断を記録します。native、WASMおよびLSPは
-このmanifestまたは参照先の同じソースを使用し、別内容の複製fixtureを作りません。個別のfixtureは、
-他のcaseの入力や期待出力へ依存せず、そのfixtureだけで一つの動作を検証できる内容にします。
-
-利用側へ公開するcaseは、同じmanifestの任意項目`publicContract`で選択します。`publicContract`は、
-利用側が依存できる投影のJSON pointer、HTML断片および診断codeを意味上のassertionとして記録します。
-公開caseの入力AsciiDocもmanifestへ直接記録し、比較用file全体のbyte列と実装詳細はリポジトリ内の回帰検査に
-限定します。Manifest内の公開caseは、リポジトリのrootのlink:../LICENSE-MIT[MIT License]または
-link:../LICENSE-APACHE[Apache License 2.0]の条件で再利用できます。
-
-manifestの`schemaVersion`は形式の非互換変更、`outputContractVersion`は`publicContract`の非互換変更で
-更新します。公開仕様を変更するときは、manifest内の入力と`publicContract`およびRelease Notesを同じ変更で
-更新します。
-公開仕様に含まれない空白、属性順または未選択の投影fieldだけを変更する場合は`outputContractVersion`を
-更新しません。
+`sourceFile` と `expected*File` の基準は `fixtures/conformance/` です。
+公開範囲に含まれない期待結果の使い方は xref:../docs/developer-guide/html-contract.adoc[HTML出力の検証方法]を
+参照してください。一覧の形式を変更して互換性が失われる場合は `schemaVersion`、
+公開範囲の互換性が失われる場合は `outputContractVersion` を更新します。

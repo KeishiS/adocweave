@@ -537,10 +537,7 @@ mod tests {
         let source = include_str!("../../../fixtures/format/table-presentation.adoc");
         let formatted = format(source, &FormatConfig::default()).expect("format");
 
-        assert_eq!(
-            formatted.formatted,
-            include_str!("../../../fixtures/format/table-presentation.formatted.adoc")
-        );
+        assert_eq!(formatted.formatted, source);
     }
 
     #[test]

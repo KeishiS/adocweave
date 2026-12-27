@@ -1,4 +1,7 @@
-use adocweave_core::output::diagnostics::{LINT_RULES, LintRuleDescriptor, LintRuleId};
+use adocweave_core::output::diagnostics::{
+    LINT_RULES, LintConfig, LintRuleDescriptor, LintRuleId, RuleSettings, Severity,
+    UNPROCESSED_DIRECTIVE,
+};
 use adocweave_core::output::html::RenderPolicy;
 use adocweave_core::resolution::{ActiveUrlPolicy, AuthoredUrlPolicy, UrlProvenance};
 use adocweave_core::{
@@ -108,4 +111,34 @@ fn cancellable_lint_api_is_public() {
         .expect_err("cancelled lint"),
         adocweave_core::output::diagnostics::LintError::Cancelled
     );
+}
+
+#[test]
+fn the_rule_constant_configures_the_rule_it_names() {
+    let mut config = LintConfig::default();
+    assert!(
+        config.rule(UNPROCESSED_DIRECTIVE).enabled,
+        "the rule reports without configuration"
+    );
+
+    config.set_rule(
+        UNPROCESSED_DIRECTIVE,
+        RuleSettings {
+            enabled: false,
+            severity: Severity::Warning,
+        },
+    );
+    assert!(!config.rule(UNPROCESSED_DIRECTIVE).enabled);
+}
+
+#[test]
+fn the_catalog_describes_the_rule_the_constant_names() {
+    let descriptor = LINT_RULES
+        .iter()
+        .find(|rule| rule.id == UNPROCESSED_DIRECTIVE)
+        .expect("catalog entry");
+
+    assert!(descriptor.default_enabled);
+    assert!(descriptor.user_configurable);
+    assert!(!descriptor.fixable);
 }
