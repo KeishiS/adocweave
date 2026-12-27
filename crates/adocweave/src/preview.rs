@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::slides::Audience;
 use adocweave_core::CancellationToken;
-use adocweave_core::output::diagnostics::{self, Diagnostic};
+use adocweave_core::output::diagnostics::Diagnostic;
 use adocweave_project::BundleSnapshot;
 use serde::Serialize;
 
@@ -28,30 +28,15 @@ const DEPENDENCY_FORCE_HASH_INTERVAL: Duration = Duration::from_secs(2);
 #[serde(untagged)]
 pub(crate) enum PreviewDiagnostic {
     Analysis(Diagnostic),
-    Include {
-        code: String,
-        message: String,
-        target: String,
-    },
-    Build {
-        code: &'static str,
-        message: String,
-    },
+    Build { code: &'static str, message: String },
 }
 
 impl PreviewDiagnostic {
+    #[cfg(test)]
     pub(crate) fn analysis(diagnostics: &[Diagnostic]) -> Vec<Self> {
         let mut diagnostics = diagnostics.to_vec();
-        diagnostics::sort_diagnostics(&mut diagnostics);
+        adocweave_core::output::diagnostics::sort_diagnostics(&mut diagnostics);
         diagnostics.into_iter().map(Self::Analysis).collect()
-    }
-
-    pub(crate) fn include(code: &str, message: String, target: &str) -> Self {
-        Self::Include {
-            code: code.to_owned(),
-            message,
-            target: target.to_owned(),
-        }
     }
 
     fn build(message: &str) -> Self {
@@ -213,7 +198,7 @@ impl Build {
             .any(|dependency| dependency.path() == path)
     }
 
-    fn changed(
+    pub(super) fn changed(
         &mut self,
         snapshot: &mut impl FnMut(&[Dependency]) -> BTreeMap<Dependency, Fingerprint>,
     ) -> bool {

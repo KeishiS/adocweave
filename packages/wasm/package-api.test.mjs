@@ -237,7 +237,7 @@ test("public Worker client rejects accessors without cloning or invoking them", 
   getterCalls = 0;
   await assert.rejects(instance.analyze(request), (error) => {
     assert.equal(error.code, "invalid-request");
-    assert.equal(error.message, "the analysis request must be structured-cloneable");
+    assert.equal(error.message, "the analysis request must use plain data properties and supported values");
     return true;
   });
   assert.equal(getterCalls, 0);

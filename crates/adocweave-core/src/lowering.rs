@@ -8,6 +8,7 @@ use crate::block_model::{
 };
 use crate::inline_model::Inline;
 use crate::substitution::AttributeExpansionLimits;
+use crate::walker::{MutableNode, walk_mut};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum LoweringFailure {
@@ -127,14 +128,15 @@ fn exclude_comment_titles(
     blocks: &mut [AstBlock],
     checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
 ) -> Result<(), LoweringFailure> {
-    crate::walker::walk_blocks_mut_cancellable(
+    walk_mut(
         blocks,
-        &mut |block: &mut AstBlock| {
-            if let AstBlock::Delimited(block) = block
+        &mut |node, _| {
+            if let MutableNode::Block(AstBlock::Delimited(block)) = node
                 && block.kind == DelimitedBlockKind::Comment
             {
                 block.metadata.title = None;
             }
+            Ok(())
         },
         checkpoint,
     )
@@ -146,25 +148,15 @@ fn normalize_heading_kinds(
     checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
 ) -> Result<(), LoweringFailure> {
     let doctype = document.header.doctype;
-    let cancellation = checkpoint.cancellation();
-    let mut inner_checkpoint = crate::cancellation::CancellationCheckpoint::new(cancellation);
-    let mut cancelled = false;
-    crate::walker::walk_blocks_mut_cancellable(
+    walk_mut(
         &mut document.blocks,
-        &mut |block: &mut AstBlock| {
-            if cancelled {
-                return;
-            }
-            cancelled = normalize_heading_kind(block, doctype, &mut inner_checkpoint).is_err();
+        &mut |node, checkpoint| match node {
+            MutableNode::Block(block) => normalize_heading_kind(block, doctype, checkpoint),
+            _ => Ok(()),
         },
         checkpoint,
     )
-    .map_err(|()| LoweringFailure::Cancelled)?;
-    if cancelled {
-        Err(LoweringFailure::Cancelled)
-    } else {
-        Ok(())
-    }
+    .map_err(|()| LoweringFailure::Cancelled)
 }
 
 fn normalize_heading_kind(
@@ -230,27 +222,17 @@ fn resolve_delimited_presentations(
     blocks: &mut [AstBlock],
     checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
 ) -> Result<(), LoweringFailure> {
-    let cancellation = checkpoint.cancellation();
-    let mut inner_checkpoint = crate::cancellation::CancellationCheckpoint::new(cancellation);
-    let mut cancelled = false;
-    crate::walker::walk_blocks_mut_cancellable(
+    walk_mut(
         blocks,
-        &mut |block: &mut AstBlock| {
-            if cancelled {
-                return;
+        &mut |node, checkpoint| match node {
+            MutableNode::Block(AstBlock::Delimited(block)) => {
+                resolve_delimited_presentation(block, checkpoint)
             }
-            if let AstBlock::Delimited(block) = block {
-                cancelled = resolve_delimited_presentation(block, &mut inner_checkpoint).is_err();
-            }
+            _ => Ok(()),
         },
         checkpoint,
     )
-    .map_err(|()| LoweringFailure::Cancelled)?;
-    if cancelled {
-        Err(LoweringFailure::Cancelled)
-    } else {
-        Ok(())
-    }
+    .map_err(|()| LoweringFailure::Cancelled)
 }
 
 /// The block option written as `%name`, or listed in `options=`/`opts=`, if any.
@@ -970,9 +952,12 @@ fn resolve_inline_attributes(
     attributes: &crate::attributes::AttributeEnvironment,
     checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
 ) -> Result<(), LoweringFailure> {
-    crate::walker::walk_inline_sequences_mut_cancellable(
+    walk_mut(
         &mut document.blocks,
-        &mut |inlines, checkpoint| resolve_inlines(inlines, attributes, checkpoint),
+        &mut |node, checkpoint| match node {
+            MutableNode::Inlines(inlines) => resolve_inlines(inlines, attributes, checkpoint),
+            _ => Ok(()),
+        },
         checkpoint,
     )
     .map_err(|()| LoweringFailure::Cancelled)

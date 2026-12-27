@@ -4,8 +4,8 @@ use super::{HostError, HostResult, Scope, protocol::Scopes};
 use adocweave_core::{
     Analysis,
     semantic::{
-        Block, Citation, CitationKey, Inline, InlineFormula, MathLanguage, SemanticNode,
-        StandardMacroKind, walk, walk_inlines,
+        Block, Citation, Inline, InlineFormula, MathLanguage, SemanticNode, StandardMacroKind,
+        walk, walk_inlines,
     },
     text::TextRange,
 };
@@ -77,27 +77,23 @@ pub fn selected_content(
                     .eq(["stem"]),
                 footnote: None,
             },
+            SemanticNode::Inline(Inline::Macro(node)) => {
+                if let Some(owner) = scope(node.range) {
+                    let content = selected.get_mut(owner);
+                    if node.kind == StandardMacroKind::Footnote {
+                        content.footnotes.insert(node.range);
+                    } else if let Some(citation) = Citation::from_macro(node, 0) {
+                        content.citations.push((node.range, citation));
+                    }
+                }
+                return;
+            }
             _ => return,
         };
         if let Some(owner) = scope(equation.source_range) {
             selected.get_mut(owner).equations.push(equation);
         }
     });
-    for citation in analysis.citations() {
-        if let Some(owner) = scope(citation.range) {
-            selected
-                .get_mut(owner)
-                .citations
-                .push((citation.range, citation.clone()));
-        }
-    }
-    for node in analysis.macros() {
-        if node.kind == StandardMacroKind::Footnote
-            && let Some(owner) = scope(node.range)
-        {
-            selected.get_mut(owner).footnotes.insert(node.range);
-        }
-    }
     Ok(Scopes {
         body: selected.body.with_footnotes(analysis)?,
         notes: selected.notes.with_footnotes(analysis)?,
@@ -147,31 +143,10 @@ impl<'a> Selection<'a> {
                 SemanticNode::Inline(Inline::Formula(formula)) => {
                     equations.push(SelectedEquation::inline(formula, Some(range)));
                 }
-                SemanticNode::Inline(Inline::Macro(node))
-                    if node.kind == StandardMacroKind::Citation =>
-                {
-                    citations.push((
-                        range,
-                        Citation {
-                            range: node.range,
-                            order: 0,
-                            keys: node
-                                .attributes
-                                .iter()
-                                .filter(|a| a.name.is_none())
-                                .map(|a| CitationKey {
-                                    range: a.value_range,
-                                    value: a.value.clone(),
-                                })
-                                .collect(),
-                            attributes: node
-                                .attributes
-                                .iter()
-                                .filter(|a| a.name.is_some())
-                                .cloned()
-                                .collect(),
-                        },
-                    ));
+                SemanticNode::Inline(Inline::Macro(node)) => {
+                    if let Some(citation) = Citation::from_macro(node, 0) {
+                        citations.push((range, citation));
+                    }
                 }
                 _ => {}
             });

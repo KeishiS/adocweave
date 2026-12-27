@@ -32,10 +32,6 @@ impl<'a> CancellationCheckpoint<'a> {
     pub(crate) fn is_cancelled_now(&self) -> bool {
         self.cancellation.is_cancelled()
     }
-
-    pub(crate) const fn cancellation(&self) -> &'a dyn CancellationCheck {
-        self.cancellation
-    }
 }
 
 /// Sorts stably after one cancellation checkpoint.

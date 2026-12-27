@@ -1,4 +1,4 @@
-# 公開タスクは fmt、fmt-check、lint、verify（別名 default）、integration、integration-vscode、integration-web です。
+# 公開タスクは generate、fmt、fmt-check、lint、verify（別名 default）、integration、integration-vscode、integration-web です。
 [config]
 default_to_workspace = false
 skip_core_tasks = true
@@ -51,7 +51,6 @@ dependencies = [
   "test-workspace",
   "test-zed",
   "build-zed",
-  "protocol-unchanged",
   "test-slides-helper",
   "test-wasm",
   "test-textlint-plugin-asciidoc",
@@ -62,6 +61,7 @@ dependencies = [
   "check-js-dependencies",
   "test-wasm-runtime",
   "check-wasm-types",
+  "check-slides-helper-types",
   "test-browser",
   "test-publication",
 ]
@@ -254,13 +254,20 @@ private = true
 command = "cargo"
 args = ["test", "--manifest-path", "editors/zed/Cargo.toml", "--locked"]
 
-# `--all-features`のテストは、Rustの型から`packages/wasm/protocol.d.mts`を生成し直します。
-# commitした型宣言がRustの型と食い違っている場合は、indexとの差分として検出して失敗させます。
-[tasks.protocol-unchanged]
-private = true
-dependencies = ["test-workspace"]
-command = "git"
-args = ["diff", "--exit-code", "--", "packages/wasm/protocol.d.mts"]
+[tasks.generate]
+description = "Update the project JSON Schema and the TypeScript declarations for both packages"
+command = "cargo"
+args = [
+  "test",
+  "--workspace",
+  "--all-features",
+  "--lib",
+  "--bins",
+  "--locked",
+  "generate_public_files",
+  "--",
+  "--ignored"
+]
 
 [tasks.test-slides-helper]
 private = true
@@ -342,6 +349,21 @@ private = true
 dependencies = ["build-wasm", "build-native"]
 command = "node"
 args = ["--test", "packages/wasm/protocol-wasm.test.mjs", "packages/wasm/cross-runtime.test.mjs"]
+
+[tasks.check-slides-helper-types]
+private = true
+dependencies = ["install-vscode"]
+command = "node"
+args = [
+  "editors/vscode/node_modules/typescript/bin/tsc",
+  "--noEmit",
+  "--strict",
+  "--target",
+  "ES2022",
+  "--module",
+  "NodeNext",
+  "packages/slides-helper/typecheck.mts",
+]
 
 [tasks.check-wasm-types]
 private = true

@@ -8,7 +8,7 @@ use adocweave_core::AnalysisResult;
 use adocweave_core::preprocess::{AnalysisProjection, PreprocessedDocument};
 use adocweave_core::text::TextRange;
 use adocweave_core::{Analysis, CancellationCheck, CancellationToken, DocumentRevision, SourceId};
-use adocweave_project::{ProjectLocalTargetDiagnostic, ProjectObservationAccess, ProjectRequest};
+use adocweave_project::{ProjectDiagnostic, ProjectObservationAccess, ProjectRequest};
 
 #[derive(Debug)]
 pub struct ProjectAnalysisSnapshot {
@@ -127,8 +127,7 @@ pub struct ExpandedDocumentAnalysis {
     pub analysis: Arc<Analysis>,
     pub projection: Arc<AnalysisProjection>,
     pub resource_versions: BTreeMap<String, i64>,
-    pub slide_diagnostics: Vec<adocweave_core::preprocess::ProjectedDiagnostic>,
-    pub local_target_diagnostics: Vec<ProjectLocalTargetDiagnostic>,
+    pub project_diagnostics: Vec<ProjectDiagnostic>,
     pub sources: Arc<ProjectSourceIndex>,
 }
 

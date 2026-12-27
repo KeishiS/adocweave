@@ -9,13 +9,12 @@ use std::sync::Arc;
 use adocweave_core::CancellationCheck;
 use adocweave_core::SourceId;
 use adocweave_core::output::diagnostics::lint_rule;
-use adocweave_core::preprocess::ProjectedDiagnostic;
 use adocweave_core::text::SourceDocument;
 use adocweave_project::{
-    ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectError,
-    ProjectExpansionError, ProjectLimits, ProjectObservationAccess, ProjectRequest,
-    ProjectResourceErrorCode, ProjectResourceKind, ProjectResourceOutcome, ProjectResourceResult,
-    ProjectResourceSelection, ProjectResult, ProjectSource, ProjectTarget, ProjectTargetError,
+    ProjectAnalysis, ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection,
+    ProjectError, ProjectExpansionError, ProjectLimits, ProjectObservationAccess, ProjectPurpose,
+    ProjectRequest, ProjectResourceErrorCode, ProjectResourceKind, ProjectResourceOutcome,
+    ProjectResourceResult, ProjectResult, ProjectSource, ProjectTarget, ProjectTargetError,
 };
 use async_lsp::lsp_types as lsp;
 use serde::Deserialize;
@@ -193,7 +192,6 @@ pub(crate) struct ProjectAnalysisCompletion {
     pub(crate) snapshot: ProjectAnalysisSnapshot,
     pub(crate) outcome: ProjectAnalysisOutcome,
     pub(crate) source_index: ProjectSourceIndex,
-    slide_diagnostics: Vec<ProjectedDiagnostic>,
     pub(crate) observation_access: Option<ProjectObservationAccess>,
     pub(crate) observations_are_current: Option<bool>,
 }
@@ -219,21 +217,10 @@ impl ProjectAnalysisCompletion {
                 None,
             ),
         };
-        let slide_diagnostics = if let ProjectAnalysisOutcome::Processed(Ok(result)) = &outcome
-            && !snapshot.cancellation.is_cancelled()
-            && let Some(target) = result.targets.last()
-            && let Ok(analysis) = &target.analysis
-            && let Ok(expanded) = &analysis.expanded
-        {
-            adocweave_project::slides::Diagnostics::default().check(&expanded.preprocessed, false)
-        } else {
-            Vec::new()
-        };
         Self {
             snapshot,
             outcome,
             source_index,
-            slide_diagnostics,
             observation_access,
             observations_are_current: None,
         }
@@ -326,7 +313,7 @@ fn zero_text_range() -> adocweave_core::text::TextRange {
 fn target_problem(job: &ProjectAnalysisSnapshot, error: ProjectTargetError) -> ProjectProblem {
     let code = match &error {
         ProjectTargetError::Read(_) => "project-read-error",
-        ProjectTargetError::Parse(_) => "project-parse-error",
+        ProjectTargetError::Parse(_) | ProjectTargetError::Expansion(_) => "project-parse-error",
         ProjectTargetError::EditConflict(_) => "project-edit-conflict",
         ProjectTargetError::Incomplete(_) => "project-limit",
     };
@@ -494,7 +481,6 @@ fn adopted_project_result(
     snapshot: &ProjectAnalysisSnapshot,
     result: &mut ProjectResult,
     mut sources: ProjectSourceIndex,
-    slide_diagnostics: Vec<ProjectedDiagnostic>,
 ) -> AdoptedAnalysis {
     let Some(target) = result.targets.pop() else {
         return adopted_problem(
@@ -549,19 +535,19 @@ fn adopted_project_result(
         );
     }
     let sources = Arc::new(sources);
-    let analysis = match target.analysis {
-        Ok(analysis) => analysis,
+    let (primary, expanded) = match target.analysis {
+        Ok(ProjectAnalysis::Inspected { primary, expanded }) => (*primary, expanded),
+        Ok(_) => unreachable!("the language server requests an inspection"),
         Err(error) => return adopted_problem(snapshot, target_problem(snapshot, error)),
     };
-    let (expanded, problem) = match analysis.expanded {
+    let (expanded, problem) = match expanded {
         Ok(expanded) => (
             Some(ExpandedDocumentAnalysis {
                 document: Arc::new(expanded.preprocessed.document),
                 analysis: Arc::new(expanded.preprocessed.analysis),
                 projection: Arc::new(expanded.source_mapping),
                 resource_versions,
-                slide_diagnostics,
-                local_target_diagnostics: expanded.local_target_diagnostics,
+                project_diagnostics: expanded.project_diagnostics,
                 sources: sources.clone(),
             }),
             None,
@@ -593,7 +579,7 @@ fn adopted_project_result(
         published_diagnostic_uris.insert(uri.clone());
     }
     AdoptedAnalysis {
-        primary: Some(analysis.primary),
+        primary: Some(primary),
         expanded,
         format,
         sources,
@@ -696,8 +682,7 @@ impl Session {
                 sources: project_sources,
                 config: ProjectConfigSelection::Discover,
                 overrides,
-                apply_safe_fixes: false,
-                resource_selection: ProjectResourceSelection {
+                purpose: ProjectPurpose::Inspect {
                     local_targets: true,
                     stylesheets: false,
                 },
@@ -1116,12 +1101,9 @@ impl Session {
         let records_observations =
             matches!(completion.outcome, ProjectAnalysisOutcome::Processed(_));
         let adopted = match completion.outcome {
-            ProjectAnalysisOutcome::Processed(Ok(mut result)) => adopted_project_result(
-                &completion.snapshot,
-                &mut result,
-                completion.source_index,
-                completion.slide_diagnostics,
-            ),
+            ProjectAnalysisOutcome::Processed(Ok(mut result)) => {
+                adopted_project_result(&completion.snapshot, &mut result, completion.source_index)
+            }
             ProjectAnalysisOutcome::Processed(Err(error)) => {
                 if matches!(error, ProjectError::Cancelled) {
                     return ProjectAnalysisAction::Ignore;
@@ -1304,7 +1286,12 @@ impl Session {
             } else {
                 expanded.projection.diagnostics.as_slice()
             };
-            for projected in included.iter().chain(&expanded.slide_diagnostics) {
+            for projected in included.iter().chain(
+                expanded
+                    .project_diagnostics
+                    .iter()
+                    .map(|item| &item.projected),
+            ) {
                 for origin in &projected.origins {
                     if origin.source_id.as_ref().is_none_or(|source_id| {
                         expanded.uri_for_source_id(source_id) != Some(uri.as_str())
@@ -1318,17 +1305,6 @@ impl Session {
                         self.position_encoding,
                     )?);
                 }
-            }
-            for local_target in &expanded.local_target_diagnostics {
-                if expanded.uri_for_source_id(&local_target.source_id) != Some(uri.as_str()) {
-                    continue;
-                }
-                diagnostics.push(crate::diagnostics::projected_diagnostic(
-                    local_target.diagnostic.range,
-                    &local_target.diagnostic,
-                    &source_document,
-                    self.position_encoding,
-                )?);
             }
         }
         for problem in self.documents.project_problems() {

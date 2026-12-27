@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { analysisPayload } from "./analysis.mjs";
 import { portableExample } from "./check-diagnostics.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -186,7 +187,7 @@ function nativeResult(request) {
 
 function wasmResult(request) {
   try {
-    return { ok: true, value: wasm.analyze(request) };
+    return { ok: true, value: wasm.analyzeSnapshot(analysisPayload(request)) };
   } catch (error) {
     return { ok: false, error };
   }
@@ -210,7 +211,7 @@ test("the CLI and WebAssembly apply the same portable settings to the same manus
   const { config, source } = portableExample();
   const { settings } = wasm.parseConfig(config);
   const request = { source, settings, products: ["html", "diagnostics"] };
-  const result = wasm.analyze(request);
+  const result = wasm.analyzeSnapshot(analysisPayload(request));
   assert.deepEqual(nativeResult(request), { ok: true, value: result });
   const converted = run("convert");
   assert.equal(converted.status, 0, converted.stderr);

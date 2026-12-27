@@ -10,8 +10,9 @@ use crate::document::Document;
 use crate::presentation::BlockId;
 use crate::render::{RenderInputProblemKind, RenderInputs};
 use crate::source::TextRange;
+use crate::walker::{self, SemanticNode};
 
-use super::slide_catalogs::{HtmlSlideScope, HtmlSlideSelections, SlideCatalogs};
+use super::slide_catalogs::{HtmlSlidePlan, HtmlSlideScope, SlideCatalogs};
 use super::{
     InlineRenderContext, RenderPolicy, body, generated_bibliography, render_input_diagnostic,
 };
@@ -207,6 +208,109 @@ impl RegionPresentation {
     }
 }
 
+/// Validated roots and presentation for one region. The owning document and
+/// the host's visibility queries share this exact selection.
+#[derive(Debug)]
+pub(super) struct PreparedRegion<'document> {
+    slide: usize,
+    blocks: Vec<&'document AstBlock>,
+    pub(super) presentation: RegionPresentation,
+}
+
+pub(super) fn prepare_regions<'document, 'selection>(
+    document: &'document Document,
+    groups: impl Iterator<Item = &'selection [HtmlRegionSelection]>,
+    allow_hidden_headings: bool,
+    mut visit: impl FnMut(usize, SemanticNode<'document>),
+) -> Result<Vec<PreparedRegion<'document>>, HtmlRegionError> {
+    let selections = groups
+        .enumerate()
+        .flat_map(|(slide, group)| group.iter().map(move |region| (slide, region)))
+        .collect::<Vec<_>>();
+    let mut roots = selections
+        .iter()
+        .flat_map(|(_, selection)| &selection.blocks)
+        .map(|&id| {
+            document
+                .index()
+                .block_range(id)
+                .map(|range| (range, id))
+                .ok_or(HtmlRegionError::InvalidSelection {
+                    block: id,
+                    reason: "block does not belong to this document",
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    roots.sort_unstable();
+    for pair in roots.windows(2) {
+        if pair[1].0.start() < pair[0].0.end() || pair[1].0 == pair[0].0 {
+            return Err(HtmlRegionError::InvalidSelection {
+                block: pair[1].1,
+                reason: "selected roots overlap or repeat a block",
+            });
+        }
+    }
+
+    let mut regions = Vec::with_capacity(selections.len());
+    for (slide, selection) in selections {
+        let presentation = RegionPresentation::prepare(document, selection)?;
+        let mut included = BTreeSet::new();
+        let mut blocks = Vec::with_capacity(selection.blocks.len());
+        for &id in &selection.blocks {
+            let root = document.block(id).expect("root was validated");
+            walk_selected(&presentation, SemanticNode::Block(root), &mut |node| {
+                if let SemanticNode::Block(block) = node {
+                    included.insert(block.range());
+                }
+                visit(slide, node);
+            });
+            blocks.push(root);
+        }
+        for &block in selection
+            .stepped_blocks
+            .keys()
+            .chain(&selection.container_headings)
+        {
+            let range = document
+                .index()
+                .block_range(block)
+                .expect("presentation was validated");
+            let hidden_heading = allow_hidden_headings
+                && selection.container_headings.contains(&block)
+                && !selection.stepped_blocks.contains_key(&block);
+            if !hidden_heading && !included.contains(&range) {
+                return Err(HtmlRegionError::InvalidSelection {
+                    block,
+                    reason: "presentation target is outside the region or omitted",
+                });
+            }
+        }
+        regions.push(PreparedRegion {
+            slide,
+            blocks,
+            presentation,
+        });
+    }
+    Ok(regions)
+}
+
+fn walk_selected<'document>(
+    presentation: &RegionPresentation,
+    node: SemanticNode<'document>,
+    visit: &mut impl FnMut(SemanticNode<'document>),
+) {
+    if let SemanticNode::Block(block) = node
+        && presentation.omitted.contains(&block.range())
+    {
+        return;
+    }
+    visit(node);
+    let _: std::ops::ControlFlow<()> = walker::try_visit_children(node, &mut |child| {
+        walk_selected(presentation, child, visit);
+        std::ops::ControlFlow::Continue(())
+    });
+}
+
 /// Renders selected regions with the normal escaped, URL-checked body writer.
 ///
 /// Resolution usage and diagnostics are shared across all regions, so a result
@@ -220,7 +324,8 @@ pub fn render_regions(
     selections: &[HtmlRegionSelection],
     limits: OutputLimits,
 ) -> Result<HtmlRegions, HtmlRegionError> {
-    let output = render_selected(document, policy, inputs, selections, limits, None)?;
+    let regions = prepare_regions(document, std::iter::once(selections), false, |_, _| {})?;
+    let output = render_selected(document, policy, inputs, &regions, limits, None)?;
     Ok(HtmlRegions {
         regions: output
             .slides
@@ -240,25 +345,18 @@ pub fn render_regions(
 /// authored IDs and this input set's math IDs are checked by this function.
 /// The byte limit includes regions, footnotes, and bibliography together.
 pub fn render_slide_regions(
-    document: &Document,
+    selections: &HtmlSlidePlan<'_>,
     policy: &RenderPolicy,
     inputs: &RenderInputs,
-    selections: &HtmlSlideSelections,
     scope: HtmlSlideScope,
     reserved_ids: &BTreeSet<String>,
     limits: OutputLimits,
 ) -> Result<HtmlSlideRegions, HtmlRegionError> {
-    let regions = selections
-        .groups(scope)
-        .iter()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>();
     render_selected(
-        document,
+        selections.document,
         policy,
         inputs,
-        &regions,
+        &selections.scope(scope).regions,
         limits,
         Some(SlideRequest {
             selections,
@@ -269,7 +367,7 @@ pub fn render_slide_regions(
 }
 
 struct SlideRequest<'request> {
-    selections: &'request HtmlSlideSelections,
+    selections: &'request HtmlSlidePlan<'request>,
     scope: HtmlSlideScope,
     reserved_ids: &'request BTreeSet<String>,
 }
@@ -294,98 +392,15 @@ fn render_selected(
     document: &Document,
     policy: &RenderPolicy,
     inputs: &RenderInputs,
-    selections: &[HtmlRegionSelection],
+    regions: &[PreparedRegion<'_>],
     limits: OutputLimits,
     slides: Option<SlideRequest<'_>>,
 ) -> Result<HtmlSlideRegions, HtmlRegionError> {
-    let presentations = selections
-        .iter()
-        .map(|selection| RegionPresentation::prepare(document, selection))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut roots = selections
-        .iter()
-        .flat_map(|selection| &selection.blocks)
-        .map(|&id| {
-            document
-                .index()
-                .block_range(id)
-                .map(|range| (range, id))
-                .ok_or(HtmlRegionError::InvalidSelection {
-                    block: id,
-                    reason: "block does not belong to this document",
-                })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    roots.sort_unstable();
-    for pair in roots.windows(2) {
-        if pair[1].0.start() < pair[0].0.end() || pair[1].0 == pair[0].0 {
-            return Err(HtmlRegionError::InvalidSelection {
-                block: pair[1].1,
-                reason: "selected roots overlap or repeat a block",
-            });
-        }
-    }
-    let mut used = BTreeSet::new();
-    for (selection, presentation) in selections.iter().zip(&presentations) {
-        let mut included = BTreeSet::new();
-        for &id in &selection.blocks {
-            let root = document
-                .block(id)
-                .ok_or(HtmlRegionError::InvalidSelection {
-                    block: id,
-                    reason: "block does not belong to this document",
-                })?;
-            let walked = crate::walker::try_walk_block_slice(std::slice::from_ref(root), |node| {
-                let crate::walker::SemanticNode::Block(block) = node else {
-                    return std::ops::ControlFlow::Continue(());
-                };
-                if presentation.omitted.iter().any(|range| {
-                    range.start() <= block.range().start() && block.range().end() <= range.end()
-                }) {
-                    return std::ops::ControlFlow::Continue(());
-                }
-                let id = document
-                    .index()
-                    .block_id_at(block.range())
-                    .expect("document blocks are indexed");
-                if !used.insert(id) {
-                    return std::ops::ControlFlow::Break(id);
-                }
-                included.insert(id);
-                std::ops::ControlFlow::Continue(())
-            });
-            if let std::ops::ControlFlow::Break(block) = walked {
-                return Err(HtmlRegionError::InvalidSelection {
-                    block,
-                    reason: "selected roots overlap or repeat a block",
-                });
-            }
-        }
-        for &block in selection
-            .stepped_blocks
-            .keys()
-            .chain(&selection.container_headings)
-        {
-            if !included.contains(&block) {
-                if slides.is_some()
-                    && selection.container_headings.contains(&block)
-                    && !selection.stepped_blocks.contains_key(&block)
-                {
-                    continue;
-                }
-                return Err(HtmlRegionError::InvalidSelection {
-                    block,
-                    reason: "presentation target is outside the region or omitted",
-                });
-            }
-        }
-    }
     let inner = document.inner();
     let slide_catalogs = slides
         .as_ref()
         .map(|request| {
             SlideCatalogs::prepare(
-                document,
                 inputs,
                 request.selections,
                 request.scope,
@@ -394,18 +409,6 @@ fn render_selected(
             )
         })
         .transpose()?;
-    let region_slides = slides
-        .as_ref()
-        .map(|request| {
-            request
-                .selections
-                .groups(request.scope)
-                .iter()
-                .enumerate()
-                .flat_map(|(slide, group)| std::iter::repeat_n(slide, group.len()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
     let body_plan = body::plan_body_traversal(inner, policy);
     let mut scopes = BTreeMap::new();
     for step in body_plan.steps {
@@ -421,9 +424,9 @@ fn render_selected(
         slide_catalogs.as_ref(),
     );
     let mut usage = inputs.track_usage();
-    let slide_count = slides
-        .as_ref()
-        .map_or(1, |request| request.selections.groups(request.scope).len());
+    let slide_count = slides.as_ref().map_or(1, |request| {
+        request.selections.scope(request.scope).slide_count()
+    });
     let mut rendered_slides = vec![HtmlSlideContent::default(); slide_count];
     let mut total = 0usize;
     let mut bibliography_html = None;
@@ -442,13 +445,11 @@ fn render_selected(
             slide: 0,
             footnote: None,
         };
-        for (region, (selection, presentation)) in selections.iter().zip(presentations).enumerate()
-        {
-            context.region = Some(presentation);
-            context.slide = region_slides.get(region).copied().unwrap_or_default();
+        for region in regions {
+            context.region = Some(&region.presentation);
+            context.slide = region.slide;
             let mut html = String::new();
-            for &id in &selection.blocks {
-                let block = document.block(id).expect("region roots were validated");
+            for &block in &region.blocks {
                 let scope = scopes
                     .get(&block.range())
                     .copied()

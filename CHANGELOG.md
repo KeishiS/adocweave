@@ -8,6 +8,20 @@ separate changelogs for the
 [VS Code extension](https://github.com/KeishiS/adocweave/blob/main/editors/vscode/CHANGELOG.md), and
 [Zed extension](https://github.com/KeishiS/adocweave/blob/main/editors/zed/CHANGELOG.md).
 
+## [0.65.0] - 2026-12-27
+
+### Main changes
+
+- Conversion and checks analyze the expanded document without first analyzing unused source text. Formatting validates includes but only analyzes the original. Cancellation also reaches the analysis after expansion.
+- JSON diagnostics now include `sourceId` for related locations and edits. A fix with `applicable: false` cannot be applied directly to the original source. Multi-file JSON and SARIF are assembled once per command.
+- Preview respects reference diagnostics configured by analysis. Slide preview uses the same audience selection as conversion before opening images, styles or helper inputs. Use `check --project-root .` to inspect links throughout the source.
+- Preview can recover when a missing authorized directory or asset appears. A valid local path and a malformed reference to the same path are checked independently.
+
+### Rust API and migration
+
+- Replace `ProjectRequest.apply_safe_fixes` and `ProjectResourceSelection` with `ProjectRequest.purpose`. Match `ProjectAnalysis` for the requested result. `Inspect` retains the original analysis when expansion fails. Use `ProjectExpandedAnalysis::diagnostics()` for mapped diagnostics and local targets. Slide checks are part of project processing.
+- Prepare `HtmlSlideSelections` against the document, then pass the resulting `HtmlSlidePlan` to `render_slide_regions`. Pass an observation vector to `ProjectAuthority::read_binary_resources` to retain the dependencies acquired before a failure.
+
 ## [0.64.0] - 2026-12-27
 
 ### Breaking changes and migration
@@ -214,6 +228,7 @@ if let Ok(expanded) = analysis.expanded {
 }
 ```
 
+[0.65.0]: https://github.com/KeishiS/adocweave/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/KeishiS/adocweave/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/KeishiS/adocweave/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/KeishiS/adocweave/compare/v0.62.0...v0.62.1

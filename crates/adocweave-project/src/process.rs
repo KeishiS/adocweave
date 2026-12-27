@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use crate::config::LoadedProjectConfig;
 use adocweave_core::preprocess::{
-    EffectivePreprocessStep, EffectiveProcessingOptions, PreparedAnalysisError, PreprocessInputs,
-    PreprocessedAnalysis, ProjectionFailure, ProjectionLimits, ResourceDocument, ResourceLookup,
-    ResourceLookupResult,
+    EffectivePreprocessStep, EffectiveProcessingOptions, PreparedAnalysisError,
+    PreparedPreprocessedDocument, PreprocessInputs, PreprocessedAnalysis, ProjectionFailure,
+    ProjectionLimits, ResourceDocument, ResourceLookup, ResourceLookupResult,
 };
 use adocweave_core::{Analysis, AnalysisInputs, CancellationCheck, Engine, SourceId};
 
@@ -23,11 +23,11 @@ use crate::selection::{
 use crate::{
     ProjectAnalysis, ProjectConfig, ProjectConfigRequest, ProjectConfigResult,
     ProjectConfigSelection, ProjectConfigSnapshot, ProjectError, ProjectExpandedAnalysis,
-    ProjectExpansionError, ProjectLimit, ProjectOutcome, ProjectParseError, ProjectRequest,
-    ProjectResourceFailure, ProjectResourceKind, ProjectResourceLimits, ProjectResourceOutcome,
-    ProjectResourceResult, ProjectResult, ProjectTargetError, ProjectTargetResult, ProjectUsage,
-    ProjectWarning, project_authority_error, project_config_error, project_expansion_read,
-    project_target_read,
+    ProjectExpansionError, ProjectLimit, ProjectOutcome, ProjectParseError, ProjectPurpose,
+    ProjectRequest, ProjectResourceFailure, ProjectResourceKind, ProjectResourceLimits,
+    ProjectResourceOutcome, ProjectResourceResult, ProjectResult, ProjectTargetError,
+    ProjectTargetResult, ProjectUsage, ProjectWarning, project_authority_error,
+    project_config_error, project_expansion_read, project_target_read,
 };
 
 pub fn process(request: ProjectRequest, cancellation: &dyn CancellationCheck) -> ProjectOutcome {
@@ -52,8 +52,7 @@ pub fn resolve_config(
             sources: Vec::new(),
             config,
             overrides,
-            apply_safe_fixes: false,
-            resource_selection: crate::ProjectResourceSelection::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority,
             limits,
         },
@@ -91,8 +90,9 @@ struct Processor<'request> {
     project_root: PathBuf,
     config_selection: ProjectConfigSelection,
     overrides: crate::ProjectConfigOverrides,
-    apply_safe_fixes: bool,
-    resource_selection: crate::ProjectResourceSelection,
+    purpose: ProjectPurpose,
+    slides: crate::slides::Diagnostics,
+    anchors: crate::checks::Anchors,
     limits: crate::ProjectLimits,
     filesystem_limits: crate::ProjectLimits,
     selectors: Vec<NormalizedSelector>,
@@ -148,7 +148,7 @@ struct TargetConfig {
 struct PreparedSource {
     source: Arc<str>,
     replacement: Option<Arc<str>>,
-    analysis: Analysis,
+    analysis: Option<Analysis>,
 }
 
 struct Target {
@@ -194,8 +194,7 @@ impl<'request> Processor<'request> {
             sources,
             mut config,
             mut overrides,
-            apply_safe_fixes,
-            resource_selection,
+            purpose,
             authority,
             limits,
         } = request;
@@ -394,8 +393,9 @@ impl<'request> Processor<'request> {
             project_root,
             config_selection: config,
             overrides,
-            apply_safe_fixes,
-            resource_selection,
+            purpose,
+            slides: Default::default(),
+            anchors: Default::default(),
             limits,
             filesystem_limits,
             selectors,
@@ -480,6 +480,10 @@ impl<'request> Processor<'request> {
                 }
                 targets.push(target);
             }
+        }
+        self.anchors.check(&mut targets, self.cancellation)?;
+        if self.cancellation.is_cancelled() {
+            return Err(ProjectError::Cancelled);
         }
         let resources = self.config_observations();
         let (usage, warnings) = self.finish_usage()?;
@@ -607,7 +611,7 @@ impl<'request> Processor<'request> {
         let allowed_roots = if config.resources.include {
             include_roots(
                 include_root,
-                (self.resource_selection.local_targets && config.local_targets.enabled)
+                (self.purpose.local_targets() && config.local_targets.enabled)
                     .then_some(config.local_targets.project_root.as_deref())
                     .flatten(),
                 config,
@@ -644,7 +648,7 @@ impl<'request> Processor<'request> {
             .local_targets
             .project_root
             .clone()
-            .filter(|_| self.resource_selection.local_targets && config.local_targets.enabled)
+            .filter(|_| self.purpose.local_targets() && config.local_targets.enabled)
             .unwrap_or_else(|| input.base.clone());
         let allowed_roots = if config.resources.include {
             include_roots(&input.base, None, config)
@@ -680,37 +684,67 @@ impl<'request> Processor<'request> {
         let mut include_bases =
             BTreeMap::from([(source_id.as_str().to_owned(), include_base.clone())]);
         let mut lookup_bases = BTreeMap::from([("__adocweave_base__".to_owned(), include_base)]);
-        let mut filesystem = match self.confined_authority(&allowed_roots) {
-            Ok(filesystem) => filesystem,
-            Err(error) => {
-                return Ok(self.finish_target(
-                    target,
-                    Some(original),
-                    None,
-                    Ok(ProjectAnalysis {
-                        primary,
-                        expanded: Err(project_expansion_read(error)),
-                    }),
-                ));
-            }
+        let prepared = match self.confined_authority(&allowed_roots) {
+            Ok(mut filesystem) => self.expand_target(TargetAnalysisContext {
+                source_id,
+                source: &source,
+                config,
+                allowed_roots: &allowed_roots,
+                scope,
+                bases: &mut bases,
+                include_bases: &mut include_bases,
+                lookup_bases: &mut lookup_bases,
+                resources: &mut target.resources,
+                filesystem: &mut filesystem,
+            }),
+            Err(error) => Err(project_expansion_read(error).into()),
         };
-        let mut expanded = match self.analyze_target(TargetAnalysisContext {
-            source_id,
-            source: &source,
-            config,
-            allowed_roots: &allowed_roots,
-            scope,
-            bases: &mut bases,
-            include_bases: &mut include_bases,
-            lookup_bases: &mut lookup_bases,
-            resources: &mut target.resources,
-            filesystem: &mut filesystem,
+        // Formatting validates access and expansion limits, but never analyzes
+        // included text or applies its edits to the original file.
+        if matches!(self.purpose, ProjectPurpose::Format { .. }) {
+            let result = match prepared {
+                Ok(_) => Ok(ProjectAnalysis::Format(Box::new(
+                    primary.expect("formatter requested the original analysis"),
+                ))),
+                Err(ExpandedAnalysisFailure::Error(error)) => {
+                    Err(ProjectTargetError::Expansion(error))
+                }
+                Err(ExpandedAnalysisFailure::Cancelled) => return Err(ProjectError::Cancelled),
+            };
+            return Ok(self.finish_target(target, Some(original), replacement, result));
+        }
+
+        let analyzed = prepared
+            .and_then(|(options, input)| analyze_prepared(&options, input, self.cancellation));
+        if let ProjectPurpose::Render { stylesheets } = self.purpose {
+            let result = match analyzed {
+                Ok(input) => Ok(ProjectAnalysis::Render(Box::new(input))),
+                Err(ExpandedAnalysisFailure::Error(error)) => {
+                    Err(ProjectTargetError::Expansion(error))
+                }
+                Err(ExpandedAnalysisFailure::Cancelled) => return Err(ProjectError::Cancelled),
+            };
+            if stylesheets && result.is_ok() {
+                self.collect_stylesheets(source_id, config, scope, &mut target.resources);
+            }
+            return Ok(self.finish_target(target, Some(original), replacement, result));
+        }
+
+        let mut expanded = match analyzed.and_then(|preprocessed| {
+            let source_mapping = preprocessed
+                .project_origins_cancellable(ProjectionLimits::default(), self.cancellation)
+                .map_err(map_projection_failure)?;
+            Ok(Box::new(ProjectExpandedAnalysis {
+                preprocessed,
+                source_mapping,
+                project_diagnostics: Vec::new(),
+            }))
         }) {
             Ok(analysis) => Ok(analysis),
             Err(ExpandedAnalysisFailure::Error(error)) => Err(error),
             Err(ExpandedAnalysisFailure::Cancelled) => return Err(ProjectError::Cancelled),
         };
-        if self.resource_selection.local_targets
+        if self.purpose.local_targets()
             && let Ok(analysis) = &mut expanded
         {
             self.collect_local_targets(
@@ -720,31 +754,33 @@ impl<'request> Processor<'request> {
                 &bases,
                 &include_bases,
                 &mut target.resources,
-            );
+            )?;
         }
-        if self.resource_selection.stylesheets {
+        if self.purpose.stylesheets() {
             self.collect_stylesheets(source_id, config, scope, &mut target.resources);
         }
-        if let Some(limit) = target
-            .resources
-            .iter()
-            .find_map(|resource| match &resource.outcome {
-                ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit))
-                    if resource.kind == ProjectResourceKind::Include =>
-                {
-                    Some(*limit)
-                }
-                _ => None,
-            })
+        if let Ok(document) = &mut expanded
+            && !matches!(self.purpose, ProjectPurpose::Preview)
         {
-            expanded = Err(ProjectExpansionError::Incomplete(limit));
+            if self.cancellation.is_cancelled() {
+                return Err(ProjectError::Cancelled);
+            }
+            let force = matches!(self.purpose, ProjectPurpose::Check { slides: true, .. });
+            let slides = self.slides.check(&document.preprocessed, force);
+            document
+                .project_diagnostics
+                .extend(slides.into_iter().map(crate::ProjectDiagnostic::from));
         }
-        Ok(self.finish_target(
-            target,
-            Some(original),
-            replacement,
-            Ok(ProjectAnalysis { primary, expanded }),
-        ))
+        let result = match primary {
+            Some(primary) => Ok(ProjectAnalysis::Inspected {
+                primary: Box::new(primary),
+                expanded,
+            }),
+            None => expanded
+                .map(ProjectAnalysis::Checked)
+                .map_err(ProjectTargetError::Expansion),
+        };
+        Ok(self.finish_target(target, Some(original), replacement, result))
     }
 
     fn finish_target(
@@ -784,10 +820,13 @@ impl<'request> Processor<'request> {
             };
             omit_loaded_resources(&mut resources, limit);
             let primary_total = add_output_bytes(self.output_bytes, primary_bytes);
-            if primary_total <= u64::from(self.limits.max_output_bytes)
-                && let Ok(result) = &mut analysis
-            {
-                result.expanded = Err(ProjectExpansionError::Incomplete(limit));
+            if primary_total <= u64::from(self.limits.max_output_bytes) && analysis.is_ok() {
+                let failure = ProjectExpansionError::Incomplete(limit);
+                if let Ok(ProjectAnalysis::Inspected { expanded, .. }) = &mut analysis {
+                    *expanded = Err(failure);
+                } else {
+                    analysis = Err(ProjectTargetError::Expansion(failure));
+                }
                 self.output_bytes = primary_total;
             } else {
                 analysis = Err(ProjectTargetError::Incomplete(limit));
@@ -795,9 +834,8 @@ impl<'request> Processor<'request> {
         } else {
             self.output_bytes = total;
         }
-        let write = if analysis
-            .as_ref()
-            .is_ok_and(|result| result.expanded.is_ok())
+        let write = if self.purpose.can_write()
+            && analysis.is_ok()
             && let (Some(path), Some(original)) = (&path, &original)
             && let Some(policy) = self.request_state.write_authority(&source_id, path)
             && policy.inspect_candidate_no_symlinks(path).is_ok()
@@ -810,11 +848,12 @@ impl<'request> Processor<'request> {
         } else {
             None
         };
+        let retain_source = matches!(analysis, Ok(_) | Err(ProjectTargetError::Expansion(_)));
         ProjectTargetResult {
             source_id,
             path,
-            source: if analysis.is_ok() { original } else { None },
-            replacement_source: if analysis.is_ok() { replacement } else { None },
+            source: if retain_source { original } else { None },
+            replacement_source: if retain_source { replacement } else { None },
             write,
             config,
             resources,
@@ -866,7 +905,7 @@ impl<'request> Processor<'request> {
                         .html
                         .stylesheet_files
                         .iter()
-                        .filter(|_| self.resource_selection.stylesheets),
+                        .filter(|_| self.purpose.stylesheets()),
                 )
                 .chain(
                     snapshot
@@ -874,7 +913,7 @@ impl<'request> Processor<'request> {
                         .local_targets
                         .project_root
                         .iter()
-                        .filter(|_| self.resource_selection.local_targets),
+                        .filter(|_| self.purpose.local_targets()),
                 )
             {
                 if !configured.starts_with(&self.project_root) {
@@ -1064,10 +1103,11 @@ impl<'request> Processor<'request> {
         )
     }
 
-    fn analyze_target(
+    fn expand_target(
         &mut self,
         context: TargetAnalysisContext<'_>,
-    ) -> Result<ProjectExpandedAnalysis, ExpandedAnalysisFailure> {
+    ) -> Result<(EffectiveProcessingOptions, PreparedPreprocessedDocument), ExpandedAnalysisFailure>
+    {
         let TargetAnalysisContext {
             source_id,
             source,
@@ -1092,29 +1132,13 @@ impl<'request> Processor<'request> {
         let mut step = options.preprocess_resumable(source, &lookup, self.cancellation);
         loop {
             match step {
-                EffectivePreprocessStep::Complete(prepared) => {
-                    let preprocessed = options
-                        .analyze_preprocessed(prepared, PreprocessInputs::default())
-                        .map_err(map_prepared_error)?;
-                    let source_mapping = preprocessed
-                        .project_origins_cancellable(ProjectionLimits::default(), self.cancellation)
-                        .map_err(map_projection_failure)?;
-                    return Ok(ProjectExpandedAnalysis {
-                        preprocessed,
-                        source_mapping,
-                        local_target_diagnostics: Vec::new(),
-                    });
-                }
+                EffectivePreprocessStep::Complete(prepared) => return Ok((options, prepared)),
                 EffectivePreprocessStep::NeedResource(suspended) => {
                     self.next_iteration()
                         .map_err(ProjectExpansionError::Incomplete)?;
                     let request = suspended.request();
                     let target = request.target().to_owned();
-                    let requested_by = request
-                        .source_id()
-                        .map(|id| self.source_id_for_value(id.as_str()))
-                        .transpose()
-                        .map_err(project_expansion_read)?;
+                    let requested_by = request.source_id().cloned();
                     let path = requested_by
                         .as_ref()
                         .and_then(|owner| include_bases.get(owner.as_str()))
@@ -1125,9 +1149,12 @@ impl<'request> Processor<'request> {
                         .map_err(project_expansion_read)?;
                     if !allowed_roots.iter().any(|root| path.starts_with(root)) {
                         let owner = requested_by.as_ref().unwrap_or(source_id);
-                        let rejected_id = self
-                            .include_request_source_id(owner, request.range())
-                            .map_err(project_expansion_read)?;
+                        let rejected_id = SourceId::new(format!(
+                            "include-request:{}:{}:{}",
+                            owner.as_str(),
+                            request.range().start().to_u32(),
+                            request.range().end().to_u32()
+                        ));
                         let error = FilesystemError::OutsideRoot(path.clone());
                         let fixed = self.fix_failure(
                             rejected_id,
@@ -1141,7 +1168,7 @@ impl<'request> Processor<'request> {
                             requested_by.clone(),
                             Some(request.range()),
                         ));
-                        if self.resource_selection.local_targets && config.local_targets.enabled {
+                        if self.purpose.local_targets() && config.local_targets.enabled {
                             let document = ResourceDocument {
                                 source_id: SourceId::new(fixed.source_id.as_str()),
                                 source: Arc::<str>::from(""),
@@ -1159,7 +1186,7 @@ impl<'request> Processor<'request> {
                     let include_id = self
                         .source_id_for_path(&path)
                         .map_err(|error| project_expansion_read(project_error_resource(error)))?;
-                    if self.resource_selection.local_targets && config.local_targets.enabled {
+                    if self.purpose.local_targets() && config.local_targets.enabled {
                         let authority = filesystem.authority_for_path(&path).cloned();
                         let _ = self.request_state.reserve_inspection_scope(
                             scope,
@@ -1172,7 +1199,7 @@ impl<'request> Processor<'request> {
                         request.range(),
                         request.authored_target(),
                     );
-                    if self.resource_selection.local_targets
+                    if self.purpose.local_targets()
                         && config.local_targets.enabled
                         && authored.as_ref().is_some_and(|target| {
                             target.syntax == adocweave_core::LocalTargetSyntax::Unverifiable
@@ -1213,6 +1240,11 @@ impl<'request> Processor<'request> {
                         Some(request.range()),
                     ));
                     let response = match &fixed.outcome {
+                        // Preserve the limit before preprocessing turns it into a
+                        // generic read failure or substitutes an empty include.
+                        ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit)) => {
+                            return Err(ProjectExpansionError::Incomplete(*limit).into());
+                        }
                         ProjectResourceOutcome::Loaded { source } => {
                             if let Some(base) = &fixed.base {
                                 bases.insert(include_id.as_str().to_owned(), base.clone());
@@ -1232,8 +1264,7 @@ impl<'request> Processor<'request> {
                             request.found(document)
                         }
                         ProjectResourceOutcome::Missing => {
-                            if self.resource_selection.local_targets && config.local_targets.enabled
-                            {
+                            if self.purpose.local_targets() && config.local_targets.enabled {
                                 let document = ResourceDocument {
                                     source_id: SourceId::new(include_id.as_str()),
                                     source: Arc::<str>::from(""),
@@ -1251,8 +1282,7 @@ impl<'request> Processor<'request> {
                             }
                         }
                         ProjectResourceOutcome::Failed(failure) => {
-                            if self.resource_selection.local_targets && config.local_targets.enabled
-                            {
+                            if self.purpose.local_targets() && config.local_targets.enabled {
                                 let document = ResourceDocument {
                                     source_id: SourceId::new(include_id.as_str()),
                                     source: Arc::<str>::from(""),
@@ -1306,29 +1336,40 @@ impl<'request> Processor<'request> {
         source: Arc<str>,
         config: &ProjectConfig,
     ) -> Result<PreparedSource, PreparedSourceFailure> {
-        let core_id = SourceId::new(source_id.as_str());
-        let analyze = |source: &str| {
-            Engine::new(config.analysis.clone())
-                .analyze_with(
-                    source,
-                    AnalysisInputs {
-                        source_id: Some(&core_id),
-                        cancellation: Some(self.cancellation),
-                    },
-                )
-                .map_err(|error| {
-                    ProjectParseError::from_parse(error)
-                        .map_or(PreparedSourceFailure::Cancelled, |error| {
-                            PreparedSourceFailure::Error(ProjectTargetError::Parse(error))
-                        })
-                })
-        };
-        let analysis = analyze(&source)?;
-        if !self.apply_safe_fixes {
+        let fix = matches!(self.purpose, ProjectPurpose::Check { fix: true, .. });
+        if !fix
+            && !matches!(
+                self.purpose,
+                ProjectPurpose::Format { .. } | ProjectPurpose::Inspect { .. }
+            )
+        {
             return Ok(PreparedSource {
                 source,
                 replacement: None,
-                analysis,
+                analysis: None,
+            });
+        }
+        #[cfg(test)]
+        tests::PRIMARY_PASSES.set(tests::PRIMARY_PASSES.get() + 1);
+        let analysis = Engine::new(config.analysis.clone())
+            .analyze_with(
+                &source,
+                AnalysisInputs {
+                    source_id: Some(source_id),
+                    cancellation: Some(self.cancellation),
+                },
+            )
+            .map_err(|error| {
+                ProjectParseError::from_parse(error)
+                    .map_or(PreparedSourceFailure::Cancelled, |error| {
+                        PreparedSourceFailure::Error(ProjectTargetError::Parse(error))
+                    })
+            })?;
+        if !fix {
+            return Ok(PreparedSource {
+                source,
+                replacement: None,
+                analysis: Some(analysis),
             });
         }
         let edits = analysis
@@ -1344,7 +1385,7 @@ impl<'request> Processor<'request> {
             return Ok(PreparedSource {
                 source,
                 replacement: None,
-                analysis,
+                analysis: None,
             });
         }
         let fix = adocweave_core::output::diagnostics::Fix::new(
@@ -1361,11 +1402,11 @@ impl<'request> Processor<'request> {
             );
         }
         let fixed = Arc::<str>::from(fixed);
-        let analysis = analyze(&fixed)?;
+
         Ok(PreparedSource {
             source: Arc::clone(&fixed),
             replacement: Some(fixed),
-            analysis,
+            analysis: None,
         })
     }
 
@@ -1423,14 +1464,16 @@ impl<'request> Processor<'request> {
         bases: &BTreeMap<String, PathBuf>,
         include_bases: &BTreeMap<String, PathBuf>,
         resources: &mut Vec<ProjectResourceResult>,
-    ) {
+    ) -> Result<(), ProjectError> {
+        use crate::checks::local_target_error;
+        use adocweave_core::{LocalTargetKind, LocalTargetSyntax};
         if !config.local_targets.enabled {
-            return;
+            return Ok(());
         }
         let Some(authority) = config.local_targets.project_root.as_deref() else {
-            return;
+            return Ok(());
         };
-        let mut local_filesystem = match self.confined_authority(&[authority.to_owned()]) {
+        let mut filesystem = match self.confined_authority(&[authority.to_owned()]) {
             Ok(filesystem) => filesystem,
             Err(error) => {
                 self.warnings.push(ProjectWarning::Resource {
@@ -1440,162 +1483,182 @@ impl<'request> Processor<'request> {
                         crate::ProjectResourceError::from_filesystem(error),
                     ),
                 });
-                return;
+                return Ok(());
             }
         };
-        let mut candidates = Vec::new();
-        for target in &analysis.source_mapping.local_targets {
-            let owner = target
+        let primary = analysis
+            .preprocessed
+            .analysis
+            .source_id()
+            .expect("project input has an ID");
+        let projection = &analysis.source_mapping;
+        let include_status = crate::checks::include_status(primary, projection, resources);
+        let mut inspected = BTreeMap::new();
+        let mut xrefs = BTreeMap::new();
+        let check_anchors = matches!(
+            self.purpose,
+            ProjectPurpose::Check {
+                xref_anchors: true,
+                ..
+            }
+        );
+        for item in &projection.local_targets {
+            if self.cancellation.is_cancelled() {
+                return Err(ProjectError::Cancelled);
+            }
+            let target = &item.value;
+            let owner = item
                 .origins
                 .first()
                 .and_then(|origin| origin.source_id.as_ref())
-                .map_or_else(
-                    || {
-                        analysis
-                            .preprocessed
-                            .analysis
-                            .source_id()
-                            .map(SourceId::as_str)
-                    },
-                    |source| Some(source.as_str()),
-                );
-            let Some(owner) = owner else {
+                .unwrap_or(primary);
+            let is_include = target.kind == LocalTargetKind::Include;
+            let directories = if is_include { include_bases } else { bases };
+            let Some(base) = directories.get(owner.as_str()) else {
                 self.warnings.push(ProjectWarning::LocalTargetMapping {
-                    message: "local target has no source owner".to_owned(),
+                    message: format!(
+                        "local target owner has no verified base: {}",
+                        owner.as_str()
+                    ),
                 });
                 continue;
             };
-            let base_by_source = if target.value.kind == adocweave_core::LocalTargetKind::Include {
-                include_bases
+            // A rejected query or fragment can leave a valid path behind.
+            // Its failure says nothing about other references to that file.
+            let candidate = target.syntax == LocalTargetSyntax::Candidate;
+            let key = (owner, target.kind, target.path.as_str(), candidate);
+            let index = if let Some(index) = inspected.get(&key) {
+                *index
             } else {
-                bases
+                let index = resources.len();
+                let result = self.inspect_local_target(
+                    scope,
+                    authority,
+                    owner,
+                    base,
+                    target,
+                    &mut filesystem,
+                )?;
+                resources.push(result);
+                inspected.insert(key, index);
+                index
             };
-            let Some(base) = base_by_source.get(owner).cloned() else {
-                self.warnings.push(ProjectWarning::LocalTargetMapping {
-                    message: format!("local target owner has no verified base: {owner}"),
-                });
-                continue;
-            };
-            candidates.push((owner.to_owned(), base, target.value.clone()));
-        }
-        let mut seen = BTreeSet::new();
-        for (owner, base, target) in candidates {
-            let target_kind = target.kind;
-            if !seen.insert((
-                owner.clone(),
-                base.clone(),
-                target_kind,
-                target.path.clone(),
-            )) {
-                continue;
+            let resource = &resources[index];
+            if check_anchors
+                && target.kind == LocalTargetKind::CrossReference
+                && candidate
+                && matches!(resource.outcome, ProjectResourceOutcome::Present)
+                && resource
+                    .requested_path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("adoc") || ext.eq_ignore_ascii_case("asciidoc")
+                    })
+            {
+                // An authored path determines the type. Only the path returned by
+                // the inspection determines the identity of a symlink target.
+                xrefs.insert(target.range, index);
             }
-            let requested_by = match self.source_id_for_value(&owner) {
-                Ok(source_id) => Some(source_id),
-                Err(error) => {
-                    self.warnings.push(ProjectWarning::Resource {
-                        path: base.clone(),
-                        kind: ProjectResourceKind::LocalTarget,
-                        failure: ProjectResourceFailure::Rejected(
-                            crate::ProjectResourceError::from_filesystem(error),
-                        ),
-                    });
-                    None
-                }
-            };
-            let path = match absolute_lexical(&base, Path::new(&target.path)) {
-                Ok(path) => path,
-                Err(error) => {
-                    match self.local_target_source_id(&owner, &base, target_kind, &target.path) {
-                        Ok(source_id) => {
-                            let fixed = self.fix_failure(
-                                source_id,
-                                base.join(&target.path),
-                                ProjectResourceFailure::Rejected(
-                                    crate::ProjectResourceError::from_filesystem(error),
-                                ),
-                            );
-                            resources.push(fixed.result(
-                                ProjectResourceKind::LocalTarget,
-                                requested_by,
-                                None,
-                            ));
-                        }
-                        Err(id_error) => self.warnings.push(ProjectWarning::Resource {
-                            path: base.join(&target.path),
-                            kind: ProjectResourceKind::LocalTarget,
-                            failure: ProjectResourceFailure::Rejected(
-                                crate::ProjectResourceError::from_filesystem(id_error),
-                            ),
-                        }),
-                    }
+            let error = local_target_error(&resource.outcome, &resource.path);
+            for origin in &item.target_origins {
+                let directive = is_include
+                    .then(|| include_status.get(&(owner, origin.range.text_range())))
+                    .flatten();
+                let Some(error) = error
+                    .as_ref()
+                    .or_else(|| directive.and_then(|(_, error)| error.as_ref()))
+                else {
+                    continue;
+                };
+                if directive.is_some_and(|(optional, _)| *optional)
+                    && matches!(error, FilesystemError::Missing(_))
+                {
                     continue;
                 }
-            };
-            let source_id = match self.filesystem_source_id_for_path(&path) {
-                Ok(source_id) => source_id,
-                Err(ProjectError::Authority(error)) => {
-                    match self.local_target_source_id(&owner, &base, target_kind, &target.path) {
-                        Ok(source_id) => {
-                            let fixed = self.fix_failure(
-                                source_id,
-                                path,
-                                ProjectResourceFailure::Rejected(error),
-                            );
-                            resources.push(fixed.result(
-                                ProjectResourceKind::LocalTarget,
-                                requested_by,
-                                None,
-                            ));
-                        }
-                        Err(id_error) => self.warnings.push(ProjectWarning::Resource {
-                            path,
-                            kind: ProjectResourceKind::LocalTarget,
-                            failure: ProjectResourceFailure::Rejected(
-                                crate::ProjectResourceError::from_filesystem(id_error),
-                            ),
-                        }),
-                    }
-                    continue;
+                if is_include && check_anchors {
+                    self.anchors.incomplete.insert(primary.clone());
                 }
-                Err(error) => {
-                    self.warnings.push(ProjectWarning::LocalTargetMapping {
-                        message: error.to_string(),
-                    });
-                    continue;
+                analysis
+                    .project_diagnostics
+                    .push(crate::ProjectDiagnostic::local(
+                        origin.clone(),
+                        &target.target,
+                        error,
+                    ));
+            }
+        }
+        if !xrefs.is_empty() {
+            let paths = self.anchors.paths.entry(primary.clone()).or_default();
+            for (index, reference) in projection.references.iter().enumerate() {
+                if let Some(&file) = xrefs.get(&reference.value.range) {
+                    paths.push((index, resources[file].path.clone()));
                 }
-            };
-            let result = if target.syntax == adocweave_core::LocalTargetSyntax::Unverifiable {
-                self.fix_failure(
+            }
+        }
+        Ok(())
+    }
+
+    fn inspect_local_target(
+        &mut self,
+        scope: &Path,
+        authority: &Path,
+        owner: &SourceId,
+        base: &Path,
+        target: &adocweave_core::LocalTargetReference,
+        filesystem: &mut FilesystemAuthority,
+    ) -> Result<ProjectResourceResult, ProjectError> {
+        let requested_by = Some(owner.clone());
+        let normalized = absolute_lexical(base, Path::new(&target.path))
+            .map_err(project_authority_error)
+            .and_then(|path| {
+                self.filesystem_source_id_for_path(&path)
+                    .map(|id| (path, id))
+            });
+        let (path, source_id) = match normalized {
+            Ok(pair) => pair,
+            Err(ProjectError::Authority(error)) => {
+                let id = SourceId::new(format!(
+                    "local-target:{}:{}:{:?}:{}",
+                    owner.as_str(),
+                    identity_path(&self.project_root, base),
+                    target.kind,
+                    target.path
+                ));
+                return Ok(self
+                    .fix_failure(
+                        id,
+                        base.join(&target.path),
+                        ProjectResourceFailure::Rejected(error),
+                    )
+                    .result(ProjectResourceKind::LocalTarget, requested_by, None));
+            }
+            Err(error) => return Err(error),
+        };
+        if target.syntax == adocweave_core::LocalTargetSyntax::Unverifiable {
+            return Ok(self
+                .fix_failure(
                     source_id,
                     path,
                     ProjectResourceFailure::Rejected(crate::ProjectResourceError::from_filesystem(
-                        FilesystemError::Unverifiable(target.target),
+                        FilesystemError::Unverifiable(target.target.clone()),
                     )),
                 )
-                .result(ProjectResourceKind::LocalTarget, requested_by, None)
-            } else {
-                self.inspect_fixed_in(
-                    scope,
-                    InspectionRequest {
-                        source_id,
-                        path,
-                        authority,
-                        base: &base,
-                        target: &target.path,
-                    },
-                    &mut local_filesystem,
-                )
-                .result(requested_by)
-            };
-            resources.push(result);
+                .result(ProjectResourceKind::LocalTarget, requested_by, None));
         }
-        analysis.local_target_diagnostics = local_target_diagnostics(
-            &analysis.source_mapping,
-            &analysis.preprocessed,
-            bases,
-            include_bases,
-            resources,
-        );
+        Ok(self
+            .inspect_fixed_in(
+                scope,
+                InspectionRequest {
+                    source_id,
+                    path,
+                    authority,
+                    base,
+                    target: &target.path,
+                },
+                filesystem,
+            )
+            .result(requested_by))
     }
 
     fn read_fixed(
@@ -1850,9 +1913,7 @@ impl<'request> Processor<'request> {
                 })?;
             format!("authority:{index}:{}", identity_path(root, &path))
         };
-        let source_id = self
-            .source_id_for_value(&value)
-            .map_err(project_authority_error)?;
+        let source_id = SourceId::new(value);
         if let Some(reserved_path) = self.reserved_source_ids.get(&source_id)
             && reserved_path.as_deref() != Some(path.as_path())
         {
@@ -1865,36 +1926,6 @@ impl<'request> Processor<'request> {
             )));
         }
         Ok(source_id)
-    }
-
-    fn source_id_for_value(&self, value: &str) -> Result<SourceId, FilesystemError> {
-        Ok(SourceId::new(if value.is_empty() { "." } else { value }))
-    }
-
-    fn local_target_source_id(
-        &self,
-        owner: &str,
-        base: &Path,
-        kind: adocweave_core::LocalTargetKind,
-        target: &str,
-    ) -> Result<SourceId, FilesystemError> {
-        self.source_id_for_value(&format!(
-            "local-target:{owner}:{}:{kind:?}:{target}",
-            identity_path(&self.project_root, base)
-        ))
-    }
-
-    fn include_request_source_id(
-        &self,
-        owner: &SourceId,
-        range: adocweave_core::text::TextRange,
-    ) -> Result<SourceId, FilesystemError> {
-        self.source_id_for_value(&format!(
-            "include-request:{}:{}:{}",
-            owner.as_str(),
-            range.start().to_u32(),
-            range.end().to_u32()
-        ))
     }
 }
 
@@ -1921,196 +1952,6 @@ fn derive_confined_authority(
     let selected = staged.select(selected)?;
     *authority = staged;
     Ok(selected)
-}
-
-fn local_target_diagnostics(
-    projection: &adocweave_core::preprocess::AnalysisProjection,
-    preprocessed: &PreprocessedAnalysis,
-    bases: &BTreeMap<String, PathBuf>,
-    include_bases: &BTreeMap<String, PathBuf>,
-    resources: &[ProjectResourceResult],
-) -> Vec<crate::ProjectLocalTargetDiagnostic> {
-    let fallback_owner = preprocessed.analysis.source_id().map(SourceId::as_str);
-    let mut diagnostics = Vec::new();
-    for target in &projection.local_targets {
-        for origin in &target.target_origins {
-            let Some(owner) = origin
-                .source_id
-                .as_ref()
-                .map(SourceId::as_str)
-                .or(fallback_owner)
-            else {
-                continue;
-            };
-            let base_by_source = if target.value.kind == adocweave_core::LocalTargetKind::Include {
-                include_bases
-            } else {
-                bases
-            };
-            let Some(base) = base_by_source.get(owner) else {
-                continue;
-            };
-            let requested_path = absolute_lexical(base, Path::new(&target.value.path))
-                .unwrap_or_else(|_| base.join(&target.value.path));
-            let Some(resource) = resources.iter().find(|resource| {
-                resource.kind == ProjectResourceKind::LocalTarget
-                    && resource.requested_path == requested_path
-                    && resource
-                        .requested_at
-                        .as_ref()
-                        .map(|location| location.source_id.as_str())
-                        == Some(owner)
-            }) else {
-                continue;
-            };
-            let Some(error) = local_target_error(&resource.outcome, &resource.path) else {
-                continue;
-            };
-            let range = origin.range.text_range();
-            let optional = target.value.kind == adocweave_core::LocalTargetKind::Include
-                && projection.directives.iter().any(|directive| {
-                    directive.kind == adocweave_core::preprocess::DirectiveKind::Include
-                        && directive.source_id.as_ref().map(SourceId::as_str) == Some(owner)
-                        && directive.target_range == range
-                        && directive.optional
-                });
-            if optional && matches!(error, FilesystemError::Missing(_)) {
-                continue;
-            }
-            let code = error.diagnostic_code();
-            diagnostics.push(crate::ProjectLocalTargetDiagnostic {
-                diagnostic: adocweave_core::output::diagnostics::Diagnostic {
-                    id: adocweave_core::output::diagnostics::DiagnosticId::new(format!(
-                        "{code}@{owner}:{}:{}",
-                        range.start().to_u32(),
-                        range.end().to_u32()
-                    )),
-                    code: adocweave_core::output::diagnostics::DiagnosticCode::new(code),
-                    severity: adocweave_core::output::diagnostics::Severity::Error,
-                    range,
-                    message: local_target_message(&error).to_owned(),
-                    related: Vec::new(),
-                    fixes: Vec::new(),
-                },
-                source_id: SourceId::new(owner),
-                target: target.value.target.clone(),
-            });
-        }
-    }
-    for directive in &projection.directives {
-        if directive.kind != adocweave_core::preprocess::DirectiveKind::Include {
-            continue;
-        }
-        let Some(target) = directive.local_target() else {
-            continue;
-        };
-        let Some(owner) = directive
-            .source_id
-            .as_ref()
-            .map(SourceId::as_str)
-            .or(fallback_owner)
-        else {
-            continue;
-        };
-        let Some(resource) = resources.iter().find(|resource| {
-            resource.kind == ProjectResourceKind::Include
-                && resource
-                    .requested_at
-                    .as_ref()
-                    .map(|location| location.source_id.as_str())
-                    == Some(owner)
-                && directive.resource_source_id.as_ref() == Some(&resource.source_id)
-        }) else {
-            continue;
-        };
-        let Some(error) = local_target_error(&resource.outcome, &resource.path) else {
-            continue;
-        };
-        if directive.optional && matches!(error, FilesystemError::Missing(_)) {
-            continue;
-        }
-        let range = directive.target_range;
-        if diagnostics.iter().any(|diagnostic| {
-            diagnostic.source_id.as_str() == owner && diagnostic.diagnostic.range == range
-        }) {
-            continue;
-        }
-        let code = error.diagnostic_code();
-        diagnostics.push(crate::ProjectLocalTargetDiagnostic {
-            diagnostic: adocweave_core::output::diagnostics::Diagnostic {
-                id: adocweave_core::output::diagnostics::DiagnosticId::new(format!(
-                    "{code}@{owner}:{}:{}",
-                    range.start().to_u32(),
-                    range.end().to_u32()
-                )),
-                code: adocweave_core::output::diagnostics::DiagnosticCode::new(code),
-                severity: adocweave_core::output::diagnostics::Severity::Error,
-                range,
-                message: local_target_message(&error).to_owned(),
-                related: Vec::new(),
-                fixes: Vec::new(),
-            },
-            source_id: SourceId::new(owner),
-            target: target.target,
-        });
-    }
-    diagnostics.sort_by(|left, right| {
-        left.source_id
-            .cmp(&right.source_id)
-            .then_with(|| {
-                left.diagnostic
-                    .range
-                    .start()
-                    .cmp(&right.diagnostic.range.start())
-            })
-            .then_with(|| {
-                left.diagnostic
-                    .range
-                    .end()
-                    .cmp(&right.diagnostic.range.end())
-            })
-            .then_with(|| left.diagnostic.code.cmp(&right.diagnostic.code))
-            .then_with(|| left.target.cmp(&right.target))
-    });
-    diagnostics
-}
-
-fn local_target_error(outcome: &ProjectResourceOutcome, path: &Path) -> Option<FilesystemError> {
-    match outcome {
-        ProjectResourceOutcome::Present
-        | ProjectResourceOutcome::Loaded { .. }
-        | ProjectResourceOutcome::LoadedOmitted { .. } => None,
-        ProjectResourceOutcome::Missing => Some(FilesystemError::Missing(path.to_owned())),
-        ProjectResourceOutcome::Failed(ProjectResourceFailure::Limit(limit)) => Some(match limit {
-            ProjectLimit::Files { limit } => FilesystemError::LimitExceeded { limit: *limit },
-            ProjectLimit::ResourceBytes { .. }
-            | ProjectLimit::ReadBytes { .. }
-            | ProjectLimit::DirectoryEntries { .. }
-            | ProjectLimit::ProcessingIterations { .. }
-            | ProjectLimit::OutputBytes { .. } => FilesystemError::ReadLimitExceeded,
-        }),
-        ProjectResourceOutcome::Failed(
-            ProjectResourceFailure::Unreadable(error) | ProjectResourceFailure::Rejected(error),
-        ) => Some(error.filesystem().clone()),
-    }
-}
-
-const fn local_target_message(error: &FilesystemError) -> &'static str {
-    match error {
-        FilesystemError::Missing(_) => "local target does not exist",
-        FilesystemError::OutsideRoot(_) => "local target is outside the project root",
-        FilesystemError::PathNotAbsolute(_) => "local target path is invalid",
-        FilesystemError::NotFile(_) | FilesystemError::NotDirectory(_) => {
-            "local target is not a regular file"
-        }
-        FilesystemError::PermissionDenied(_) => "local target cannot be read",
-        FilesystemError::LimitExceeded { .. } => "local target inspection limit exceeded",
-        FilesystemError::InvalidUtf8(_)
-        | FilesystemError::Inspect { .. }
-        | FilesystemError::Unverifiable(_)
-        | FilesystemError::ResourceTooLarge(_)
-        | FilesystemError::ReadLimitExceeded => "local target cannot be verified",
-    }
 }
 
 fn resolve_lookup_path(
@@ -2204,8 +2045,8 @@ fn expanded_document_bytes(outcome: &Result<ProjectAnalysis, ProjectTargetError>
     outcome
         .as_ref()
         .ok()
-        .and_then(|analysis| analysis.expanded.as_ref().ok())
-        .map_or(0, |expanded| expanded.preprocessed.document.source.len())
+        .and_then(ProjectAnalysis::preprocessed)
+        .map_or(0, |expanded| expanded.document.source.len())
 }
 
 fn returned_resource_bytes(resources: &[ProjectResourceResult]) -> usize {
@@ -2292,6 +2133,23 @@ fn memory_resource(
     }
 }
 
+fn analyze_prepared(
+    options: &EffectiveProcessingOptions,
+    prepared: PreparedPreprocessedDocument,
+    cancellation: &dyn CancellationCheck,
+) -> Result<PreprocessedAnalysis, ExpandedAnalysisFailure> {
+    #[cfg(test)]
+    tests::EXPANDED_PASSES.set(tests::EXPANDED_PASSES.get() + 1);
+    options
+        .analyze_preprocessed(
+            prepared,
+            PreprocessInputs {
+                cancellation: Some(cancellation),
+            },
+        )
+        .map_err(map_prepared_error)
+}
+
 fn map_prepared_error(error: PreparedAnalysisError) -> ExpandedAnalysisFailure {
     match error {
         PreparedAnalysisError::ContractMismatch => {
@@ -2366,9 +2224,180 @@ mod tests {
     use crate::request_state::FIXED_OBSERVER;
     use crate::{
         ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectLimits,
-        ProjectParseError, ProjectRequest, ProjectResourceFailure, ProjectResourceLimits,
-        ProjectResourceOutcome, ProjectTarget, process,
+        ProjectParseError, ProjectPurpose, ProjectRequest, ProjectResourceFailure,
+        ProjectResourceLimits, ProjectResourceOutcome, ProjectTarget, process,
     };
+
+    thread_local! {
+        pub(super) static PRIMARY_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static EXPANDED_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn analysis_passes_depend_on_the_requested_output() {
+        use crate::ProjectAnalysis;
+        use ProjectPurpose::{Check, Format, Inspect, Preview, Render};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let original = "Text.  \n\ninclude::part.adoc[]\n";
+        fs::write(root.join("guide.adoc"), original).unwrap();
+        fs::write(root.join("part.adoc"), "Included.\n").unwrap();
+        let request = |purpose| ProjectRequest {
+            targets: vec![ProjectTarget::Path("guide.adoc".into())],
+            sources: Vec::new(),
+            config: ProjectConfigSelection::Disabled,
+            overrides: ProjectConfigOverrides::default(),
+            purpose,
+            authority: ProjectAuthority::open(root, [root.to_owned()]).unwrap(),
+            limits: ProjectLimits::default(),
+        };
+
+        for (purpose, expected, writable) in [
+            (Render { stylesheets: false }, (0, 1), false),
+            (Preview, (0, 1), false),
+            (
+                Check {
+                    fix: false,
+                    slides: false,
+                    xref_anchors: false,
+                },
+                (0, 1),
+                false,
+            ),
+            (
+                Check {
+                    fix: true,
+                    slides: false,
+                    xref_anchors: false,
+                },
+                (1, 1),
+                true,
+            ),
+            (Format { write: false }, (1, 0), false),
+            (Format { write: true }, (1, 0), true),
+            (
+                Inspect {
+                    local_targets: true,
+                    stylesheets: false,
+                },
+                (1, 1),
+                false,
+            ),
+        ] {
+            PRIMARY_PASSES.set(0);
+            EXPANDED_PASSES.set(0);
+            let result = process(request(purpose), &NeverCancel).unwrap();
+            assert_eq!(
+                (PRIMARY_PASSES.get(), EXPANDED_PASSES.get()),
+                expected,
+                "{purpose:?}"
+            );
+            let target = &result.targets[0];
+            assert_eq!(target.write.is_some(), writable, "{purpose:?}");
+            let analysis = target.analysis.as_ref().unwrap();
+            if let ProjectAnalysis::Format(primary) = analysis {
+                assert_eq!(primary.source(), original);
+            } else {
+                assert!(
+                    analysis
+                        .preprocessed()
+                        .unwrap()
+                        .analysis
+                        .source()
+                        .contains("Included.")
+                );
+            }
+            if matches!(purpose, Check { fix: true, .. }) {
+                assert_eq!(
+                    target.replacement_source.as_deref(),
+                    Some("Text.\n\ninclude::part.adoc[]\n")
+                );
+            }
+        }
+        assert_eq!(
+            fs::read_to_string(root.join("guide.adoc")).unwrap(),
+            original
+        );
+        fs::remove_file(root.join("part.adoc")).unwrap();
+        let failed = process(request(Format { write: true }), &NeverCancel).unwrap();
+        assert!(failed.targets[0].analysis.is_err());
+        assert!(failed.targets[0].write.is_none());
+    }
+
+    #[test]
+    fn cancelling_after_the_first_fix_does_not_return_partial_writes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CancelOnSecondDocument(AtomicUsize);
+        impl adocweave_core::CancellationCheck for CancelOnSecondDocument {
+            fn is_cancelled(&self) -> bool {
+                EXPANDED_PASSES.get() == 2 && self.0.fetch_add(1, Ordering::Relaxed) > 0
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let input = "Text.  \n\ninclude::part.txt[]\n";
+        fs::write(root.join("first.adoc"), input).unwrap();
+        fs::write(root.join("second.adoc"), input).unwrap();
+        fs::write(root.join("part.txt"), "Included.\n\n".repeat(1024)).unwrap();
+        EXPANDED_PASSES.set(0);
+        let request = ProjectRequest {
+            targets: vec![ProjectTarget::Directory(root.into())],
+            sources: Vec::new(),
+            config: ProjectConfigSelection::Disabled,
+            overrides: ProjectConfigOverrides::default(),
+            purpose: ProjectPurpose::Check {
+                fix: true,
+                slides: false,
+                xref_anchors: false,
+            },
+            authority: ProjectAuthority::open(root, [root.to_owned()]).unwrap(),
+            limits: ProjectLimits::default(),
+        };
+        let result = process(request, &CancelOnSecondDocument(AtomicUsize::new(0)));
+        assert!(matches!(result, Err(crate::ProjectError::Cancelled)));
+        assert_eq!(fs::read_to_string(root.join("first.adoc")).unwrap(), input);
+        assert_eq!(fs::read_to_string(root.join("second.adoc")).unwrap(), input);
+    }
+
+    #[test]
+    fn cancellation_while_analyzing_an_expanded_document_aborts_the_request() {
+        use adocweave_core::preprocess::{
+            EffectivePreprocessStep, EffectiveProcessingOptions, ResourceSnapshot,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CancelDuringAnalysis(AtomicUsize);
+        impl adocweave_core::CancellationCheck for CancelDuringAnalysis {
+            fn is_cancelled(&self) -> bool {
+                self.0.fetch_add(1, Ordering::Relaxed) > 0
+            }
+        }
+
+        let options =
+            EffectiveProcessingOptions::new(Default::default(), Default::default()).unwrap();
+        let source = "Paragraph with *emphasis*.\n\n".repeat(1024);
+        let prepare = || {
+            let EffectivePreprocessStep::Complete(document) =
+                options.preprocess_resumable(&source, &ResourceSnapshot::default(), &NeverCancel)
+            else {
+                panic!("preprocessing should succeed")
+            };
+            document
+        };
+        // Cancellation starts after preprocessing and before origin projection.
+        let cancelled = CancelDuringAnalysis(AtomicUsize::new(0));
+        assert!(matches!(
+            super::analyze_prepared(&options, prepare(), &cancelled),
+            Err(ExpandedAnalysisFailure::Cancelled)
+        ));
+        assert!(cancelled.0.load(Ordering::Relaxed) >= 2);
+        assert!(
+            super::analyze_prepared(&options, prepare(), &NeverCancel)
+                .is_ok_and(|result| result.analysis.source() == source)
+        );
+    }
 
     #[test]
     fn cancellation_mappings_never_create_partial_target_errors() {
@@ -2687,8 +2716,7 @@ mod tests {
                 sources: Vec::new(),
                 config: ProjectConfigSelection::Discover,
                 overrides: ProjectConfigOverrides::default(),
-                apply_safe_fixes: false,
-                resource_selection: crate::ProjectResourceSelection {
+                purpose: ProjectPurpose::Inspect {
                     local_targets: true,
                     stylesheets: false,
                 },
@@ -2812,8 +2840,7 @@ mod tests {
                     local_target_project_root: None,
                     stylesheet_files: Vec::new(),
                 },
-                apply_safe_fixes: false,
-                resource_selection: Default::default(),
+                purpose: ProjectPurpose::Render { stylesheets: false },
                 authority: ProjectAuthority::open(root.clone(), [root])
                     .expect("temporary project authority"),
                 limits: ProjectLimits {
@@ -2836,10 +2863,8 @@ mod tests {
             .analysis
             .as_ref()
             .expect("analysis succeeds")
-            .expanded
-            .as_ref()
+            .preprocessed()
             .expect("include expansion succeeds")
-            .preprocessed
             .document
             .source;
         assert_eq!(source.matches("old content").count(), 2);

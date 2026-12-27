@@ -29,8 +29,30 @@ where
         }
     }
 
-    deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    // serde-wasm-bindgen can interpret an array of pairs as a map. Wire
+    // structs require objects, including when the input is an empty array.
+    deserializer.deserialize_any(ObjectVisitor(PhantomData))
 }
+
+// Serde accepts {"safe": null} as a unit enum. The public wire format
+// requires a string even for enum values nested in arrays or options.
+macro_rules! string_enum {
+    ($name:ident) => {
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+                let name = <String as serde::Deserialize>::deserialize(input)?;
+                Self::deserialize(serde::de::value::StringDeserializer::new(name))
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, output: S) -> Result<S::Ok, S::Error> {
+                Self::serialize(self, output)
+            }
+        }
+    };
+}
+pub(crate) use string_enum;
 
 macro_rules! serde_object {
     (

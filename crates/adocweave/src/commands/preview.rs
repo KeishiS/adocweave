@@ -6,17 +6,15 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use adocweave_core::output::diagnostics::Severity;
 use adocweave_core::{CancellationCheck, CancellationToken};
 use adocweave_project::{
-    ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectError, ProjectLimits,
-    ProjectObservationAccess, ProjectObservationKind, ProjectRequest, ProjectResourceResult,
-    ProjectSource, ProjectTarget, ProjectTargetResult, process,
+    ProjectAnalysis, ProjectAuthority, ProjectError, ProjectLimits, ProjectObservationAccess,
+    ProjectObservationKind, ProjectRequest, ProjectResourceResult, ProjectTarget,
+    ProjectTargetResult, process,
 };
 
 use super::html_policy::{self, StylesheetArgument};
 use crate::arguments::SlidesData;
-use crate::cli_error::CliError;
 use crate::preview;
 use crate::slides::{Audience, bundle};
 
@@ -92,63 +90,16 @@ impl PreviewWatchAccess {
     }
 }
 
-struct PreviewProjectTemplate {
-    targets: Vec<ProjectTarget>,
-    sources: Vec<ProjectSource>,
-    config: ProjectConfigSelection,
-    overrides: ProjectConfigOverrides,
-    apply_safe_fixes: bool,
-    resource_selection: adocweave_project::ProjectResourceSelection,
-    authority: ProjectAuthority,
-    limits: ProjectLimits,
-}
-
-impl PreviewProjectTemplate {
-    fn new(request: ProjectRequest) -> Result<Self, Error> {
-        let ProjectRequest {
-            targets,
-            sources,
-            config,
-            overrides,
-            apply_safe_fixes,
-            resource_selection,
-            authority,
-            limits,
-        } = request;
-        let targets = match targets.as_slice() {
-            [ProjectTarget::Path(path)] | [ProjectTarget::PathNoSymlinks(path)] => {
-                vec![ProjectTarget::PathNoSymlinks(path.clone())]
-            }
-            _ => {
-                return Err(Error::Input(
-                    "preview requires exactly one AsciiDoc file".to_owned(),
-                ));
-            }
-        };
-        Ok(Self {
-            targets,
-            sources,
-            config,
-            overrides,
-            apply_safe_fixes,
-            resource_selection,
-            authority,
-            limits,
-        })
-    }
-
-    fn request(&self) -> ProjectRequest {
-        ProjectRequest {
-            targets: self.targets.clone(),
-            sources: self.sources.clone(),
-            config: self.config.clone(),
-            overrides: self.overrides.clone(),
-            apply_safe_fixes: self.apply_safe_fixes,
-            resource_selection: self.resource_selection,
-            authority: self.authority.clone(),
-            limits: self.limits,
-        }
-    }
+fn preview_request(mut request: ProjectRequest) -> Result<ProjectRequest, Error> {
+    let [ProjectTarget::Path(path) | ProjectTarget::PathNoSymlinks(path)] =
+        request.targets.as_slice()
+    else {
+        return Err(Error::Input(
+            "preview requires exactly one AsciiDoc file".to_owned(),
+        ));
+    };
+    request.targets = vec![ProjectTarget::PathNoSymlinks(path.clone())];
+    Ok(request)
 }
 
 pub(crate) fn run(request: RunRequest<'_>, shutdown: &AtomicBool) -> Result<(), Error> {
@@ -158,7 +109,7 @@ pub(crate) fn run(request: RunRequest<'_>, shutdown: &AtomicBool) -> Result<(), 
             request.server.bind
         );
     }
-    let template = PreviewProjectTemplate::new(request.project)?;
+    let template = preview_request(request.project)?;
     let snapshot_watch = request.watch;
     preview::run(
         preview::Options {
@@ -167,12 +118,7 @@ pub(crate) fn run(request: RunRequest<'_>, shutdown: &AtomicBool) -> Result<(), 
             debounce: Duration::from_millis(request.server.debounce_ms),
         },
         |cancellation| {
-            build_with_slides(
-                template.request(),
-                request.css,
-                request.slides,
-                cancellation,
-            )
+            build_with_slides(template.clone(), request.css, request.slides, cancellation)
         },
         move |dependencies| snapshot_watch.snapshot(dependencies),
         shutdown,
@@ -233,6 +179,20 @@ fn build_with_slides(
         ));
     };
     merge_dependencies(&mut dependencies, &target.resources);
+    if let Err(error) = &target.analysis {
+        // Include roots can fail to open before any individual file was observed.
+        let mut observer = authority.observation_access().observer();
+        for root in target.config.config.resource_roots() {
+            let observed = observer.observe(root, ProjectObservationKind::Existence);
+            if observed == adocweave_project::ProjectResourceObservation::missing() {
+                dependencies.insert(
+                    preview::Dependency::existence(root.clone()),
+                    preview::Fingerprint::from_observation(observed),
+                );
+            }
+        }
+        return Ok(failure(error.to_string(), dependencies, slides));
+    }
     if let Some(options) = slides {
         return build_slides(
             target,
@@ -244,7 +204,7 @@ fn build_with_slides(
             cancellation,
         );
     }
-    match build_target(target, css, dependencies) {
+    match build_target(target, css, dependencies, authority.project_root()) {
         Ok(build) => Ok(build),
         Err(BuildError::Message(message, dependencies)) => {
             Ok(preview::Build::failure(message, dependencies))
@@ -262,40 +222,17 @@ fn build_slides(
     cancellation: &CancellationToken,
 ) -> Result<preview::Build, String> {
     let slides = Some(options);
-    let analysis = match target
-        .analysis
-        .as_ref()
-        .map_err(|error| error.to_string())
-        .and_then(|analysis| {
-            analysis
-                .expanded
-                .as_ref()
-                .map_err(|error| error.to_string())
-        }) {
-        Ok(analysis) => analysis,
-        Err(message) => return Ok(failure(message, dependencies, slides)),
+    let Ok(ProjectAnalysis::Render(analysis)) = &target.analysis else {
+        return Err("slide preview requires a rendered project target".to_owned());
     };
-    let configured = target.config.config.resource_limits();
-    let remaining = adocweave_project::ProjectResourceLimits {
-        max_files: configured
-            .max_files
-            .min(limits.resources.max_files)
-            .saturating_sub(usage.read_operations as usize),
-        max_resource_bytes: configured
-            .max_resource_bytes
-            .min(limits.resources.max_resource_bytes),
-        max_total_bytes: configured
-            .max_total_bytes
-            .min(limits.resources.max_total_bytes)
-            .saturating_sub(usage.read_bytes),
-    };
+    let remaining = bundle::remaining_resources(target, limits, usage);
     let primary_base = target
         .path
         .as_deref()
         .and_then(Path::parent)
         .unwrap_or_else(|| authority.project_root());
-    let built = match bundle::build(
-        &analysis.preprocessed,
+    let built = bundle::build(
+        analysis,
         target,
         authority,
         primary_base,
@@ -306,29 +243,20 @@ fn build_slides(
         },
         remaining,
         cancellation,
-    ) {
-        Ok(built) => built,
-        Err(error) => {
-            if cancellation.is_cancelled() {
-                return Err(error.to_string());
-            }
-            match &error {
-                CliError::SlidesResources { observations, .. } => {
-                    merge_observations(&mut dependencies, observations)
-                }
-                CliError::Project(error) => {
-                    if let Some(candidate) = error.repair_candidate() {
-                        merge_observations(&mut dependencies, std::slice::from_ref(candidate));
-                    }
-                }
-                _ => {}
-            }
+    );
+    merge_observations(&mut dependencies, &built.observations);
+    let bundle = match built.result {
+        Ok(bundle) => Some(bundle),
+        Err(bundle::Failure::Diagnostics) => None,
+        Err(bundle::Failure::Error(error)) if cancellation.is_cancelled() => {
+            return Err(error.to_string());
+        }
+        Err(bundle::Failure::Error(error)) => {
             return Ok(failure(error.to_string(), dependencies, slides));
         }
     };
-    merge_observations(&mut dependencies, &built.observations);
     let diagnostics = preview_diagnostics(target, &built.diagnostics, authority.project_root())?;
-    if diagnostics_have_errors(target, &built.diagnostics) {
+    let Some(bundle) = bundle else {
         let mut failed = failure(
             "slide generation reported errors".to_owned(),
             dependencies,
@@ -336,9 +264,9 @@ fn build_slides(
         );
         failed.diagnostics = preview::serialize_diagnostics(&diagnostics);
         return Ok(failed);
-    }
+    };
     let snapshot = match adocweave_project::BundleSnapshot::from_files(
-        built.into_files(),
+        bundle.into_files(),
         limits,
         cancellation,
     ) {
@@ -370,29 +298,14 @@ fn merge_observations(
     }
 }
 
-fn diagnostics_have_errors(
+fn checked(
     target: &ProjectTargetResult,
-    diagnostics: &[adocweave_core::output::diagnostics::Diagnostic],
-) -> bool {
-    diagnostics
-        .iter()
-        .any(|item| item.severity == Severity::Error)
-        || target
-            .analysis
-            .as_ref()
-            .ok()
-            .and_then(|analysis| analysis.expanded.as_ref().ok())
-            .is_some_and(|analysis| {
-                analysis
-                    .source_mapping
-                    .diagnostics
-                    .iter()
-                    .any(|item| item.diagnostic.severity == Severity::Error)
-                    || analysis
-                        .local_target_diagnostics
-                        .iter()
-                        .any(|item| item.diagnostic.severity == Severity::Error)
-            })
+) -> Result<&adocweave_project::ProjectExpandedAnalysis, String> {
+    match &target.analysis {
+        Ok(ProjectAnalysis::Checked(analysis)) => Ok(analysis),
+        Ok(_) => Err("preview requires projected diagnostics".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn preview_diagnostics(
@@ -400,34 +313,25 @@ fn preview_diagnostics(
     output: &[adocweave_core::output::diagnostics::Diagnostic],
     current: &Path,
 ) -> Result<Vec<preview::PreviewDiagnostic>, String> {
-    let analysis = target
-        .analysis
-        .as_ref()
-        .map_err(|error| error.to_string())?
-        .expanded
-        .as_ref()
-        .map_err(|error| error.to_string())?;
+    let (input, projected) = match &target.analysis {
+        Ok(ProjectAnalysis::Checked(analysis)) => (&analysis.preprocessed, Some(analysis.as_ref())),
+        // Slide generation already combines analysis and rendering diagnostics.
+        Ok(ProjectAnalysis::Render(input)) => (input.as_ref(), None),
+        _ => return Err("preview requires an expanded document".to_owned()),
+    };
     let sources = crate::project_command::diagnostic_sources(target, current)
         .map_err(|error| error.to_string())?;
-    analysis
-        .source_mapping
-        .diagnostics
-        .iter()
-        .map(|item| &item.diagnostic)
-        .chain(
-            analysis
-                .local_target_diagnostics
-                .iter()
-                .map(|item| &item.diagnostic),
-        )
-        .chain(output)
-        .map(|diagnostic| {
-            let report = super::convert::render_diagnostics(
-                &analysis.preprocessed,
-                std::slice::from_ref(diagnostic),
-                &sources,
-            )
-            .map_err(|error| crate::cli_error::convert_error(error).to_string())?;
+    let mut locations = crate::check_output::SourceLocations::new(input, &sources);
+    projected
+        .into_iter()
+        .flat_map(|document| document.diagnostics())
+        .map(|(item, _)| (&item.diagnostic, Some(item.origins.as_slice())))
+        .chain(output.iter().map(|diagnostic| (diagnostic, None)))
+        .map(|(diagnostic, origins)| {
+            let mut report = super::convert::DiagnosticReport::default();
+            report
+                .push(&mut locations, diagnostic, origins)
+                .map_err(|error| error.to_string())?;
             let mut diagnostic = diagnostic.clone();
             diagnostic.message = report.output.trim_end().to_owned();
             Ok(preview::PreviewDiagnostic::Analysis(diagnostic))
@@ -443,36 +347,23 @@ fn build_target(
     target: &ProjectTargetResult,
     css: &[StylesheetArgument],
     dependencies: BTreeMap<preview::Dependency, preview::Fingerprint>,
+    current: &Path,
 ) -> Result<preview::Build, BuildError> {
-    let analysis = target
-        .analysis
-        .as_ref()
-        .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?
-        .expanded
-        .as_ref()
-        .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?;
+    let analysis =
+        checked(target).map_err(|error| BuildError::Message(error, dependencies.clone()))?;
     let policy = html_policy::build_project(&target.config.config, &target.resources, true, css)
         .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?;
     let output = html_policy::render_checked(analysis.preprocessed.analysis.document(), &policy)
         .map_err(|error| BuildError::Message(error.to_string(), dependencies.clone()))?;
-    let mut diagnostics = analysis
-        .source_mapping
-        .diagnostics
-        .iter()
-        .map(|item| preview::PreviewDiagnostic::Analysis(item.diagnostic.clone()))
-        .collect::<Vec<_>>();
-    diagnostics.extend(analysis.local_target_diagnostics.iter().map(|item| {
-        if item.diagnostic.code.as_str().starts_with("local-include-") {
-            preview::PreviewDiagnostic::include(
-                item.diagnostic.code.as_str(),
-                item.diagnostic.message.clone(),
-                &item.target,
-            )
-        } else {
-            preview::PreviewDiagnostic::Analysis(item.diagnostic.clone())
-        }
-    }));
-    diagnostics.extend(preview::PreviewDiagnostic::analysis(&output.diagnostics));
+    let mut rendered = output.diagnostics;
+    rendered.retain(|item| {
+        !adocweave_core::output::html::checked_during_analysis(
+            &analysis.preprocessed.analysis,
+            item,
+        )
+    });
+    let diagnostics = preview_diagnostics(target, &rendered, current)
+        .map_err(|error| BuildError::Message(error, dependencies.clone()))?;
     Ok(preview::Build::new(
         output.html,
         preview::serialize_diagnostics(&diagnostics),
@@ -531,7 +422,7 @@ impl std::error::Error for Error {}
 mod tests {
     use adocweave_project::{
         ProjectAuthority, ProjectConfigOverrides, ProjectConfigSelection, ProjectLimits,
-        ProjectResourceSelection, ProjectTarget,
+        ProjectPurpose, ProjectTarget,
     };
 
     use super::*;
@@ -542,14 +433,38 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Discover,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection {
-                local_targets: false,
-                stylesheets: false,
-            },
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority: ProjectAuthority::open(root, [root.to_owned()]).unwrap(),
             limits: ProjectLimits::default(),
         }
+    }
+
+    #[test]
+    fn html_preview_uses_the_included_files_original_local_target_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("talk.adoc"),
+            "= Talk\n\n== First slide\n\ninclude::part.adoc[]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("part.adoc"), "本文 xref:missing.adoc[]\n").unwrap();
+        let request = ProjectRequest {
+            purpose: ProjectPurpose::Preview,
+            ..slides_request(root)
+        };
+        let text = build(request, &[], &CancellationToken::new())
+            .unwrap()
+            .diagnostics;
+        assert!(
+            text.contains("include:part.adoc:1:13: error[local-target-missing]"),
+            "{text}"
+        );
     }
 
     fn public_slide_build(root: &Path, data: &SlidesData) -> preview::Build {
@@ -809,8 +724,75 @@ mod tests {
     }
 
     #[test]
+    fn preview_respects_analysis_rules_once_in_html_and_slides() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("talk.adoc"), "= A\n\n== A slide\n\n<<missing>>\n").unwrap();
+        for (rule, count) in [
+            (serde_json::json!({}), 1),
+            (serde_json::json!({"enabled":false}), 0),
+            (serde_json::json!({"severity":"error"}), 1),
+        ] {
+            let config = serde_json::json!({"schemaVersion":3,
+                "settings":{"lint":{"rules":{"unresolved-cross-reference":rule}}}});
+            std::fs::write(root.join(".adocweave.json"), config.to_string()).unwrap();
+            let request = ProjectRequest {
+                purpose: ProjectPurpose::Preview,
+                ..slides_request(root)
+            };
+            let html = build(request, &[], &CancellationToken::new()).unwrap();
+            let slides = public_slide_build(root, &SlidesData::default());
+            for result in [&html, &slides] {
+                let diagnostics: Vec<serde_json::Value> =
+                    serde_json::from_str(&result.diagnostics).unwrap();
+                assert_eq!(diagnostics.len(), count, "{rule}: {diagnostics:?}");
+                if count > 0 {
+                    assert_eq!(diagnostics[0]["code"], "unresolved-cross-reference");
+                    assert_eq!(
+                        diagnostics[0]["severity"],
+                        rule["severity"].as_str().unwrap_or("warning")
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn html_retries_when_a_missing_authorized_root_is_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("talk.adoc"), "Body.\n").unwrap();
+        std::fs::write(
+            root.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"roots":["figures"]}}}"#,
+        )
+        .unwrap();
+        let request = ProjectRequest {
+            purpose: ProjectPurpose::Preview,
+            ..slides_request(root)
+        };
+        let watch = PreviewWatchAccess::from_authority(&request.authority);
+        let mut failed = build(request.clone(), &[], &CancellationToken::new()).unwrap();
+        let poll = |b: &mut preview::Build| b.changed(&mut |paths| watch.snapshot(paths));
+        assert!(!poll(&mut failed));
+        std::fs::create_dir(root.join("figures")).unwrap();
+        assert!(poll(&mut failed));
+        let repaired = build(request, &[], &CancellationToken::new()).unwrap();
+        assert!(
+            repaired.html().contains("Body."),
+            "{}",
+            repaired.diagnostics
+        );
+    }
+
+    #[test]
     fn public_preview_never_opens_or_watches_note_only_images_and_data_flags() {
         let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
+        )
+        .unwrap();
         std::fs::write(root.path().join("talk.adoc"), "= Public\n\n== Visible\n\nBody.\n\n[.notes]\n--\nstem:[x+y] cite:[private]\n\nimage::private.svg[]\n--\n").unwrap();
         let data = SlidesData {
             bibliography: Some(PathBuf::from("missing.json")),
@@ -841,6 +823,121 @@ mod tests {
         ] {
             assert!(!build.has_dependency(&root.path().join(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn a_failed_image_batch_keeps_css_and_earlier_reads_in_the_retry_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, value: &str| std::fs::write(root.join(name), value).unwrap();
+        write(
+            ".adocweave.json",
+            r#"{"schemaVersion":3,"project":{"stylesheetFiles":["theme.css"]}}"#,
+        );
+        write("theme.css", "p {color: red}");
+        write(
+            "talk.adoc",
+            concat!(
+                "= Talk\n\n== Figures\n\n",
+                "image::a.png[A]\n\nimage::b.png[B]\n\n",
+                "[.notes]\n--\nimage::private.png[Private]\n--\n",
+            ),
+        );
+        let image = b"\x89PNG\r\n\x1a\n";
+        std::fs::write(root.join("a.png"), image).unwrap();
+        let data = SlidesData::default();
+        let watch = PreviewWatchAccess::from_authority(&slides_request(root).authority);
+        let poll = |build: &mut preview::Build| build.changed(&mut |paths| watch.snapshot(paths));
+        let mut failed = public_slide_build(root, &data);
+        assert!(failed.html().contains("Preview error"));
+        assert!(failed.has_dependency(&root.join("theme.css")));
+        assert!(failed.has_dependency(&root.join("a.png")));
+        assert!(failed.has_dependency(&root.join("b.png")));
+        assert!(!failed.has_dependency(&root.join("private.png")));
+        assert!(!poll(&mut failed));
+        write("theme.css", "p {color: tan}");
+        assert!(poll(&mut failed));
+        assert!(!poll(&mut failed));
+        std::fs::write(root.join("b.png"), image).unwrap();
+        assert!(poll(&mut failed));
+        let repaired = public_slide_build(root, &data);
+        assert_eq!(
+            repaired.html().matches(".png\"").count(),
+            2,
+            "{}",
+            repaired.diagnostics
+        );
+        assert!(!repaired.html().contains("private.png"));
+    }
+
+    #[test]
+    fn a_missing_image_prevents_helper_execution_and_keeps_helper_inputs_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("talk.adoc"),
+            "= Talk\n\n== Slide\n\nlatexmath:[x]\n\nimage::missing.png[Figure]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("macros.json"), "[]").unwrap();
+        let data = SlidesData {
+            math_macros: Some("macros.json".into()),
+            ..Default::default()
+        };
+        let failed = build_with_slides(
+            slides_request(root),
+            &[],
+            Some(SlideOptions {
+                audience: Audience::Public,
+                helper: Some(Path::new("nonexistent-helper")),
+                data: &data,
+            }),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(
+            failed.diagnostics.contains("missing.png"),
+            "{}",
+            failed.diagnostics
+        );
+        assert!(!failed.diagnostics.contains("nonexistent-helper"));
+        assert!(failed.has_dependency(&root.join("macros.json")));
+        assert!(failed.has_dependency(&root.join("missing.png")));
+    }
+
+    #[test]
+    fn creating_an_authorized_image_directory_retries_an_initial_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"roots":["figures"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("talk.adoc"),
+            "= Talk\n\n== Slide\n\nimage::figures/a.png[A]\n",
+        )
+        .unwrap();
+        let data = SlidesData::default();
+        let mut failed = public_slide_build(root, &data);
+        assert!(
+            failed.html().contains("Preview error"),
+            "{}",
+            failed.diagnostics
+        );
+        let watch = PreviewWatchAccess::from_authority(&slides_request(root).authority);
+        let poll = |build: &mut preview::Build| build.changed(&mut |paths| watch.snapshot(paths));
+        assert!(!poll(&mut failed));
+        std::fs::create_dir(root.join("figures")).unwrap();
+        std::fs::write(root.join("figures/a.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(poll(&mut failed), "{}", failed.diagnostics);
+        let repaired = public_slide_build(root, &data);
+        assert!(
+            repaired.html().contains(".png\""),
+            "{}",
+            repaired.diagnostics
+        );
     }
 
     #[test]
@@ -994,11 +1091,7 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Discover,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection {
-                local_targets: true,
-                stylesheets: true,
-            },
+            purpose: ProjectPurpose::Preview,
             authority,
             limits: ProjectLimits::default(),
         };
@@ -1033,11 +1126,7 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Discover,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection {
-                local_targets: true,
-                stylesheets: true,
-            },
+            purpose: ProjectPurpose::Preview,
             authority,
             limits: ProjectLimits::default(),
         };
@@ -1096,8 +1185,7 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Discover,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection::default(),
+            purpose: ProjectPurpose::Preview,
             authority,
             limits: ProjectLimits::default(),
         };
@@ -1118,8 +1206,7 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection::default(),
+            purpose: ProjectPurpose::Preview,
             authority,
             limits: ProjectLimits::default(),
         };
@@ -1138,14 +1225,13 @@ mod tests {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection::default(),
+            purpose: ProjectPurpose::Preview,
             authority,
             limits: ProjectLimits::default(),
         };
 
         assert!(matches!(
-            PreviewProjectTemplate::new(request),
+            preview_request(request),
             Err(Error::Input(message)) if message == "preview requires exactly one AsciiDoc file"
         ));
     }

@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 
 use adocweave_core::output::diagnostics::{LINT_RULES, LintConfig};
@@ -13,13 +12,6 @@ use adocweave_settings::ConfigFile;
 
 const SCHEMA_PATH: &str = "config/adocweave.schema.json";
 const SCHEMA_ID: &str = "https://github.com/KeishiS/adocweave/config/adocweave.schema.json";
-
-fn repository_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("crate must be inside the repository")
-}
 
 fn object_at<'a>(schema: &'a mut Value, pointer: &str) -> &'a mut Map<String, Value> {
     schema
@@ -199,14 +191,7 @@ fn removing_null_keeps_json_schema_keyword_shapes() {
 
 #[test]
 fn project_config_schema_is_current_and_valid() {
-    let generated = generated_schema_text();
-    let checked_in = fs::read_to_string(repository_root().join(SCHEMA_PATH))
-        .expect("checked-in project configuration schema")
-        .replace("\r\n", "\n");
-    assert_eq!(
-        checked_in, generated,
-        "run `cargo test -p adocweave-project regenerate_project_config_schema -- --ignored`"
-    );
+    crate::generated::check(SCHEMA_PATH, &generated_schema_text());
     assert!(jsonschema::meta::is_valid(&generated_schema()));
 }
 
@@ -506,8 +491,7 @@ fn generated_schema_enforces_types_enums_and_single_field_limits() {
 }
 
 #[test]
-#[ignore = "maintainer command that updates the checked-in schema"]
-fn regenerate_project_config_schema() {
-    fs::write(repository_root().join(SCHEMA_PATH), generated_schema_text())
-        .expect("write project configuration schema");
+#[ignore = "makers generate"]
+fn generate_public_files() {
+    crate::generated::update(SCHEMA_PATH, &generated_schema_text());
 }

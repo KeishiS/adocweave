@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adocweave"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "adocweave-lsp",
@@ -21,23 +21,25 @@ dependencies = [
  "tempfile",
  "terminal_size",
  "tokio",
+ "ts-rs",
  "url",
  "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "adocweave-core"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "ts-rs",
  "unicode-width",
 ]
 
 [[package]]
 name = "adocweave-lsp"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "adocweave-project",
@@ -53,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-project"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "adocweave-settings",
@@ -69,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-settings"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "schemars",
@@ -81,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-textlint"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "serde",
@@ -92,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-wasm"
-version = "0.64.0"
+version = "0.65.0"
 dependencies = [
  "adocweave-core",
  "adocweave-settings",
@@ -101,6 +103,7 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "serde_path_to_error",
+ "tempfile",
  "tl",
  "ts-rs",
  "wasm-bindgen",

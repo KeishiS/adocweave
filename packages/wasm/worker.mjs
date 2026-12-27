@@ -1,6 +1,5 @@
-import { parseWasmError } from "./analysis.mjs";
+import { bindingError, parseWasmError, receivedPayload } from "./analysis.mjs";
 import {
-  PROTOCOL_SCHEMA_VERSION,
   WORKER_PROTOCOL_VERSION,
   isAdocWeaveErrorCode,
   validateWorkerMessage,
@@ -39,14 +38,8 @@ self.onmessage = async ({ data }) => {
     try {
       const wasm = await import(data.moduleUrl);
       await wasm.default({ module_or_path: data.wasmUrl });
-      if (wasm.protocolSchemaVersion?.() !== PROTOCOL_SCHEMA_VERSION) {
-        throw new Error("incompatible AdocWeave WASM protocol schema");
-      }
-      for (const method of ["analyze", "parseConfig"]) {
-        if (typeof wasm[method] !== "function") {
-          throw new Error(`AdocWeave WASM ${method} export is missing`);
-        }
-      }
+      const error = bindingError(wasm);
+      if (error) throw new Error(error.message);
       if (state !== "initializing") return;
       api = wasm;
       state = "ready";
@@ -70,7 +63,9 @@ self.onmessage = async ({ data }) => {
   }
 
   try {
-    const result = api[data.type](data.payload);
+    const result = data.type === "analyze"
+      ? api.analyzeSnapshot(receivedPayload(data.payload))
+      : api.parseConfig(data.payload);
     publish({
       type: "result",
       requestId,

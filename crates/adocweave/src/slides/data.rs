@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use adocweave_core::CancellationCheck;
-use adocweave_project::{ProjectAuthority, ProjectBinaryResource, ProjectResourceLimits};
+use super::bundle::Resources;
+use adocweave_project::ProjectBinaryResource;
 
 use super::helper::{Csl, Macro};
 use crate::arguments::SlidesData;
@@ -16,15 +16,6 @@ const DEFAULT_CSL_LOCALE: &str = include_str!("../../assets/slides/locale-en-US.
 pub(super) struct DataInputs {
     pub(super) macros: Option<Vec<Macro>>,
     pub(super) csl: Option<Csl>,
-    pub(super) resources: Vec<ProjectBinaryResource>,
-    pub(super) remaining: ProjectResourceLimits,
-}
-
-fn resource_error(resource: &ProjectBinaryResource, message: String) -> CliError {
-    CliError::SlidesResources {
-        message,
-        observations: vec![resource.observation()],
-    }
 }
 
 fn json<T: serde::de::DeserializeOwned>(
@@ -32,33 +23,27 @@ fn json<T: serde::de::DeserializeOwned>(
     purpose: &str,
 ) -> Result<T, CliError> {
     serde_json::from_slice(&resource.bytes).map_err(|error| {
-        resource_error(
-            resource,
-            format!(
-                "{}:{}:{}: invalid {purpose} JSON: {error}",
-                resource.path.display(),
-                error.line(),
-                error.column()
-            ),
-        )
+        CliError::Slides(format!(
+            "{}:{}:{}: invalid {purpose} JSON: {error}",
+            resource.path.display(),
+            error.line(),
+            error.column()
+        ))
     })
 }
 
 fn xml(resource: &ProjectBinaryResource, element: &str) -> Result<String, CliError> {
     let text = std::str::from_utf8(&resource.bytes).map_err(|_| {
-        resource_error(
-            resource,
-            format!("{}: {element} XML must be UTF-8", resource.path.display()),
-        )
+        CliError::Slides(format!(
+            "{}: {element} XML must be UTF-8",
+            resource.path.display()
+        ))
     })?;
     if text.len() > 512 * 1024 || text.contains("<!DOCTYPE") || text.contains("<!ENTITY") {
-        return Err(resource_error(
-            resource,
-            format!(
-                "{}: {element} XML exceeds limits or contains an unsupported document type",
-                resource.path.display()
-            ),
-        ));
+        return Err(CliError::Slides(format!(
+            "{}: {element} XML exceeds limits or contains an unsupported document type",
+            resource.path.display()
+        )));
     }
     let document = roxmltree::Document::parse_with_options(
         text,
@@ -69,28 +54,22 @@ fn xml(resource: &ProjectBinaryResource, element: &str) -> Result<String, CliErr
         },
     )
     .map_err(|error| {
-        resource_error(
-            resource,
-            format!(
-                "{}:{}:{}: invalid {element} XML: {error}",
-                resource.path.display(),
-                error.pos().row,
-                error.pos().col
-            ),
-        )
+        CliError::Slides(format!(
+            "{}:{}:{}: invalid {element} XML: {error}",
+            resource.path.display(),
+            error.pos().row,
+            error.pos().col
+        ))
     })?;
     let root = document.root_element();
     if root.tag_name().name() != element
         || root.tag_name().namespace() != Some("http://purl.org/net/xbiblio/csl")
         || root.descendants().any(|node| node.ancestors().count() > 64)
     {
-        return Err(resource_error(
-            resource,
-            format!(
-                "{}: expected a bounded CSL {element} XML document",
-                resource.path.display()
-            ),
-        ));
+        return Err(CliError::Slides(format!(
+            "{}: expected a bounded CSL {element} XML document",
+            resource.path.display()
+        )));
     }
     Ok(text.to_owned())
 }
@@ -99,12 +78,10 @@ pub(super) fn load(
     options: &SlidesData,
     math: bool,
     citations: bool,
-    authority: &ProjectAuthority,
+    resources: &mut Resources<'_>,
     roots: &[PathBuf],
-    limits: ProjectResourceLimits,
-    cancellation: &dyn CancellationCheck,
 ) -> Result<DataInputs, CliError> {
-    let current = authority.project_root();
+    let current = resources.authority.project_root();
     let resolve =
         |path: &Path| adocweave_project::absolute_path(current, path).map_err(CliError::Project);
     let bibliography = if citations {
@@ -137,13 +114,7 @@ pub(super) fn load(
         .chain(&macro_file)
         .cloned()
         .collect::<Vec<_>>();
-    let resources = authority
-        .read_binary_resources(roots, &paths, limits, cancellation)
-        .map_err(CliError::Project)?;
-    let bytes = resources
-        .iter()
-        .map(|resource| resource.bytes.len() as u64)
-        .sum::<u64>();
+    let resources = resources.read(roots, &paths)?;
     let by_path = resources
         .iter()
         .map(|resource| (&resource.path, resource))
@@ -167,14 +138,5 @@ pub(super) fn load(
     } else {
         None
     };
-    Ok(DataInputs {
-        macros,
-        csl,
-        remaining: ProjectResourceLimits {
-            max_files: limits.max_files.saturating_sub(resources.len()),
-            max_total_bytes: limits.max_total_bytes.saturating_sub(bytes),
-            ..limits
-        },
-        resources,
-    })
+    Ok(DataInputs { macros, csl })
 }

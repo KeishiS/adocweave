@@ -199,6 +199,11 @@ GitHub Actionsで実行すると、該当行に問題を表示し、警告があ
 `--summary` の件数は標準エラー出力に出ます。プログラムで読み取る場合は `--format json` を選び、
 診断コードで問題を識別します。診断の種類と既定値は `adocweave rules` で確認できます。
 
+JSONでは `sourceId` が元の原稿を、`range` がUTF-8でのバイト範囲を示します。
+取り込んだ原稿と主文書を区別できるように、関連位置の `related` と修正候補の `edits` にも
+それぞれ `sourceId` が付きます。`applicable` が `false` の修正は、
+展開後の編集範囲を元の原稿にそのまま適用できません。
+
 [cols="1,4",options="header"]
 |===
 |終了コード |`check` での意味

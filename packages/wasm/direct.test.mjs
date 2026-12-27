@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { analysisPayload, parseWasmError } from "./analysis.mjs";
+import { analysisPayload, parseWasmError, receivedPayload } from "./analysis.mjs";
 import { createDirectAnalyzer, defaultDirectAssetUrls } from "./direct.mjs";
 import { PROTOCOL_SCHEMA_VERSION } from "./worker-protocol.mjs";
 
@@ -19,6 +19,16 @@ test("要求を一回の走査で固定したsnapshotとして渡す", () => {
   assert.notEqual(payload, request);
   assert.notEqual(payload.source, request.source);
   assert.deepEqual(payload, request);
+});
+
+test("Workerで受け取ったデータは再複製せずに検査する", () => {
+  const request = { source: { text: "Text" }, products: ["symbols"] };
+  const received = structuredClone(analysisPayload(request));
+  assert.equal(receivedPayload(received), received);
+  for (const inspect of [analysisPayload, receivedPayload]) {
+    assert.throws(() => inspect({ ...request, products: new Array(1) }), { code: "invalid-request" });
+    assert.throws(() => inspect({ ...request, policy: { maxDiagnostics: Infinity } }), { code: "invalid-request" });
+  }
 });
 
 test("後方のProxy trapが検査済みdata propertyを変えても元要求を再読しない", () => {
@@ -44,7 +54,7 @@ test("後方のProxy trapが検査済みdata propertyを変えても元要求を
   assert.equal(getterCalls, 0);
 });
 
-test("JS snapshotはWASMと同じ固定上限でdescriptor走査を停止する", () => {
+test("JSの入力検査は固定上限でdescriptor走査を停止する", () => {
   const tooManyKeys = {};
   for (let index = 0; index < 20_001; index += 1) tooManyKeys[`key${index}`] = true;
   let descriptorCalls = 0;
@@ -135,7 +145,7 @@ test("direct入口はaccessorをWASMへ渡さず共通errorを返す", async () 
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
       parseConfig: () => ({ settings: {}, projectOnly: [] }),
-      analyze: () => {
+      analyzeSnapshot: () => {
         analyzeCalls += 1;
         return {};
       },
@@ -153,7 +163,7 @@ test("direct入口はaccessorをWASMへ渡さず共通errorを返す", async () 
   });
   assert.throws(() => analyzer.analyze(request), (error) => {
     assert.equal(error.code, "invalid-request");
-    assert.equal(error.message, "the analysis request must be structured-cloneable");
+    assert.equal(error.message, "the analysis request must use plain data properties and supported values");
     return true;
   });
   assert.equal(getterCalls, 0);
@@ -168,7 +178,7 @@ test("direct入口は固定上限をWASM呼出し前に共通codeで返す", asy
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
       parseConfig: () => ({ settings: {}, projectOnly: [] }),
-      analyze: () => {
+      analyzeSnapshot: () => {
         analyzeCalls += 1;
         return {};
       },
@@ -204,11 +214,11 @@ test("protocol schemaが違うWebAssemblyを拒否する", async () => {
   );
 });
 
-test("direct入口はanalyzeとparseConfigの両方を要求する", async () => {
-  for (const missing of ["analyze", "parseConfig"]) {
+test("direct入口は旧形式のanalyzeだけを提供するWASMとの混在を拒否する", async () => {
+  for (const missing of ["analyzeSnapshot", "parseConfig"]) {
     const wasm = {
       initSync() {}, protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
-      analyze() {}, parseConfig() {},
+      analyze() {}, analyzeSnapshot() {}, parseConfig() {},
     };
     delete wasm[missing];
     await assert.rejects(
@@ -225,7 +235,7 @@ test("構造化errorはcodeを保ち、trapはwasm-trappedになる", async () =
       initSync() {},
       protocolSchemaVersion: () => PROTOCOL_SCHEMA_VERSION,
       parseConfig: () => ({ settings: {}, projectOnly: [] }),
-      analyze: (payload) => {
+      analyzeSnapshot: (payload) => {
         if (payload === null || typeof payload !== "object") {
           throw { code: "invalid-request", message: "invalid request" };
         }

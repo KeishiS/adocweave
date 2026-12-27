@@ -39,6 +39,7 @@
 
 ## GitHubを使う際の制約
 
+- GitHubの操作には、参照・検索・作成・更新を含めてGitHub CLI（`gh`）を使います。専用のサブコマンドで対応できない場合は `gh api` を使います。
 - GitHub Issueを作成する際は以下から適切なラベルを1つ以上設定してください。
   - `roadmap`: Tracking issue for a planned milestone or major feature
   - `bug`: Something isn't working

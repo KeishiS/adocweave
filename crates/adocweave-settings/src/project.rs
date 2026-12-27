@@ -154,6 +154,11 @@ crate::strict::object!(Math);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(remote = "Self", rename_all = "lowercase")]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(rename = "Extension", export_to = "protocol.d.mts")
+)]
 pub enum MathExtension {
     /// Colored mathematical expressions.
     Color,

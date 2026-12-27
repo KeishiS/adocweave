@@ -38,7 +38,10 @@ tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-mu
 url = "2.5"
 
 [dev-dependencies]
+adocweave-core = { path = "../adocweave-core", features = ["ts-rs"] }
+adocweave-project = { path = "../adocweave-project", features = ["ts-rs"] }
 tempfile = "3"
+ts-rs.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

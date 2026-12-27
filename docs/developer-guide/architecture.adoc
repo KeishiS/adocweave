@@ -18,8 +18,9 @@ WebAssemblyとtextlintはメモリ上の原稿をコアに渡します。コア�
 . *出力の選択*。同じ入力に対する診断、整形、HTML、端末表示、エディタ機能は ``Analysis`` を共有します。
   たとえば、目次だけが必要なら、HTMLを作らず xref:core-profile.adoc#document-projection[文書構造]を取得できます。
 
-主文書だけの結果と、``include`` を展開した結果は別々に保持します。展開に失敗しても、すでに解析した主文書は
-整形や見出し一覧に使えます。展開が必要な変換には失敗の理由を返します。
+xref:server-execution.adoc#analysis-execution[処理の目的]に応じて必要な原稿だけを解析します。
+たとえば整形は元の原稿に対して行い、HTMLには取り込み後の文書を使います。
+エディターでは取り込みに失敗しても、元の原稿で見出しの一覧を作れます。
 
 [#component-boundaries]
 == 変更箇所の選び方

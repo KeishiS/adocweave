@@ -1,9 +1,9 @@
 use adocweave_core::{NeverCancel, SourceId};
 use adocweave_project::{
     ProjectAuthority, ProjectConfigOverrides, ProjectConfigRequest, ProjectConfigSelection,
-    ProjectError, ProjectLimit, ProjectLimits, ProjectRequest, ProjectResourceKind,
-    ProjectResourceLimits, ProjectResourceOrigin, ProjectResourceSelection, ProjectSource,
-    ProjectTarget, process, resolve_config,
+    ProjectError, ProjectLimit, ProjectLimits, ProjectPurpose, ProjectRequest, ProjectResourceKind,
+    ProjectResourceLimits, ProjectResourceOrigin, ProjectSource, ProjectTarget, process,
+    resolve_config,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -18,8 +18,7 @@ fn request_with(targets: Vec<ProjectTarget>) -> ProjectRequest {
         sources: Vec::new(),
         config: ProjectConfigSelection::Discover,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority,
         limits: ProjectLimits {
             resources: ProjectResourceLimits {
@@ -81,8 +80,7 @@ fn file_write_capability_is_bound_to_the_observed_contents() {
         sources: Vec::new(),
         config: ProjectConfigSelection::Disabled,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Format { write: true },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -113,8 +111,11 @@ fn safe_fixes_return_the_original_and_reanalyze_the_replacement() {
         sources: Vec::new(),
         config: ProjectConfigSelection::Disabled,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Check {
+            fix: apply_safe_fixes,
+            slides: false,
+            xref_anchors: false,
+        },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -135,7 +136,9 @@ fn safe_fixes_return_the_original_and_reanalyze_the_replacement() {
             .analysis
             .as_ref()
             .expect("fixed analysis")
-            .primary
+            .preprocessed()
+            .expect("processed document")
+            .analysis
             .diagnostics()
             .iter()
             .all(|diagnostic| diagnostic.code.as_str() != "trailing-whitespace")
@@ -190,8 +193,7 @@ fn symlinked_project_root_uses_the_opened_canonical_identity() {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: Default::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority,
             limits: request_with(Vec::new()).limits,
         },
@@ -233,8 +235,7 @@ fn authored_var_path_is_processed_through_its_canonical_project_authority() {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: Default::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority,
             limits: ProjectLimits::default(),
         },
@@ -301,8 +302,7 @@ fn request_lint_overrides_apply_to_configuration_and_analysis() {
             enable_lint_rules: vec![rule],
             ..ProjectConfigOverrides::default()
         },
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -329,7 +329,9 @@ fn request_lint_overrides_apply_to_configuration_and_analysis() {
             .analysis
             .as_ref()
             .expect("analysis")
-            .primary
+            .preprocessed()
+            .expect("processed document")
+            .analysis
             .diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code.as_str() == "macro-boundary")
@@ -412,8 +414,7 @@ fn pathless_input_keeps_include_and_local_target_bases_separate() {
             local_target_project_root: Some(directory.path().to_owned()),
             ..ProjectConfigOverrides::default()
         },
-        apply_safe_fixes: false,
-        resource_selection: ProjectResourceSelection {
+        purpose: ProjectPurpose::Inspect {
             local_targets: true,
             stylesheets: false,
         },
@@ -504,8 +505,7 @@ fn pathless_input_checks_same_relative_target_against_each_base() {
                 local_target_project_root: Some(directory.path().to_owned()),
                 ..ProjectConfigOverrides::default()
             },
-            apply_safe_fixes: false,
-            resource_selection: ProjectResourceSelection {
+            purpose: ProjectPurpose::Inspect {
                 local_targets: true,
                 stylesheets: false,
             },
@@ -563,8 +563,7 @@ fn pathless_bases_must_both_be_inside_the_request_authority() {
                 local_target_project_root: Some(local_root),
                 ..ProjectConfigOverrides::default()
             },
-            apply_safe_fixes: false,
-            resource_selection: Default::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority: ProjectAuthority::open(
                 project.path().to_owned(),
                 [project.path().to_owned()],
@@ -614,8 +613,7 @@ fn pathless_input_does_not_replace_a_real_file_with_a_synthetic_name() {
             include: Some(true),
             ..ProjectConfigOverrides::default()
         },
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority,
         limits: request_with(Vec::new()).limits,
     };
@@ -628,10 +626,8 @@ fn pathless_input_does_not_replace_a_real_file_with_a_synthetic_name() {
             .analysis
             .as_ref()
             .expect("analysis")
-            .expanded
-            .as_ref()
+            .preprocessed()
             .expect("include expansion succeeds")
-            .preprocessed
             .document
             .source
             .contains("disk content")
@@ -656,8 +652,7 @@ fn file_overlay_is_identified_as_input_and_is_not_watched() {
         sources: vec![ProjectSource::new(id, path, "overlay\n")],
         config: ProjectConfigSelection::Disabled,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -739,8 +734,7 @@ fn file_overlay_is_reused_inside_a_narrow_include_authority() {
         )],
         config: ProjectConfigSelection::Disabled,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -757,10 +751,8 @@ fn file_overlay_is_reused_inside_a_narrow_include_authority() {
             .analysis
             .as_ref()
             .expect("analysis")
-            .expanded
-            .as_ref()
+            .preprocessed()
             .expect("include expansion succeeds")
-            .preprocessed
             .document
             .source
             .contains("overlay")
@@ -793,8 +785,7 @@ fn project_authority_keeps_the_opened_child_identity() {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: Default::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority: authority.clone(),
             limits: request_with(Vec::new()).limits,
         },
@@ -809,8 +800,7 @@ fn project_authority_keeps_the_opened_child_identity() {
             sources: Vec::new(),
             config: ProjectConfigSelection::Disabled,
             overrides: ProjectConfigOverrides::default(),
-            apply_safe_fixes: false,
-            resource_selection: Default::default(),
+            purpose: ProjectPurpose::Render { stylesheets: false },
             authority,
             limits: request_with(Vec::new()).limits,
         },
@@ -901,6 +891,7 @@ fn write_capability_uses_the_opened_parent_after_root_replacement() {
     let mut request = request_with(vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))]);
     request.authority = ProjectAuthority::open(root.clone(), [root.clone()]).expect("authority");
     request.config = ProjectConfigSelection::Disabled;
+    request.purpose = ProjectPurpose::Format { write: true };
     let result = process(request, &NeverCancel).expect("project result");
     let write = result
         .targets
@@ -1026,8 +1017,7 @@ fn pathless_input_obeys_scope_and_output_limits() {
         )],
         config: ProjectConfigSelection::Discover,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],
@@ -1081,8 +1071,7 @@ fn memory_sources_cannot_replace_configuration_or_stylesheets() {
         ],
         config: ProjectConfigSelection::Discover,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: ProjectResourceSelection {
+        purpose: ProjectPurpose::Inspect {
             local_targets: false,
             stylesheets: true,
         },
@@ -1154,8 +1143,7 @@ fn directory_scan_observes_cancellation_during_the_walk() {
         sources: Vec::new(),
         config: ProjectConfigSelection::Disabled,
         overrides: ProjectConfigOverrides::default(),
-        apply_safe_fixes: false,
-        resource_selection: Default::default(),
+        purpose: ProjectPurpose::Render { stylesheets: false },
         authority: ProjectAuthority::open(
             directory.path().to_owned(),
             [directory.path().to_owned()],

@@ -9,16 +9,23 @@ fn missing_binary_resource_retains_a_confined_creation_repair_candidate() {
     let root = temporary_root.path().canonicalize().unwrap();
     let path = root.join("missing.svg");
     let authority = ProjectAuthority::open(&root, [root.clone()]).unwrap();
+    let first = root.join("first.svg");
+    fs::write(&first, "<svg/>").unwrap();
+    let mut observed = Vec::new();
     let error = authority
         .read_binary_resources(
             std::slice::from_ref(&root),
-            std::slice::from_ref(&path),
+            &[path.clone(), first.clone()],
             ProjectResourceLimits::default(),
             &NeverCancel,
+            &mut observed,
         )
         .unwrap_err();
     let candidate = error.repair_candidate().unwrap();
     assert_eq!(candidate.path, path);
+    assert_eq!(observed.len(), 2);
+    assert_eq!(observed[0].path, first);
+    assert_eq!(&observed[1], candidate);
     assert_eq!(
         candidate.kind,
         ProjectObservationKind::BinaryContentsNoSymlinks
@@ -48,6 +55,7 @@ fn binary_observation_detects_same_size_changes_without_decoding_utf8() {
             std::slice::from_ref(&path),
             ProjectResourceLimits::default(),
             &NeverCancel,
+            &mut Vec::new(),
         )
         .unwrap()
         .remove(0);
@@ -95,6 +103,7 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
             &[path.clone(), path.clone()],
             limits,
             &NeverCancel,
+            &mut Vec::new(),
         )
         .unwrap();
     assert!(
@@ -103,7 +112,8 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
                 &[root.join("unused-private-root")],
                 &[],
                 limits,
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .unwrap()
             .is_empty()
@@ -117,7 +127,8 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
                 std::slice::from_ref(&root),
                 &[path.clone(), root.join("two.png")],
                 limits,
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .is_err()
     );
@@ -130,7 +141,8 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
                     max_total_bytes: 2,
                     ..limits
                 },
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .is_err()
     );
@@ -140,7 +152,8 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
                 std::slice::from_ref(&root),
                 &[outside.join("private.png")],
                 limits,
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .is_err()
     );
@@ -150,7 +163,8 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
                 std::slice::from_ref(&outside),
                 &[outside.join("private.png")],
                 limits,
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .is_err()
     );
@@ -158,7 +172,13 @@ fn selected_binary_reads_are_deduplicated_confined_and_bounded() {
     cancellation.cancel();
     assert!(
         authority
-            .read_binary_resources(std::slice::from_ref(&root), &[path], limits, &cancellation)
+            .read_binary_resources(
+                std::slice::from_ref(&root),
+                &[path],
+                limits,
+                &cancellation,
+                &mut Vec::new()
+            )
             .is_err()
     );
 }
@@ -180,7 +200,8 @@ fn symbolic_link_binary_resources_never_use_outside_bytes() {
                 std::slice::from_ref(&root),
                 &[root.join("image.png")],
                 ProjectResourceLimits::default(),
-                &NeverCancel
+                &NeverCancel,
+                &mut Vec::new()
             )
             .is_err()
     );

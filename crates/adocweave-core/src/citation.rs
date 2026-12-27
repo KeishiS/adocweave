@@ -28,42 +28,44 @@ pub struct CitationKey {
     pub value: String,
 }
 
-/// Collects citations from the standard macros of one analysis.
-///
-/// Positional attributes are keys in source order. Named attributes describe
-/// the citation and never become keys, so `cite:[a, locator="p. 12"]` names one
-/// key while `cite:[a, b]` names two.
-pub(crate) fn citations(macros: &[StandardMacro]) -> Vec<Citation> {
-    let mut order = 0;
-    macros
-        .iter()
-        .filter(|node| node.kind == StandardMacroKind::Citation)
-        .map(|node| {
-            let keys = node
-                .attributes
-                .iter()
-                .filter(|attribute| attribute.name.is_none())
-                .map(|attribute| CitationKey {
+impl Citation {
+    /// Project one citation, including a macro from a separately placed footnote.
+    /// The caller supplies its order in the relevant bibliography.
+    pub fn from_macro(node: &StandardMacro, order: u32) -> Option<Self> {
+        if node.kind != StandardMacroKind::Citation {
+            return None;
+        }
+        let mut keys = Vec::new();
+        let mut attributes = Vec::new();
+        for attribute in &node.attributes {
+            if attribute.name.is_some() {
+                attributes.push(attribute.clone());
+            } else {
+                keys.push(CitationKey {
                     range: attribute.value_range,
                     value: attribute.value.clone(),
-                })
-                .collect();
-            let attributes = node
-                .attributes
-                .iter()
-                .filter(|attribute| attribute.name.is_some())
-                .cloned()
-                .collect();
-            let citation = Citation {
-                range: node.range,
-                order,
-                keys,
-                attributes,
-            };
-            order += 1;
-            citation
+                });
+            }
+        }
+        Some(Self {
+            range: node.range,
+            order,
+            keys,
+            attributes,
         })
-        .collect()
+    }
+}
+
+/// Positional attributes are keys in source order. Named attributes describe
+/// the citation and never become keys.
+pub(crate) fn citations(macros: &[StandardMacro]) -> Vec<Citation> {
+    let mut result = Vec::new();
+    for node in macros {
+        if let Some(citation) = Citation::from_macro(node, result.len() as u32) {
+            result.push(citation);
+        }
+    }
+    result
 }
 
 /// One `cite:` macro as the host's bibliography library resolved it.

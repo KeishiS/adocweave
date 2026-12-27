@@ -13,7 +13,6 @@ mod diagnostic_output;
 mod exit_code;
 mod file_workflow;
 mod highlight;
-mod local_target;
 mod pager;
 mod preview;
 mod project_command;
@@ -610,5 +609,37 @@ mod tests {
             Some(std::path::Path::new("docs"))
         );
         assert_eq!(parsed.allowed_roots.len(), 2);
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tools/generated.rs"]
+mod generated;
+
+#[cfg(test)]
+mod declarations {
+    use crate::slides::helper::protocol::{Request, Response, SCHEMA_VERSION, SchemaVersion};
+    use ts_rs::TS;
+
+    const PATH: &str = "packages/slides-helper/protocol.d.mts";
+
+    fn render() -> String {
+        let out = tempfile::tempdir().unwrap();
+        let config = ts_rs::Config::new().with_out_dir(out.path());
+        assert_eq!(SchemaVersion::inline(&config), SCHEMA_VERSION.to_string());
+        Request::export_all(&config).unwrap();
+        Response::export_all(&config).unwrap();
+        std::fs::read_to_string(out.path().join("protocol.d.mts")).unwrap()
+    }
+
+    #[test]
+    fn type_declarations_are_current() {
+        super::generated::check(PATH, &render());
+    }
+
+    #[test]
+    #[ignore = "makers generate"]
+    fn generate_public_files() {
+        super::generated::update(PATH, &render());
     }
 }

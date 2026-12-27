@@ -1,70 +1,21 @@
+use crate::object_deserialize::serde_object_serializable;
+use crate::request_wire::present;
+
 pub(crate) const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
-#[cfg(not(target_arch = "wasm32"))]
-fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn deserialize_default_on_undefined<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::Deserialize<'de>,
-{
-    T::deserialize(deserializer)
-}
-
-#[cfg(target_arch = "wasm32")]
 fn deserialize_default_on_undefined<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de> + Default,
 {
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum ValueOrUndefined<T> {
-        Value(T),
-        Undefined(()),
-    }
-
-    Ok(
-        match <ValueOrUndefined<T> as serde::Deserialize>::deserialize(deserializer)? {
-            ValueOrUndefined::Value(value) => value,
-            ValueOrUndefined::Undefined(()) => T::default(),
-        },
-    )
-}
-
-#[cfg(target_arch = "wasm32")]
-fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::Deserialize<'de>,
-{
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum Present<T> {
-        Value(T),
-        Undefined(()),
-    }
-
-    Ok(
-        match <Present<T> as serde::Deserialize>::deserialize(deserializer)? {
-            Present::Value(value) => Some(value),
-            Present::Undefined(()) => None,
-        },
-    )
+    present(deserializer).map(Option::unwrap_or_default)
 }
 
 fn deserialize_optional_safe_integer<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let value = deserialize_present(deserializer)?;
+    let value = present(deserializer)?;
     if value.is_some_and(|value| value > MAX_SAFE_INTEGER) {
         return Err(serde::de::Error::custom(
             "safe integer exceeds the JavaScript maximum",
@@ -73,24 +24,17 @@ where
     Ok(value)
 }
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(remote = "Self", rename_all = "kebab-case")]
 pub enum ReferenceNotice {
     Fallback,
 }
+crate::object_deserialize::string_enum!(ReferenceNotice);
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(remote = "Self", rename_all = "kebab-case")]
 pub enum ReferenceFailureKind {
     MissingTarget,
     MissingAnchor,
@@ -98,14 +42,11 @@ pub enum ReferenceFailureKind {
     OutsideRoot,
     ResolverFailure,
 }
+crate::object_deserialize::string_enum!(ReferenceFailureKind);
 
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(remote = "Self", rename_all = "kebab-case")]
 pub enum ResourceFailureKind {
     Missing,
     OutsideRoot,
@@ -114,6 +55,7 @@ pub enum ResourceFailureKind {
     MediaTypeUnavailable,
     ResolverFailure,
 }
+crate::object_deserialize::string_enum!(ResourceFailureKind);
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(
@@ -122,23 +64,19 @@ pub enum ResourceFailureKind {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum ReferenceOutcome {
     Resolved {
         href: String,
         #[serde(
             default,
-            deserialize_with = "deserialize_present",
+            deserialize_with = "present",
             skip_serializing_if = "Option::is_none"
         )]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
         display_text: Option<String>,
         #[serde(default, deserialize_with = "deserialize_default_on_undefined")]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<ReferenceNotice>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<ReferenceNotice>>"))]
         notices: Vec<ReferenceNotice>,
     },
     Failed {
@@ -153,11 +91,7 @@ pub enum ReferenceOutcome {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum ResourceOutcome {
     Resolved {
         href: String,
@@ -182,15 +116,11 @@ pub enum ResourceOutcome {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-#[cfg_attr(
-    feature = "ts-rs",
-    derive(ts_rs::TS),
-    ts(export, export_to = "protocol.d.mts")
-)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
 pub enum CitationOutcome {
     Resolved {
         #[serde(default, deserialize_with = "deserialize_default_on_undefined")]
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<CitationSegment>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<CitationSegment>>"))]
         segments: Vec<CitationSegment>,
     },
     Failed {
@@ -199,47 +129,47 @@ pub enum CitationOutcome {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct CitationSegment as CitationSegmentObject {
         pub text: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
-        #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub anchor: Option<String>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct GeneratedBibliographyEntry as GeneratedBibliographyEntryObject {
         pub citation_key: String,
         pub text: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "string"))]
-        #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub label: Option<String>,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "number"))]
-        #[wire_field(serde(default, deserialize_with = "deserialize_present", skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional))]
+        #[wire_field(serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none"))]
         pub number: Option<u32>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct GeneratedBibliography as GeneratedBibliographyObject {
         pub title: String,
-        #[cfg_attr(feature = "ts-rs", ts(optional, type = "Array<GeneratedBibliographyEntry>"))]
+        #[cfg_attr(feature = "ts-rs", ts(optional, as = "Option<Vec<GeneratedBibliographyEntry>>"))]
         #[wire_field(serde(default, deserialize_with = "deserialize_default_on_undefined"))]
         pub entries: Vec<GeneratedBibliographyEntry>,
     }
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedCitation as ResolvedCitationObject {
@@ -250,7 +180,7 @@ serde_object_serializable! {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedReference as ResolvedReferenceObject {
@@ -261,7 +191,7 @@ serde_object_serializable! {
 }
 
 serde_object_serializable! {
-    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export, export_to = "protocol.d.mts"))]
+    #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(export_to = "protocol.d.mts"))]
     #[derive(Clone, Debug, serde::Serialize, Eq, PartialEq)]
     #[wire(rename_all = "camelCase", deny_unknown_fields)]
     pub struct ResolvedResource as ResolvedResourceObject {
@@ -283,4 +213,3 @@ pub(crate) struct RenderInputs {
     #[serde(default)]
     pub generated_bibliography: Option<GeneratedBibliography>,
 }
-use crate::object_deserialize::serde_object_serializable;

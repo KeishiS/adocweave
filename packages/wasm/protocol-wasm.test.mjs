@@ -20,7 +20,11 @@ const wasmModule = resolve(
   repositoryRoot,
   "target/adocweave-wasm-node/adocweave_wasm.js",
 );
-const wasm = require(wasmModule);
+const bindings = require(wasmModule);
+const wasm = {
+  parseConfig: bindings.parseConfig,
+  analyze: request => bindings.analyzeSnapshot(analysisPayload(request)),
+};
 
 test("generated wasm-bindgen module comes from the repository target directory", () => {
   assert.equal(resolve(repositoryRoot, "packages/wasm"), here);
@@ -43,8 +47,8 @@ function wasmError(operation) {
 }
 
 test("generated wasm-bindgen accepts the public request and returns selected products", () => {
-  assert.deepEqual(Object.keys(wasm).sort(), ["analyze", "parseConfig", "protocolSchemaVersion"]);
-  assert.equal(wasm.protocolSchemaVersion(), PROTOCOL_SCHEMA_VERSION);
+  assert.deepEqual(Object.keys(bindings).sort(), ["analyzeSnapshot", "parseConfig", "protocolSchemaVersion"]);
+  assert.equal(bindings.protocolSchemaVersion(), PROTOCOL_SCHEMA_VERSION);
 
   const response = wasm.analyze({
     source: { text: "= Title\n\nText" },
@@ -83,6 +87,10 @@ test("generated wasm-bindgen rejects unknown fields and invalid product values",
     { source: { text: "Text" }, products: ["html"], unknown: true },
     { source: { text: "Text" }, products: [] },
     { source: { text: "Text" }, products: ["hmtl"] },
+    { source: new Array(2), products: ["html"] },
+    { source: { text: "Text" }, products: ["html"], unknown: undefined },
+    { source: { text: "Text" }, products: ["html"], policy: [] },
+    { source: { text: "Text" }, products: ["html"], resources: [] },
     { source: { text: "Text" }, products: [{ html: undefined }] },
     { source: { text: "Text" }, products: ["html", "html"] },
     { source: { text: "Text" }, products: ["syntax", "canonicalAst"] },
@@ -309,7 +317,7 @@ test("generated wasm-bindgen aligns omitted render defaults with optional TypeSc
   }
 });
 
-test("generated wasm-bindgen accepts only plain data objects and arrays", () => {
+test("the JS boundary accepts only plain data objects and arrays", () => {
   const valid = { source: { text: "Text" }, products: ["symbols"] };
   for (const value of [
     new Date(0),
@@ -349,26 +357,7 @@ test("generated wasm-bindgen accepts only plain data objects and arrays", () => 
   })).code, "invalid-request");
 });
 
-test("public validation rejects accessors before the actual WASM boundary", () => {
-  let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: ["symbols"] };
-  Object.defineProperty(request, "resources", {
-    enumerable: true,
-    get() {
-      getterCalls += 1;
-      return {};
-    },
-  });
-  assert.equal(wasmError(() => wasm.analyze(request)).code, "invalid-request");
-  assert.equal(getterCalls, 0);
-  assert.throws(
-    () => wasm.analyze(analysisPayload(request)),
-    (error) => error.code === "invalid-request",
-  );
-  assert.equal(getterCalls, 0);
-});
-
-test("generated wasm-bindgen catches every reflection failure as invalid-request", () => {
+test("the JS boundary catches every reflection failure as invalid-request", () => {
   const request = { source: { text: "Text" }, products: ["symbols"] };
   const revoked = Proxy.revocable(request, {});
   revoked.revoke();
@@ -387,7 +376,7 @@ test("generated wasm-bindgen catches every reflection failure as invalid-request
   }
 });
 
-test("generated wasm-bindgen snapshots descriptor values without a second Proxy read", () => {
+test("the JS boundary snapshots descriptor values without a second Proxy read", () => {
   const request = { source: { text: "Text" }, products: ["symbols"] };
   let reads = 0;
   const changing = new Proxy(request, {
@@ -421,11 +410,11 @@ test("public snapshot fixes a nested value before a later Proxy descriptor mutat
       return Reflect.getOwnPropertyDescriptor(target, key);
     },
   });
-  assert.deepEqual(wasm.analyze(analysisPayload(request)).symbols, []);
+  assert.deepEqual(wasm.analyze(request).symbols, []);
   assert.equal(getterCalls, 0);
 });
 
-test("generated wasm-bindgen creates snapshots without inherited setters", () => {
+test("the JS boundary creates snapshots without inherited setters", () => {
   const request = { source: { text: "Text" }, products: ["symbols"] };
   const names = ["source", "value", "writable", "enumerable", "configurable", "get", "set"];
   let setterCalls = 0;
@@ -439,7 +428,7 @@ test("generated wasm-bindgen creates snapshots without inherited setters", () =>
           throw new Error("inherited setter must not run");
         },
       });
-      assert.deepEqual(wasm.analyze(analysisPayload(request)).symbols, []);
+      assert.deepEqual(wasm.analyze(request).symbols, []);
     } finally {
       if (previous === undefined) delete Object.prototype[name];
       else Object.defineProperty(Object.prototype, name, previous);
@@ -456,7 +445,7 @@ test("generated wasm-bindgen rejects prototype-like unknown fields without chang
   assert.equal(wasmError(() => wasm.analyze(request)).code, "invalid-request");
 });
 
-test("generated wasm-bindgen applies boundary limits before sparse arrays and strings are copied", () => {
+test("the JS boundary applies boundary limits before sparse arrays and strings are copied", () => {
   const sparse = new Array(20_001);
   assert.equal(wasmError(() => wasm.analyze({
     source: { text: "Text" },
@@ -476,82 +465,15 @@ test("generated wasm-bindgen applies boundary limits before sparse arrays and st
   })).code, "input-limit-exceeded");
 });
 
-test("reflection errors do not stop a Worker using the same WASM instance", async (t) => {
-  const worker = new Worker(`
-    const { parentPort, workerData } = require("node:worker_threads");
-    const wasm = require(workerData.wasmModule);
-    parentPort.on("message", ({ requestId, kind, payload }) => {
-      const rssBefore = process.memoryUsage().rss;
-      let request = payload;
-      if (kind === "ownKeysProxy") {
-        request = new Proxy(payload, { ownKeys() { throw new Error("ownKeys failed"); } });
-      } else if (kind === "hugeUnknownKey") {
-        request = { source: { text: "Text" }, products: ["symbols"] };
-        request["x".repeat(16 * 1024 * 1024)] = true;
-      } else if (kind === "changingProxy") {
-        let reads = 0;
-        request = new Proxy(payload, {
-          get(target, key, receiver) {
-            if (key === "source") {
-              reads += 1;
-              return reads === 1 ? target.source : { text: Symbol("changed") };
-            }
-            return Reflect.get(target, key, receiver);
-          },
-        });
-      }
-      try {
-        parentPort.postMessage({
-          requestId, ok: true, value: wasm.analyze(request), rssDelta: process.memoryUsage().rss - rssBefore,
-        });
-      } catch (error) {
-        parentPort.postMessage({
-          requestId,
-          ok: false,
-          error: { code: error?.code, message: error?.message },
-          rssDelta: process.memoryUsage().rss - rssBefore,
-        });
-      }
-    });
-  `, { eval: true, workerData: { wasmModule } });
-  t.after(() => worker.terminate());
-  let nextRequestId = 0;
-  const run = (kind, payload) => new Promise((resolveResponse, rejectResponse) => {
-    const requestId = nextRequestId += 1;
-    const onMessage = (response) => {
-      if (response.requestId !== requestId) return;
-      worker.off("error", onError);
-      resolveResponse(response);
-    };
-    const onError = (error) => {
-      worker.off("message", onMessage);
-      rejectResponse(error);
-    };
-    worker.once("message", onMessage);
-    worker.once("error", onError);
-    worker.postMessage({ requestId, kind, payload });
-  });
-
-  const invalid = await run("ownKeysProxy", {
-    source: { text: "Text" }, products: ["symbols"],
-  });
-  assert.equal(invalid.ok, false);
-  assert.equal(invalid.error.code, "invalid-request");
-  const hugeKey = await run("hugeUnknownKey");
-  assert.equal(hugeKey.ok, false);
-  assert.equal(hugeKey.error.code, "input-limit-exceeded");
-  assert.ok(hugeKey.error.message.length < 256);
-  assert.ok(hugeKey.rssDelta < 128 * 1024 * 1024);
-  const changing = await run("changingProxy", {
-    source: { text: "Text" }, products: ["symbols"],
-  });
-  assert.equal(changing.ok, true);
-  assert.deepEqual(changing.value.symbols, []);
-  const valid = await run("plain", {
-    source: { text: "Text" }, products: ["symbols"],
-  });
-  assert.equal(valid.ok, true);
-  assert.deepEqual(valid.value.symbols, []);
+test("a huge unknown key is rejected without being copied to WASM or an error message", () => {
+  const request = { source: { text: "Text" }, products: ["symbols"] };
+  request["x".repeat(16 * 1024 * 1024)] = true;
+  const before = process.memoryUsage().rss;
+  const error = wasmError(() => wasm.analyze(request));
+  assert.equal(error.code, "input-limit-exceeded");
+  assert.ok(error.message.length < 256);
+  assert.ok(process.memoryUsage().rss - before < 128 * 1024 * 1024);
+  assert.deepEqual(wasm.analyze({ source: request.source, products: request.products }), { symbols: [] });
 });
 
 test("generated wasm-bindgen reports UTF-8 byte ranges", () => {
@@ -633,6 +555,18 @@ test("the static article works through both direct and Worker entry points", { t
   });
   const [ready] = await once(worker, "message");
   assert.equal(ready.type, "ready", ready.error?.message);
+  // Independent postMessage callers must not bypass the public input checks.
+  for (const [payload, code] of [
+    [{ ...articleRequest, policy: { maxDiagnostics: null } }, "invalid-request"],
+    [{ ...articleRequest, source: { text: "T", attributes: { bad: undefined } } }, "invalid-request"],
+    [{ ...articleRequest, settings: { html: { roles: new Array(20_001) } } }, "input-limit-exceeded"],
+  ]) {
+    worker.postMessage({ type: "analyze", requestId: 9, payload });
+    const [rejected] = await once(worker, "message");
+    assert.equal(rejected.type, "error");
+    assert.equal(rejected.error.code, code);
+  }
+
   const legacy = { source: articleRequest.source, products: { html: true, diagnostics: true } };
   assert.throws(() => direct.analyze(legacy), { code: "invalid-request" });
   worker.postMessage({ type: "analyze", requestId: 0, payload: legacy });

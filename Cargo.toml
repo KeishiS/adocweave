@@ -12,13 +12,19 @@ members = [
 exclude = ["editors/zed"]
 
 [workspace.package]
-version = "0.64.0"
+version = "0.65.0"
 edition = "2024"
 rust-version = "1.97.1"
 homepage = "https://github.com/KeishiS/adocweave"
 repository = "https://github.com/KeishiS/adocweave"
 license = "MIT OR Apache-2.0"
 publish = false
+
+[workspace.dependencies]
+ts-rs = { version = "12.0.1", default-features = false, features = [
+  "no-serde-warnings",
+  "serde-compat"
+] }
 
 # The profile used by cargo-dist for release artifacts.
 [profile.dist]

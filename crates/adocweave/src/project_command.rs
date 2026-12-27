@@ -6,17 +6,15 @@ use std::path::{Path, PathBuf};
 
 use adocweave_core::NeverCancel;
 use adocweave_project::{
-    ProjectAuthority, ProjectConfigOverrides, ProjectConfigRequest, ProjectConfigSelection,
-    ProjectLimits, ProjectRequest, ProjectResourceKind, ProjectResourceOutcome,
-    ProjectResourceSelection, ProjectSource, ProjectTarget, ProjectTargetResult, process,
+    ProjectAnalysis, ProjectAuthority, ProjectConfigOverrides, ProjectConfigRequest,
+    ProjectConfigSelection, ProjectLimits, ProjectPurpose, ProjectRequest, ProjectResourceKind,
+    ProjectResourceOutcome, ProjectSource, ProjectTarget, ProjectTargetResult, process,
     resolve_config,
 };
 
 use crate::arguments::{Arguments, ColorChoice, CommandOptions, ConvertTarget};
-use crate::check_output::{
-    DiagnosticCounts, DiagnosticFormat, FailOn, ProjectSourceView, sarif_log, sarif_results,
-};
-use crate::cli_error::{CliError, check_error, convert_error, format_error};
+use crate::check_output::{DiagnosticFormat, FailOn, ProjectSourceView};
+use crate::cli_error::{CliError, format_error};
 use crate::commands;
 use crate::exit_code::CliExitCode;
 use crate::file_workflow::{PendingWrite, WriteOutcome, apply_file_writes, colorize_lines};
@@ -67,7 +65,7 @@ pub(crate) fn run(
             ..
         } => {
             let target = only_target(&result.targets)?;
-            let analysis = expanded_analysis(target)?;
+            let analysis = preprocessed(target)?;
             let primary_base = target
                 .path
                 .as_deref()
@@ -80,25 +78,13 @@ pub(crate) fn run(
                         .and_then(|path| absolute_path(&current, path).ok())
                 })
                 .unwrap_or_else(|| current.clone());
-            let configured = target.config.config.resource_limits();
-            let remaining_resources = adocweave_project::ProjectResourceLimits {
-                max_files: configured
-                    .max_files
-                    .min(limits.resources.max_files)
-                    .saturating_sub(result.usage.read_operations as usize),
-                max_resource_bytes: configured
-                    .max_resource_bytes
-                    .min(limits.resources.max_resource_bytes),
-                max_total_bytes: configured
-                    .max_total_bytes
-                    .min(limits.resources.max_total_bytes)
-                    .saturating_sub(result.usage.read_bytes),
-            };
+            let remaining_resources =
+                crate::slides::bundle::remaining_resources(target, limits, &result.usage);
             // No helper exists during input acquisition. Keep default signal
             // handling there so a blocking stdin read remains interruptible.
             crate::install_shutdown_signal_handlers();
-            let bundle = crate::slides::bundle::build(
-                &analysis.preprocessed,
+            let build = crate::slides::bundle::build(
+                analysis,
                 target,
                 &authority,
                 &primary_base,
@@ -113,20 +99,24 @@ pub(crate) fn run(
                 },
                 remaining_resources,
                 cancellation,
-            )?;
+            );
+            let bundle = match build.result {
+                Ok(bundle) => Some(bundle),
+                Err(crate::slides::bundle::Failure::Diagnostics) => None,
+                Err(crate::slides::bundle::Failure::Error(error)) => return Err(*error),
+            };
             let sources = diagnostic_sources(target, &current)?;
-            let diagnostics = commands::convert::render_diagnostics(
-                &analysis.preprocessed,
-                &bundle.diagnostics,
-                &sources,
-            )
-            .map_err(convert_error)?;
+            let diagnostics =
+                commands::convert::render_diagnostics(analysis, &build.diagnostics, &sources)?;
             print_convert_diagnostics(arguments, &diagnostics.output)?;
             if diagnostics.counts.fails(FailOn::Error) {
                 return Ok(CliExitCode::Diagnostics);
             }
+            let Some(bundle) = bundle else {
+                return Ok(CliExitCode::Diagnostics);
+            };
             let mut observer = authority.observation_access().observer();
-            for acquired in &bundle.observations {
+            for acquired in &build.observations {
                 if observer.observe(&acquired.path, acquired.kind) != acquired.observation {
                     return Err(CliError::Slides(format!(
                         "slide resource changed during generation: {}",
@@ -181,7 +171,7 @@ pub(crate) fn run(
         }
         CommandOptions::Convert { complete, css, .. } => {
             let target = only_target(&result.targets)?;
-            let analysis = expanded_analysis(target)?;
+            let analysis = preprocessed(target)?;
             let sources = diagnostic_sources(target, &current)?;
             let policy = commands::html_policy::build_project(
                 &target.config.config,
@@ -190,15 +180,9 @@ pub(crate) fn run(
                 css,
             )
             .map_err(crate::cli_error::html_policy_error)?;
-            let output =
-                commands::convert::render_analysis(&analysis.preprocessed.analysis, &policy)
-                    .map_err(convert_error)?;
-            let diagnostics = commands::convert::render_diagnostics(
-                &analysis.preprocessed,
-                &output.diagnostics,
-                &sources,
-            )
-            .map_err(convert_error)?;
+            let output = commands::convert::render_analysis(&analysis.analysis, &policy)?;
+            let diagnostics =
+                commands::convert::render_diagnostics(analysis, &output.diagnostics, &sources)?;
             let html = finish_output(output.html)?;
             print_convert_diagnostics(arguments, &diagnostics.output)?;
             print_output(html)?;
@@ -210,7 +194,7 @@ pub(crate) fn run(
         }
         CommandOptions::View(options) => {
             let target = only_target(&result.targets)?;
-            let analysis = expanded_analysis(target)?;
+            let analysis = preprocessed(target)?;
             // A pager puts the page on a screen, so what the terminal is given
             // is decided before the page is laid out, and a page laid out for a
             // terminal that can follow a link leaves out the written address.
@@ -232,8 +216,7 @@ pub(crate) fn run(
                 crate::terminal::width(options.width),
                 decoration.hyperlinks,
             );
-            let rendered =
-                commands::view::render_analysis(&analysis.preprocessed.analysis, &policy);
+            let rendered = commands::view::render_analysis(&analysis.analysis, &policy);
             let paged = crate::pager::wanted(
                 options.pager,
                 rendered.lines.len(),
@@ -248,8 +231,8 @@ pub(crate) fn run(
         }
         CommandOptions::Symbols => {
             let target = only_target(&result.targets)?;
-            let analysis = expanded_analysis(target)?;
-            let output = commands::symbols::render_analysis(&analysis.preprocessed.analysis);
+            let analysis = preprocessed(target)?;
+            let output = commands::symbols::render_analysis(&analysis.analysis);
             print_output(finish_output(output)?)?;
             Ok(CliExitCode::Success)
         }
@@ -372,24 +355,29 @@ pub(crate) fn request_with_authority(
         CommandOptions::Check(options) => options.enabled_rules.clone(),
         _ => Vec::new(),
     };
-    let resource_selection = ProjectResourceSelection {
-        local_targets: matches!(
-            arguments.command,
-            CommandOptions::Check(_) | CommandOptions::Preview { .. }
-        ),
-        stylesheets: !matches!(
-            arguments.command,
-            CommandOptions::Convert {
-                target: ConvertTarget::Revealjs,
-                ..
-            } | CommandOptions::Preview {
-                target: ConvertTarget::Revealjs,
-                ..
-            }
-        ) && matches!(
-            arguments.command,
-            CommandOptions::Convert { .. } | CommandOptions::Preview { .. }
-        ),
+    let purpose = match &arguments.command {
+        CommandOptions::Check(options) => ProjectPurpose::Check {
+            fix: options.fix,
+            slides: options.slides,
+            xref_anchors: options.check_xref_anchors,
+        },
+        CommandOptions::Format(options) => ProjectPurpose::Format {
+            write: options.write,
+        },
+        // Slide assets are inspected only after selecting the audience.
+        CommandOptions::Preview {
+            target: ConvertTarget::Revealjs,
+            ..
+        }
+        | CommandOptions::Convert {
+            target: ConvertTarget::Revealjs,
+            ..
+        }
+        | CommandOptions::Symbols
+        | CommandOptions::View(_) => ProjectPurpose::Render { stylesheets: false },
+        CommandOptions::Preview { .. } => ProjectPurpose::Preview,
+        CommandOptions::Convert { .. } => ProjectPurpose::Render { stylesheets: true },
+        CommandOptions::ConfigShow => unreachable!("configuration is resolved separately"),
     };
     let resource_roots = if arguments.allowed_roots.is_empty() {
         None
@@ -418,11 +406,7 @@ pub(crate) fn request_with_authority(
             local_target_project_root,
             stylesheet_files,
         },
-        apply_safe_fixes: matches!(
-            arguments.command,
-            CommandOptions::Check(commands::check::Options { fix: true, .. })
-        ),
-        resource_selection,
+        purpose,
         authority,
         limits,
     })
@@ -447,19 +431,17 @@ fn run_format(
         && (targets[0].path.is_none() || (!options.check && !options.write && !options.diff))
     {
         let target = &targets[0];
-        let _ = expanded_analysis(target)?;
         let source = target
             .source
             .as_deref()
             .ok_or_else(|| target_error(target))?;
-        let analysis = target
-            .analysis
-            .as_ref()
-            .map_err(|error| target_cli_error(target, error))?;
+        let ProjectAnalysis::Format(analysis) = target_analysis(target)? else {
+            unreachable!("format requests the original analysis");
+        };
         let config =
             commands::format::project_format_config(options, source, &target.config.config);
         let formatted =
-            commands::format::process_analysis(&analysis.primary, &config).map_err(format_error)?;
+            commands::format::process_analysis(analysis, &config).map_err(format_error)?;
         if options.check && formatted != source {
             return Err(CliError::FormattingRequired);
         }
@@ -470,20 +452,18 @@ fn run_format(
     }
     let mut workflow = commands::format::BatchWorkflow::new(options, targets.len());
     for target in targets.iter_mut() {
-        let _ = expanded_analysis(target)?;
         let path = target.path.as_ref().ok_or_else(|| target_error(target))?;
         let source = target
             .source
             .as_deref()
             .ok_or_else(|| target_error(target))?;
-        let analysis = target
-            .analysis
-            .as_ref()
-            .map_err(|error| target_cli_error(target, error))?;
+        let ProjectAnalysis::Format(analysis) = target_analysis(target)? else {
+            unreachable!("format requests the original analysis");
+        };
         let config =
             commands::format::project_format_config(options, source, &target.config.config);
         let formatted =
-            commands::format::process_analysis(&analysis.primary, &config).map_err(format_error)?;
+            commands::format::process_analysis(analysis, &config).map_err(format_error)?;
         workflow
             .record(
                 path.clone(),
@@ -564,18 +544,11 @@ fn run_check(
             "check --fix requires file inputs".to_owned(),
         ));
     }
-    let mut output = String::new();
-    let mut machine_results = Vec::new();
-    let mut slide_checks = adocweave_project::slides::Diagnostics::default();
-    let mut xrefs = if options.check_xref_anchors {
-        commands::check::xref::diagnostics(targets)
-    } else {
-        BTreeMap::new()
-    };
-    let mut counts = DiagnosticCounts::default();
+    let mut report = commands::check::Report::new(options.format);
     let mut writes = Vec::new();
     let mut changed = 0_usize;
     for target in targets.iter_mut() {
+        target_analysis(target)?;
         let original = target
             .source
             .as_deref()
@@ -587,7 +560,7 @@ fn run_check(
                 .as_ref()
                 .ok_or_else(|| CliError::Usage("check --fix requires file inputs".to_owned()))?;
             if options.diff {
-                output.push_str(&commands::format::unified_diff(path, original, replacement));
+                report.push_diff(&commands::format::unified_diff(path, original, replacement));
             } else {
                 writes.push(pending_write(
                     path.clone(),
@@ -602,36 +575,18 @@ fn run_check(
             }
         }
         let sources = diagnostic_sources(target, current)?;
-        let analysis = expanded_analysis(target)?;
-        let mut additional = slide_checks.check(&analysis.preprocessed, options.slides);
-        if let Some(diagnostics) = xrefs.remove(&target.source_id) {
-            additional.extend(diagnostics);
-        }
-        let checked = commands::check::process_project(analysis, options, &additional, &sources)
-            .map_err(check_error)?;
-        counts.merge(checked.counts);
-        if options.format == DiagnosticFormat::Json {
-            machine_results.extend(
-                serde_json::from_str::<Vec<serde_json::Value>>(&checked.output)
-                    .map_err(|error| CliError::Serialize(error.to_string()))?,
-            );
-        } else if options.format == DiagnosticFormat::Sarif {
-            machine_results.extend(sarif_results(&checked.output));
-        } else {
-            output.push_str(&checked.output);
-        }
+        let ProjectAnalysis::Checked(analysis) = target_analysis(target)? else {
+            unreachable!("check requests the projected diagnostics");
+        };
+        report.add_document(analysis, &sources)?;
     }
+    let counts = report.counts;
+    let mut output = report.finish();
     let unchanged = targets.len().saturating_sub(changed);
     let write_outcome = apply_file_writes(writes);
     report_write_failures(&write_outcome);
     let updated = write_outcome.updated;
     let failed = write_outcome.failures.len();
-    if options.format == DiagnosticFormat::Json {
-        output = serde_json::to_string(&machine_results)
-            .map_err(|error| CliError::Serialize(error.to_string()))?;
-    } else if options.format == DiagnosticFormat::Sarif {
-        output = sarif_log(machine_results);
-    }
     if options.format == DiagnosticFormat::Human {
         output = colorize_lines(&output, arguments.color);
     }
@@ -669,7 +624,7 @@ pub(crate) fn diagnostic_sources<'target>(
     target: &'target ProjectTargetResult,
     current: &Path,
 ) -> Result<BTreeMap<adocweave_core::SourceId, ProjectSourceView<'target>>, CliError> {
-    let analysis = expanded_analysis(target)?;
+    let analysis = preprocessed(target)?;
     let mut displays = BTreeMap::new();
     displays.insert(
         target.source_id.clone(),
@@ -678,7 +633,7 @@ pub(crate) fn diagnostic_sources<'target>(
             .as_deref()
             .map_or_else(|| "<stdin>".to_owned(), |path| display_path(path, current)),
     );
-    for directive in &analysis.source_mapping.directives {
+    for directive in &analysis.document.directives {
         if let Some(source_id) = &directive.resource_source_id {
             displays.entry(source_id.clone()).or_insert_with(|| {
                 let target = directive
@@ -885,23 +840,23 @@ fn partial_write_error(
 fn target_error(target: &ProjectTargetResult) -> CliError {
     match &target.analysis {
         Err(error) => target_cli_error(target, error),
-        Ok(analysis) => analysis.expanded.as_ref().map_or_else(
-            |error| CliError::ProjectExpansion(error.clone()),
-            |_| CliError::Path("project result does not contain the primary source".to_owned()),
-        ),
+        Ok(_) => CliError::Path("project result does not contain the primary source".to_owned()),
     }
 }
 
-fn expanded_analysis(
-    target: &ProjectTargetResult,
-) -> Result<&adocweave_project::ProjectExpandedAnalysis, CliError> {
+fn target_analysis(target: &ProjectTargetResult) -> Result<&ProjectAnalysis, CliError> {
     target
         .analysis
         .as_ref()
-        .map_err(|error| target_cli_error(target, error))?
-        .expanded
-        .as_ref()
-        .map_err(|error| CliError::ProjectExpansion(error.clone()))
+        .map_err(|error| target_cli_error(target, error))
+}
+
+fn preprocessed(
+    target: &ProjectTargetResult,
+) -> Result<&adocweave_core::preprocess::PreprocessedAnalysis, CliError> {
+    target_analysis(target)?
+        .preprocessed()
+        .ok_or_else(|| target_error(target))
 }
 
 fn target_cli_error(
