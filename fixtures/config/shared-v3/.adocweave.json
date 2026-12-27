@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 3,
+  "settings": {
+    "syntaxMode": "strict",
+    "lint": { "rules": { "macro-boundary": { "enabled": true, "severity": "error" } } }
+  },
+  "project": {
+    "format": { "newline": "crlf", "finalNewline": false }
+  }
+}

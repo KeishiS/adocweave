@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adocweave"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
  "adocweave-lsp",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-core"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "roxmltree",
  "serde",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-lsp"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
  "adocweave-project",
@@ -53,9 +53,10 @@ dependencies = [
 
 [[package]]
 name = "adocweave-project"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
+ "adocweave-settings",
  "glob",
  "jsonschema",
  "rustix",
@@ -64,12 +65,11 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "toml",
 ]
 
 [[package]]
 name = "adocweave-settings"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
  "schemars",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-textlint"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
  "serde",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "adocweave-wasm"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "adocweave-core",
  "js-sys",
@@ -647,16 +647,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "indexmap"
-version = "2.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07aa2048142242915a31d35844fb311e0e53fcca590c3a0a40dcf1b841fa09eb"
-dependencies = [
- "equivalent",
- "hashbrown",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1129,15 +1119,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_spanned"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6662b5879511e06e8999a8a235d848113e942c9124f211511b16466ee2995f26"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
 name = "sha2"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1363,45 +1344,6 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
-
-[[package]]
-name = "toml"
-version = "1.1.6+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "920602543f0911ab71da12c50d59701da54c196d1a2bf5cb4b75667f137a406a"
-dependencies = [
- "indexmap",
- "serde_core",
- "serde_spanned",
- "toml_datetime",
- "toml_parser",
- "toml_writer",
- "winnow",
-]
-
-[[package]]
-name = "toml_datetime"
-version = "1.1.1+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3165f65f62e28e0115a00b2ebdd37eb6f3b641855f9d636d3cd4103767159ad7"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
-name = "toml_parser"
-version = "1.1.3+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d38ac1cf9b95face32296c0a3ede1fdc270627c9d9c02a7274dd6d960dc4d56"
-dependencies = [
- "winnow",
-]
-
-[[package]]
-name = "toml_writer"
-version = "1.1.2+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 
 [[package]]
 name = "tower"
@@ -1715,12 +1657,6 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
-
-[[package]]
-name = "winnow"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 
 [[package]]
 name = "writeable"

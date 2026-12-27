@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 3,
+  "settings": {
+    "syntaxMode": "strict",
+    "lint": { "maxLineLength": 120, "maxConsecutiveBlankLines": 1 }
+  },
+  "project": {
+    "maxLintDiagnostics": 1000,
+    "format": { "newline": "lf", "finalNewline": true, "maxConsecutiveBlankLines": 1 }
+  }
+}

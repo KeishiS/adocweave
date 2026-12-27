@@ -1,4 +1,0 @@
-schema-version = 2
-
-[math]
-extensions = ["color", "cancel", "mathtools"]

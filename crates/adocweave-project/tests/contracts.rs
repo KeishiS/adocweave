@@ -253,8 +253,8 @@ fn authored_var_path_is_processed_through_its_canonical_project_authority() {
 fn configuration_can_be_resolved_without_processing_a_target() {
     let directory = tempfile::tempdir().expect("temporary directory");
     fs::write(
-        directory.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 7\nmax-total-bytes = 99\nmax-resource-bytes = 33\n[format]\nnewline = \"lf\"\n",
+        directory.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":7,"maxTotalBytes":99,"maxResourceBytes":33},"format":{"newline":"lf"}}}"#,
     ).expect("configuration fixture");
     let result = resolve_config(
         ProjectConfigRequest {
@@ -341,8 +341,8 @@ fn request_path_overrides_replace_resource_and_local_target_roots() {
     let project = tempfile::tempdir().expect("project directory");
     let external = tempfile::tempdir().expect("external directory");
     fs::write(
-        project.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nroots = [\"configured\"]\n",
+        project.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"roots":["configured"]}}}"#,
     )
     .expect("configuration fixture");
     let result = resolve_config(
@@ -1012,8 +1012,8 @@ fn memory_sources_obey_request_file_resource_and_total_byte_limits() {
 fn pathless_input_obeys_scope_and_output_limits() {
     let directory = tempfile::tempdir().expect("temporary directory");
     fs::write(
-        directory.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 4\n",
+        directory.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":4}}}"#,
     )
     .expect("configuration");
     let id = SourceId::new("stdin");
@@ -1059,12 +1059,12 @@ fn pathless_input_obeys_scope_and_output_limits() {
 #[test]
 fn memory_sources_cannot_replace_configuration_or_stylesheets() {
     let directory = tempfile::tempdir().expect("temporary directory");
-    let config = directory.path().join(".adocweave.toml");
+    let config = directory.path().join(".adocweave.json");
     let stylesheet = directory.path().join("style.css");
     let guide = directory.path().join("guide.adoc");
     fs::write(
         &config,
-        "schema-version = 2\n[html]\nstylesheet-files = [\"style.css\"]\n",
+        r#"{"schemaVersion":3,"project":{"stylesheetFiles":["style.css"]}}"#,
     )
     .expect("configuration");
     fs::write(&stylesheet, "disk stylesheet\n").expect("stylesheet");

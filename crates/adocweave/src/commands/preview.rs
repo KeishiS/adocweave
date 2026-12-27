@@ -887,8 +887,8 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            root.path().join(".adocweave.toml"),
-            "schema-version = 2\n[html]\nstylesheet-files = [\"theme.css\"]\n",
+            root.path().join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"stylesheetFiles":["theme.css"]}}"#,
         )
         .unwrap();
         let css = root.path().join("theme.css");
@@ -933,8 +933,8 @@ mod tests {
     fn slide_render_errors_in_included_source_keep_the_original_location() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(
-            root.path().join(".adocweave.toml"),
-            "schema-version = 2\n[resources]\ninclude = true\n",
+            root.path().join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"include":true}}}"#,
         )
         .unwrap();
         std::fs::write(
@@ -975,8 +975,8 @@ mod tests {
     fn one_build_uses_one_project_request_for_all_resources() {
         let root = tempfile::tempdir().expect("project root");
         std::fs::write(
-            root.path().join(".adocweave.toml"),
-            "schema-version = 2\n[resources]\ninclude = true\n[local-targets]\nenabled = true\nproject-root = \".\"\n[html]\nstylesheet-files = [\"configured.css\"]\n",
+            root.path().join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"resources":{"include":true},"localTargets":{"enabled":true,"projectRoot":"."},"stylesheetFiles":["configured.css"]}}"#,
         )
         .expect("configuration");
         std::fs::write(
@@ -1014,13 +1014,13 @@ mod tests {
         let parent = tempfile::tempdir().expect("temporary parent");
         let root = parent.path().join("workspace");
         std::fs::create_dir(&root).expect("workspace");
-        let config = root.join(".adocweave.toml");
+        let config = root.join(".adocweave.json");
         let document = root.join("manual.adoc");
         let include = root.join("part.adoc");
         let stylesheet = root.join("theme.css");
         std::fs::write(
             &config,
-            "schema-version = 2\n[resources]\ninclude = true\n[html]\nstylesheet-files = [\"theme.css\"]\n",
+            r#"{"schemaVersion":3,"project":{"resources":{"include":true},"stylesheetFiles":["theme.css"]}}"#,
         )
         .expect("configuration");
         std::fs::write(&document, "include::part.adoc[]\n").expect("document");
@@ -1044,7 +1044,7 @@ mod tests {
         let displaced = parent.path().join("opened-workspace");
         std::fs::rename(&root, &displaced).expect("displace workspace");
         std::fs::create_dir(&root).expect("replacement workspace");
-        std::fs::write(&config, "schema-version = 2\n").expect("replacement configuration");
+        std::fs::write(&config, r#"{"schemaVersion":3}"#).expect("replacement configuration");
         std::fs::write(&document, "OUTSIDE_DOCUMENT\n").expect("replacement document");
         std::fs::write(&include, "OUTSIDE_INCLUDE\n").expect("replacement include");
         std::fs::write(&stylesheet, "/* OUTSIDE_STYLE */\n").expect("replacement stylesheet");
@@ -1086,8 +1086,8 @@ mod tests {
     #[test]
     fn invalid_configuration_failure_retains_its_observation() {
         let root = tempfile::tempdir().expect("project root");
-        let config = root.path().join(".adocweave.toml");
-        std::fs::write(&config, "not valid TOML = [\n").expect("configuration");
+        let config = root.path().join(".adocweave.json");
+        std::fs::write(&config, "{invalid JSON\n").expect("configuration");
         std::fs::write(root.path().join("manual.adoc"), "text\n").expect("document");
         let authority = ProjectAuthority::open(root.path(), [root.path().to_owned()])
             .expect("project authority");

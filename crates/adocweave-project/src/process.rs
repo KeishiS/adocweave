@@ -925,14 +925,13 @@ impl<'request> Processor<'request> {
             resolved.local_targets.project_root = Some(root.clone());
         }
         for rule in &self.overrides.enable_lint_rules {
-            let current = resolved.analysis.diagnostics.lint.rule(*rule);
-            resolved.analysis.diagnostics.lint.set_rule(
-                *rule,
-                adocweave_core::output::diagnostics::RuleSettings {
-                    enabled: true,
-                    ..current
-                },
-            );
+            let mut settings = resolved.analysis.diagnostics.lint.rule(*rule);
+            adocweave_settings::RuleSettings {
+                enabled: Some(true),
+                ..Default::default()
+            }
+            .apply(&mut settings);
+            resolved.analysis.diagnostics.lint.set_rule(*rule, settings);
         }
         resolved
             .html
@@ -2655,8 +2654,8 @@ mod tests {
         let resource = child.join("a-resource.adoc");
         fs::create_dir(&child).expect("child directory");
         fs::write(
-            root.join(".adocweave.toml"),
-            "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \"child\"\n",
+            root.join(".adocweave.json"),
+            r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"child"}}}"#,
         )
         .expect("project configuration");
         fs::write(&resource, "old resource\n").expect("old resource");

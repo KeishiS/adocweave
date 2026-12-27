@@ -87,17 +87,8 @@ fn processes_discovered_config_include_stylesheet_and_local_target() {
     let root = directory.path();
     fs::create_dir(root.join("styles")).expect("stylesheet directory");
     write(
-        root.join(".adocweave.toml"),
-        r#"schema-version = 2
-[resources]
-include = true
-roots = ["."]
-[local-targets]
-enabled = true
-project-root = "."
-[html]
-stylesheet-files = ["styles/manual.css"]
-"#,
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["."]},"localTargets":{"enabled":true,"projectRoot":"."},"stylesheetFiles":["styles/manual.css"]}}"#,
     );
     write(
         root.join("guide.adoc"),
@@ -170,9 +161,9 @@ stylesheet-files = ["styles/manual.css"]
 fn invalid_configuration_reports_the_selected_safe_observation() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = root.join(".adocweave.toml");
-    let canonical_config = canonical_child(root, ".adocweave.toml");
-    write(&config, "not valid TOML = [\n");
+    let config = root.join(".adocweave.json");
+    let canonical_config = canonical_child(root, ".adocweave.json");
+    write(&config, "{invalid JSON\n");
     write(root.join("guide.adoc"), "text\n");
 
     let error = process(request(
@@ -198,8 +189,8 @@ fn invalid_configuration_reports_the_selected_safe_observation() {
 fn invalid_configuration_keeps_the_observation_from_the_failed_request() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = root.join(".adocweave.toml");
-    let invalid = "not valid TOML = [\n";
+    let config = root.join(".adocweave.json");
+    let invalid = "{invalid JSON\n";
     write(&config, invalid);
     write(root.join("guide.adoc"), "text\n");
     let authority = ProjectAuthority::open(root, [root.to_owned()]).expect("project authority");
@@ -213,7 +204,7 @@ fn invalid_configuration_keeps_the_observation_from_the_failed_request() {
         adocweave_project::ProjectResourceObservation::from_bytes(invalid.as_bytes())
     );
 
-    write(&config, "schema-version = 2\n");
+    write(&config, r#"{"schemaVersion":3}"#);
     let mut observation = authority.observation_access().observer();
     assert_ne!(
         observation.observe(&candidate.path, candidate.kind),
@@ -245,8 +236,8 @@ fn unselected_local_targets_do_not_expand_the_include_roots() {
     let root = directory.path();
     fs::create_dir(root.join("docs")).expect("document directory");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("docs/guide.adoc"), "include::../part.adoc[]\n");
     write(root.join("part.adoc"), "part\n");
@@ -279,8 +270,8 @@ fn rejected_local_targets_from_different_sources_have_distinct_ids() {
         );
     }
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
 
     let result = process(request(
@@ -409,8 +400,8 @@ fn include_outside_configured_roots_keeps_the_primary_analysis() {
     let directory = tempfile::tempdir().expect("temporary directory");
     fs::create_dir(directory.path().join("includes")).expect("include directory");
     write(
-        directory.path().join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\"includes\"]\n",
+        directory.path().join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["includes"]}}}"#,
     );
     write(
         directory.path().join("guide.adoc"),
@@ -867,8 +858,8 @@ fn local_target_observation_can_later_be_read_as_a_primary() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("a-guide.adoc"), "image::z-resource.adoc[]\n");
     write(root.join("z-resource.adoc"), "resource body\n");
@@ -886,8 +877,8 @@ fn primary_reads_and_local_target_inspections_share_the_request_file_limit() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("guide.adoc"), "image::asset.bin[]\n");
     write(root.join("asset.bin"), "asset\n");
@@ -935,8 +926,8 @@ fn invalid_utf8_reads_exhaust_the_shared_configuration_scope() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 1\nmax-resource-bytes = 1\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":1,"maxResourceBytes":1}}}"#,
     );
     for name in ["a.adoc", "b.adoc"] {
         fs::write(root.join(name), [0xff]).expect("invalid source");
@@ -963,8 +954,8 @@ fn directory_selection_can_inspect_an_include_before_reading_it_as_a_target() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":1024},"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(
         root.join("a-guide.adoc"),
@@ -995,8 +986,8 @@ fn one_config_scope_combines_resource_counts_across_targets() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":1024}}}"#,
     );
     write(root.join("a.adoc"), "a\n");
     write(root.join("b.adoc"), "b\n");
@@ -1030,8 +1021,8 @@ fn one_config_scope_combines_resource_counts_across_targets() {
 fn one_config_scope_combines_body_bytes_across_targets() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 6\nmax-resource-bytes = 6\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":6,"maxResourceBytes":6}}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("a.adoc"), "aaaa");
     write(root.join("b.adoc"), "bbbb");
 
@@ -1054,11 +1045,11 @@ fn one_config_scope_combines_body_bytes_across_targets() {
 fn per_resource_scope_limit_bounds_io_and_reports_its_own_ceiling() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 4\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":4}}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("large.adoc"), &"x".repeat(64 * 1024));
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("large.adoc"))]);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.resources.max_files = 2;
 
     let result = process(request).expect("configured limit remains target-local");
@@ -1083,8 +1074,8 @@ fn per_resource_scope_limit_bounds_io_and_reports_its_own_ceiling() {
 fn scope_limit_is_fixed_without_rereading_one_resource_for_later_targets() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[resources]\nmax-files = 3\nmax-total-bytes = 1024\nmax-resource-bytes = 4\n[html]\nstylesheet-files = [\"large.css\"]\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":3,"maxTotalBytes":1024,"maxResourceBytes":4},"stylesheetFiles":["large.css"]}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("a.adoc"), "a\n");
     write(root.join("b.adoc"), "b\n");
     write(root.join("large.css"), &"x".repeat(64 * 1024));
@@ -1095,7 +1086,7 @@ fn scope_limit_is_fixed_without_rereading_one_resource_for_later_targets() {
             ProjectTarget::Path(PathBuf::from("b.adoc")),
         ],
     );
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
 
     let result = process(request).expect("scope limit remains target-local");
     assert!(
@@ -1125,8 +1116,8 @@ fn scope_limit_is_fixed_without_rereading_one_resource_for_later_targets() {
 fn simultaneous_request_resource_limit_is_cached_without_fixing_the_scope() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[resources]\nmax-files = 3\nmax-total-bytes = 4096\nmax-resource-bytes = 1000\n[html]\nstylesheet-files = [\"large.css\"]\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":3,"maxTotalBytes":4096,"maxResourceBytes":1000},"stylesheetFiles":["large.css"]}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("a.adoc"), "a\n");
     write(root.join("b.adoc"), "b\n");
     write(root.join("large.css"), &"x".repeat(64 * 1024));
@@ -1137,7 +1128,7 @@ fn simultaneous_request_resource_limit_is_cached_without_fixing_the_scope() {
             ProjectTarget::Path(PathBuf::from("b.adoc")),
         ],
     );
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.resources.max_resource_bytes = 1000;
 
     let result = process(request).expect("resource limit remains target-local");
@@ -1173,10 +1164,10 @@ fn cached_success_is_checked_and_charged_under_a_narrower_scope() {
     let root = directory.path();
     fs::create_dir(root.join("a-wide")).expect("wide scope");
     fs::create_dir(root.join("z-narrow")).expect("narrow scope");
-    let wide = "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 512\n[html]\nstylesheet-files = [\"shared.css\"]\n";
-    let narrow = "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 4\n[html]\nstylesheet-files = [\"shared.css\"]\n";
-    write(root.join("a-wide/.adocweave.toml"), wide);
-    write(root.join("z-narrow/.adocweave.toml"), narrow);
+    let wide = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":512},"stylesheetFiles":["shared.css"]}}"#;
+    let narrow = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":4},"stylesheetFiles":["shared.css"]}}"#;
+    write(root.join("a-wide/.adocweave.json"), wide);
+    write(root.join("z-narrow/.adocweave.json"), narrow);
     write(root.join("a-wide/guide.adoc"), "w\n");
     write(root.join("z-narrow/guide.adoc"), "n\n");
     write(root.join("shared.css"), "eight888");
@@ -1212,11 +1203,11 @@ fn cached_success_is_checked_and_charged_under_a_narrower_scope() {
 fn request_total_limit_is_reported_when_it_has_less_read_capacity() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":1024}}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("large.adoc"), &"x".repeat(64 * 1024));
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("large.adoc"))]);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     let request_limit = config.len() as u64 + 4;
     request.limits.resources.max_total_bytes = request_limit;
 
@@ -1250,10 +1241,10 @@ fn request_resource_limit_reports_its_resource_ceiling() {
 fn config_total_limit_wins_when_its_read_also_reaches_the_file_count() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    write(root.join(".adocweave.toml"), "schema-version = 2\n");
+    write(root.join(".adocweave.json"), r#"{"schemaVersion":3}"#);
     write(root.join("guide.adoc"), "text\n");
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))]);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.resources.max_files = 1;
     request.limits.resources.max_total_bytes = 4;
     request.limits.resources.max_resource_bytes = 1024;
@@ -1268,10 +1259,10 @@ fn config_total_limit_wins_when_its_read_also_reaches_the_file_count() {
 fn config_resource_limit_wins_when_its_read_also_reaches_the_file_count() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    write(root.join(".adocweave.toml"), "schema-version = 2\n");
+    write(root.join(".adocweave.json"), r#"{"schemaVersion":3}"#);
     write(root.join("guide.adoc"), "text\n");
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))]);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.resources.max_files = 1;
     request.limits.resources.max_total_bytes = 1024;
     request.limits.resources.max_resource_bytes = 4;
@@ -1288,10 +1279,10 @@ fn config_resource_limit_wins_when_its_read_also_reaches_the_file_count() {
 fn config_file_limit_keeps_its_file_ceiling() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    write(root.join(".adocweave.toml"), "schema-version = 2\n");
+    write(root.join(".adocweave.json"), r#"{"schemaVersion":3}"#);
     write(root.join("guide.adoc"), "text\n");
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))]);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.resources.max_files = 0;
 
     assert!(matches!(
@@ -1305,13 +1296,10 @@ fn one_large_config_is_shared_by_one_thousand_target_results() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     let urls = (0..1_000)
-        .map(|index| format!("\"https://example.test/styles/{index:04}.css\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let config = format!(
-        "schema-version = 2\n[resources]\nmax-files = 2000\nmax-total-bytes = 1048576\nmax-resource-bytes = 1024\n[html]\nstylesheet-urls = [{urls}]\n"
-    );
-    write(root.join(".adocweave.toml"), &config);
+        .map(|index| format!("https://example.test/styles/{index:04}.css"))
+        .collect::<Vec<_>>();
+    let config = serde_json::json!({"schemaVersion": 3, "project": {"resources": {"maxFiles": 2000, "maxTotalBytes": 1048576, "maxResourceBytes": 1024}, "stylesheetUrls": urls}}).to_string();
+    write(root.join(".adocweave.json"), &config);
     let targets = (0..1_000)
         .map(|index| {
             let name = format!("document-{index:04}.adoc");
@@ -1320,7 +1308,7 @@ fn one_large_config_is_shared_by_one_thousand_target_results() {
         })
         .collect();
     let mut request = request(root, targets);
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from(".adocweave.json"));
     request.limits.max_output_bytes = 128 * 1024 * 1024;
 
     let result = process(request).expect("large shared configuration remains bounded");
@@ -1343,12 +1331,12 @@ fn distinct_configuration_scopes_share_the_output_limit() {
     fs::create_dir(root.join("first")).expect("first scope");
     fs::create_dir(root.join("second")).expect("second scope");
     let urls = (0..100)
-        .map(|index| format!("\"https://example.test/styles/{index:04}.css\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let config = format!("schema-version = 2\n[html]\nstylesheet-urls = [{urls}]\n");
+        .map(|index| format!("https://example.test/styles/{index:04}.css"))
+        .collect::<Vec<_>>();
+    let config =
+        serde_json::json!({"schemaVersion": 3, "project": {"stylesheetUrls": urls}}).to_string();
     for scope in ["first", "second"] {
-        write(root.join(scope).join(".adocweave.toml"), &config);
+        write(root.join(scope).join(".adocweave.json"), &config);
         write(root.join(scope).join("guide.adoc"), "text\n");
     }
     let mut request = request(
@@ -1371,9 +1359,9 @@ fn nested_config_has_an_independent_resource_scope() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     fs::create_dir(root.join("nested")).expect("nested directory");
-    let config = "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n";
-    write(root.join(".adocweave.toml"), config);
-    write(root.join("nested/.adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":1024}}}"#;
+    write(root.join(".adocweave.json"), config);
+    write(root.join("nested/.adocweave.json"), config);
     write(root.join("a.adoc"), "a\n");
     write(root.join("nested/b.adoc"), "b\n");
 
@@ -1393,8 +1381,8 @@ fn missing_resources_reserve_scope_capacity_before_acquisition() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n[html]\nstylesheet-files = [\"first.css\", \"second.css\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":1024},"stylesheetFiles":["first.css","second.css"]}}"#,
     );
     write(root.join("guide.adoc"), "guide\n");
 
@@ -1425,8 +1413,8 @@ fn include_and_local_target_limits_mark_the_target_incomplete() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":1024},"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(
         root.join("guide.adoc"),
@@ -1459,8 +1447,8 @@ fn local_target_limit_remains_a_projected_diagnostic() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\nmax-files = 1\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"maxFiles":1,"maxTotalBytes":1024,"maxResourceBytes":1024},"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("guide.adoc"), "image::asset.dat[]\n");
     write(root.join("asset.dat"), "asset\n");
@@ -1499,8 +1487,8 @@ fn include_observations_share_the_local_target_inspection_limit() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nmax-files = 2\nmax-total-bytes = 1024\nmax-resource-bytes = 1024\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"maxFiles":2,"maxTotalBytes":1024,"maxResourceBytes":1024},"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(
         root.join("guide.adoc"),
@@ -1532,8 +1520,8 @@ fn failed_local_target_observation_is_reused_by_a_later_primary() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("a-guide.adoc"), "image::z-missing.adoc[]\n");
     let result = process(request(
@@ -1556,8 +1544,8 @@ fn returned_resource_text_is_bounded_by_the_output_limit() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     fs::create_dir(root.join("styles")).expect("stylesheet directory");
-    let config = "schema-version = 2\n[html]\nstylesheet-files = [\"styles/large.css\"]\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"stylesheetFiles":["styles/large.css"]}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("guide.adoc"), "text\n");
     write(root.join("styles/large.css"), &"x".repeat(100));
     let mut request = request(root, vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))]);
@@ -1716,8 +1704,8 @@ fn primary_output_limit_prevents_primary_analysis() {
 fn repeated_loaded_resource_distinguishes_body_omission_from_acquisition_failure() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
-    let config = "schema-version = 2\n[html]\nstylesheet-files = [\"style.css\"]\n";
-    write(root.join(".adocweave.toml"), config);
+    let config = r#"{"schemaVersion":3,"project":{"stylesheetFiles":["style.css"]}}"#;
+    write(root.join(".adocweave.json"), config);
     write(root.join("a.adoc"), "a\n");
     write(root.join("b.adoc"), "b\n");
     write(root.join("style.css"), "0123456789");
@@ -1810,8 +1798,8 @@ fn failed_body_read_does_not_replace_local_target_presence() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n[html]\nstylesheet-files = [\"bad.dat\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."},"stylesheetFiles":["bad.dat"]}}"#,
     );
     write(root.join("a-body.adoc"), "body\n");
     write(root.join("b-guide.adoc"), "image::bad.dat[]\n");
@@ -1876,16 +1864,16 @@ fn external_config_authority_does_not_grant_its_include_stylesheet_or_local_path
     write(project.path().join("guide.adoc"), "text\n");
     for (name, body) in [
         (
-            "include.toml",
-            "schema-version = 2\n[resources]\nroots = [\"assets\"]\n",
+            "include.json",
+            r#"{"schemaVersion":3,"project":{"resources":{"roots":["assets"]}}}"#,
         ),
         (
-            "stylesheet.toml",
-            "schema-version = 2\n[html]\nstylesheet-files = [\"style.css\"]\n",
+            "stylesheet.json",
+            r#"{"schemaVersion":3,"project":{"stylesheetFiles":["style.css"]}}"#,
         ),
         (
-            "local.toml",
-            "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \"assets\"\n",
+            "local.json",
+            r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"assets"}}}"#,
         ),
     ] {
         let config = external.path().join(name);
@@ -1918,8 +1906,8 @@ fn external_config_authority_can_read_only_the_config_body() {
     let project = tempfile::tempdir().expect("project directory");
     let external = tempfile::tempdir().expect("external directory");
     write(project.path().join("guide.adoc"), "text\n");
-    let config = external.path().join("adocweave.toml");
-    write(&config, "schema-version = 2\n");
+    let config = external.path().join("adocweave.json");
+    write(&config, r#"{"schemaVersion":3}"#);
     let mut request = request_with_roots(
         project.path(),
         [project.path().to_owned(), external.path().to_owned()],
@@ -1958,17 +1946,17 @@ fn explicit_symlinked_config_is_rejected() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let outside = tempfile::tempdir().expect("outside directory");
     write(directory.path().join("guide.adoc"), "text\n");
-    write(outside.path().join("config.toml"), "schema-version = 2\n");
+    write(outside.path().join("config.json"), r#"{"schemaVersion":3}"#);
     symlink(
-        outside.path().join("config.toml"),
-        directory.path().join("linked.toml"),
+        outside.path().join("config.json"),
+        directory.path().join("linked.json"),
     )
     .expect("config symlink");
     let mut request = request(
         directory.path(),
         vec![ProjectTarget::Path(PathBuf::from("guide.adoc"))],
     );
-    request.config = ProjectConfigSelection::Explicit(PathBuf::from("linked.toml"));
+    request.config = ProjectConfigSelection::Explicit(PathBuf::from("linked.json"));
     assert!(process(request).is_err());
 }
 
@@ -2039,8 +2027,8 @@ fn configured_include_root_cannot_cross_a_symlink() {
     write(root.join("real/part.adoc"), "secret\n");
     symlink(root.join("real"), root.join("linked")).expect("root symlink");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\"linked\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["linked"]}}}"#,
     );
     write(root.join("guide.adoc"), "include::linked/part.adoc[]\n");
 
@@ -2062,8 +2050,8 @@ fn broad_cached_read_cannot_bypass_a_later_confined_include_root() {
     fs::create_dir(root.join("narrow")).expect("narrow directory");
     fs::create_dir(root.join("outside")).expect("outside directory");
     write(
-        root.join("narrow/.adocweave.toml"),
-        "schema-version = 2\n[resources]\ninclude = true\nroots = [\".\"]\n",
+        root.join("narrow/.adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"resources":{"include":true,"roots":["."]}}}"#,
     );
     write(root.join("outside/secret.adoc"), "secret\n");
     symlink(
@@ -2099,12 +2087,12 @@ fn broad_cached_local_target_cannot_bypass_a_later_confined_root() {
     let root = directory.path();
     fs::create_dir(root.join("narrow")).expect("narrow directory");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(
-        root.join("narrow/.adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join("narrow/.adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("shared.dat"), "shared\n");
     write(root.join("a.adoc"), "image::shared.dat[]\n");
@@ -2147,8 +2135,8 @@ fn parent_root_body_does_not_prevent_a_child_root_inspection() {
     let root = directory.path();
     fs::create_dir(root.join("child")).expect("child directory");
     write(
-        root.join("child/.adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join("child/.adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("child/a-resource.adoc"), "resource\n");
     write(
@@ -2183,8 +2171,8 @@ fn child_root_body_does_not_prevent_a_parent_root_inspection() {
     let child = root.join("child");
     fs::create_dir(&child).expect("child directory");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(child.join("a-resource.adoc"), "resource\n");
     write(
@@ -2224,12 +2212,12 @@ fn canonical_cached_body_cannot_hide_an_outside_local_target_request() {
     fs::create_dir(root.join("outside")).expect("outside directory");
     fs::create_dir(root.join("narrow")).expect("narrow directory");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nstylesheet-files = [\"outside/alias.dat\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"stylesheetFiles":["outside/alias.dat"]}}"#,
     );
     write(
-        root.join("narrow/.adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n",
+        root.join("narrow/.adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."}}}"#,
     );
     write(root.join("narrow/actual.dat"), "actual\n");
     symlink(
@@ -2283,8 +2271,8 @@ fn same_authority_reuses_loaded_present_missing_and_failed_observations() {
     let outside = tempfile::tempdir().expect("outside directory");
     let root = directory.path();
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n[html]\nstylesheet-files = [\"loaded.dat\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."},"stylesheetFiles":["loaded.dat"]}}"#,
     );
     write(root.join("loaded.dat"), "loaded\n");
     write(root.join("present.dat"), "present\n");
@@ -2337,13 +2325,13 @@ fn normal_cached_read_cannot_be_reused_as_no_symlink_config_read() {
     let root = directory.path();
     fs::create_dir(root.join("nested")).expect("nested directory");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[html]\nstylesheet-files = [\"nested/.adocweave.toml\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"stylesheetFiles":["nested/.adocweave.json"]}}"#,
     );
-    write(root.join("actual.toml"), "schema-version = 2\n");
+    write(root.join("actual.json"), r#"{"schemaVersion":3}"#);
     symlink(
-        root.join("actual.toml"),
-        root.join("nested/.adocweave.toml"),
+        root.join("actual.json"),
+        root.join("nested/.adocweave.json"),
     )
     .expect("configuration symlink");
     write(root.join("a.adoc"), "a\n");
@@ -2375,8 +2363,8 @@ fn stylesheet_and_local_target_symlinks_are_retained_as_failures() {
     symlink(outside.path().join("style.css"), root.join("style.css")).expect("stylesheet symlink");
     symlink(outside.path().join("asset.dat"), root.join("asset.dat")).expect("asset symlink");
     write(
-        root.join(".adocweave.toml"),
-        "schema-version = 2\n[local-targets]\nenabled = true\nproject-root = \".\"\n[html]\nstylesheet-files = [\"style.css\"]\n",
+        root.join(".adocweave.json"),
+        r#"{"schemaVersion":3,"project":{"localTargets":{"enabled":true,"projectRoot":"."},"stylesheetFiles":["style.css"]}}"#,
     );
     write(root.join("guide.adoc"), "image::asset.dat[]\n");
 

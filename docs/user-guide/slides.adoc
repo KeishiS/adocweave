@@ -340,24 +340,24 @@ adocweave convert math.adoc --to revealjs --bibliography references.json --singl
 [#slides-math-extensions]
 === 色や記号の追加
 
-``.adocweave.toml`` で必要な拡張だけを選びます。省略時は追加の拡張を使いません。
+``.adocweave.json`` で必要な拡張だけを選びます。省略時は追加の拡張を使いません。
 
-[source,toml]
+[source,json]
 ----
-schema-version = 2
-
-[math]
-extensions = ["color", "cancel", "mathtools"]
+{
+  "schemaVersion": 3,
+  "project": { "math": { "extensions": ["color", "cancel", "mathtools"] } }
+}
 ----
 
 ``color`` は文字や背景の色、``cancel`` は取り消し線、``mathtools`` は ``\coloneqq`` などの記号を追加します。
 指定できるのはこの3つです。任意の拡張を原稿から取得することはできません。
 xref:../../examples/slides/math-extensions.adoc[数式の例]と
-link:../../examples/slides/math-extensions.toml[対応する設定]は次のように試せます。
+link:../../examples/slides/math-extensions.json[対応する設定]は次のように試せます。
 
 [source,console]
 ----
-adocweave preview examples/slides/math-extensions.adoc --to revealjs --config examples/slides/math-extensions.toml
+adocweave preview examples/slides/math-extensions.adoc --to revealjs --config examples/slides/math-extensions.json
 ----
 
 [#slides-css]

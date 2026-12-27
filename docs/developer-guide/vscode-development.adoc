@@ -1,7 +1,7 @@
 = VS Code拡張の開発
 
 link:../../editors/vscode/README.md[VS Code拡張]はAsciiDocの認識、基本的な色分けと言語サーバーの起動を担当します。
-診断や定義への移動は``adocweave lsp``が提供します。解析の設定は``.adocweave.toml``に置きます。
+診断や定義への移動は``adocweave lsp``が提供します。解析の設定は``.adocweave.json``に置きます。
 拡張を使いたい方は xref:../user-guide/release-installation.adoc#vscode-installation[VS Codeへの導入]を参照してください。
 
 [#vscode-development-checks]

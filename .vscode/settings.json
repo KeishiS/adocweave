@@ -1,0 +1,3 @@
+{
+  "json.schemas": [{ "fileMatch": ["**/.adocweave.json"], "url": "./config/adocweave.schema.json" }]
+}

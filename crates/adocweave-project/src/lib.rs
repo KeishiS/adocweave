@@ -37,14 +37,19 @@ use adocweave_core::preprocess::{
     ProjectionError,
 };
 use adocweave_core::{Analysis, AnalysisOptions, ParseError, SourceId};
-use config::{ConfigError, ConfigErrorCode, LoadedProjectConfig};
+use adocweave_settings::ConfigError;
+use config::LoadedProjectConfig;
 use filesystem::{FilesystemAuthority, FilesystemError, RootAuthority};
 
+pub use adocweave_settings::ConfigErrorCode as ProjectConfigErrorCode;
+pub use adocweave_settings::project::{
+    MathExtension, ProjectResourceLimits, TerminalColor, TerminalTheme,
+};
 pub use bundle::{
     BundleError, BundleFile, BundleManifest, BundleManifestFile, BundleMediaType, BundleSnapshot,
     ManagedBundleReader, open_managed_bundle, save_managed_bundle,
 };
-pub use config::{MathExtension, ProjectConfig, TerminalColor, TerminalSettings, TerminalTheme};
+pub use config::{ProjectConfig, TerminalSettings};
 pub use process::{process, resolve_config};
 
 /// Resolves `path` against `root` without touching the filesystem.
@@ -1048,21 +1053,6 @@ impl ProjectParseError {
     }
 }
 
-/// Stable category for a project-owned configuration error.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProjectConfigErrorCode {
-    ReadFailed,
-    InvalidToml,
-    UnsupportedSchema,
-    InvalidRule,
-    InvalidAttribute,
-    InvalidLimit,
-    InvalidPath,
-    InvalidRole,
-    InvalidTerminalRole,
-    InvalidMathExtension,
-}
-
 /// Failure while reading or validating project configuration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectConfigError {
@@ -1076,20 +1066,8 @@ pub struct ProjectConfigError {
 
 impl ProjectConfigError {
     fn from_config(path: PathBuf, source: &[u8], error: ConfigError) -> Self {
-        let code = match error.code {
-            ConfigErrorCode::ReadFailed => ProjectConfigErrorCode::ReadFailed,
-            ConfigErrorCode::InvalidToml => ProjectConfigErrorCode::InvalidToml,
-            ConfigErrorCode::UnsupportedSchema => ProjectConfigErrorCode::UnsupportedSchema,
-            ConfigErrorCode::InvalidRule => ProjectConfigErrorCode::InvalidRule,
-            ConfigErrorCode::InvalidAttribute => ProjectConfigErrorCode::InvalidAttribute,
-            ConfigErrorCode::InvalidLimit => ProjectConfigErrorCode::InvalidLimit,
-            ConfigErrorCode::InvalidPath => ProjectConfigErrorCode::InvalidPath,
-            ConfigErrorCode::InvalidRole => ProjectConfigErrorCode::InvalidRole,
-            ConfigErrorCode::InvalidTerminalRole => ProjectConfigErrorCode::InvalidTerminalRole,
-            ConfigErrorCode::InvalidMathExtension => ProjectConfigErrorCode::InvalidMathExtension,
-        };
         Self {
-            code,
+            code: error.code,
             path: path.clone(),
             field: error.field.clone(),
             repair_candidate: Box::new(ProjectObservationCandidate {
@@ -1185,25 +1163,11 @@ impl fmt::Display for ProjectResourceError {
 
 impl std::error::Error for ProjectResourceError {}
 
-/// Effective retained-resource ceilings from project configuration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ProjectResourceLimits {
-    pub max_files: usize,
-    pub max_total_bytes: u64,
-    pub max_resource_bytes: u64,
-}
-
-impl Default for ProjectResourceLimits {
-    fn default() -> Self {
-        Self {
-            max_files: 10_000,
-            max_total_bytes: 50 * 1024 * 1024,
-            max_resource_bytes: 10 * 1024 * 1024,
-        }
-    }
-}
-
 impl ProjectConfig {
+    /// Returns the effective portable settings, excluding native paths and attributes.
+    pub fn effective_settings(&self) -> adocweave_settings::Settings {
+        adocweave_settings::Settings::effective(&self.analysis, &self.html.policy)
+    }
     pub fn schema_version(&self) -> u32 {
         self.schema_version
     }

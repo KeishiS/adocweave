@@ -40,7 +40,7 @@ stem:[x^2]です。
 ----
 
 通常のHTMLで「場所は 公園です。」のように半角空白を残すには、
-xref:project-configuration.adoc#html-macros[設定]で `preserve-cjk-macro-space` を有効にします。
+xref:project-configuration.adoc#html-macros[設定]で `preserveCjkMacroSpace` を有効にします。
 同じ行に書いた空白だけが対象です。改行だけなら「場所は公園です。」とつながります。
 強制改行、マクロの認識条件、`macro-boundary` の診断と原文位置は変わりません。
 
@@ -120,7 +120,7 @@ HTMLに記録できる行番号の指定は `linenums`、`%linenums`、`options=
 == 未対応の記法
 
 既定の `permissive` モードでは未対応の構文を原文として残します。
-変換を止めたい場合は設定ファイルの `[analysis]` に `syntax-mode = "strict"` を指定します。
+変換を止めたい場合は設定ファイルの `settings` に `"syntaxMode": "strict"` を指定します。
 この設定でも、ブロックに付けた属性の組み合わせすべてを検査するわけではありません。
 
 `pass:` の中や、プラス記号4つの行で囲んだブロックにHTMLを書いても、タグは文字として表示されます。

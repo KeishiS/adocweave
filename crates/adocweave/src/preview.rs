@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn build_failures_retain_dependencies_from_the_last_usable_build() {
         let old = Dependency::contents(PathBuf::from("document.adoc"));
-        let new = Dependency::contents(PathBuf::from(".adocweave.toml"));
+        let new = Dependency::contents(PathBuf::from(".adocweave.json"));
         let old_fingerprint = Fingerprint::from_loaded_bytes(b"document");
         let new_fingerprint = Fingerprint::from_loaded_bytes(b"config");
         let previous = BTreeMap::from([(old.clone(), old_fingerprint.clone())]);
