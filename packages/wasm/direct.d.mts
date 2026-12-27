@@ -1,4 +1,4 @@
-import type { AnalyzeRequest, AnalyzeResult } from "./protocol.d.mts";
+import type { AnalyzeRequest, AnalyzeResult, ParsedConfig } from "./protocol.d.mts";
 
 export type * from "./protocol.d.mts";
 
@@ -14,6 +14,7 @@ export declare function defaultDirectAssetUrls(baseUrl?: string | URL): {
 };
 
 export interface DirectAnalyzer {
+  parseConfig(text: string): ParsedConfig;
   /**
    * 同じNode.jsプロセスで解析します。取消しには対応しません。WASMがtrapした場合、
    * 同じanalyzerを使い続けた結果は保証しません。新しいanalyzerを作ってください。
@@ -26,5 +27,6 @@ export declare function createDirectAnalyzer(assets?: DirectAssetUrls): Promise<
 
 /** 既定の位置で初期化したanalyzerを使い回して解析します。 */
 export declare function analyze(request: AnalyzeRequest): Promise<AnalyzeResult>;
+export declare function parseConfig(text: string): Promise<ParsedConfig>;
 
 export { SourceIndex } from "./positions.mjs";

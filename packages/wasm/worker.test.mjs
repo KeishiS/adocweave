@@ -8,10 +8,11 @@ import {
   validateWorkerMessage,
 } from "./worker-protocol.mjs";
 
-function moduleUrl(analyzeBody, { initBody = "", schemaVersion = PROTOCOL_SCHEMA_VERSION } = {}) {
+function moduleUrl(analyzeBody, { initBody = "", schemaVersion = PROTOCOL_SCHEMA_VERSION, parseBody = "return {};" } = {}) {
   const source = `
     export default async function init() { ${initBody} }
     export function protocolSchemaVersion() { return ${schemaVersion}; }
+    export function parseConfig(text) { ${parseBody} }
     export function analyze(request) { ${analyzeBody} }
   `;
   return `data:text/javascript,${encodeURIComponent(source)}`;
@@ -42,7 +43,7 @@ async function harness(
   return {
     messages,
     get closes() { return closes; },
-    async analyze(requestId, payload = { source: { text: "text" }, products: { html: true } }) {
+    async analyze(requestId, payload = { source: { text: "text" }, products: ["html"] }) {
       await globalThis.self.onmessage({
         data: {
           type: "analyze",
@@ -61,6 +62,7 @@ test("worker envelope has one requestId and exact fields", () => {
       type: "init", protocolVersion: WORKER_PROTOCOL_VERSION,
       moduleUrl: "module.js", wasmUrl: "module.wasm",
     },
+    "requests.parseConfig": { type: "parseConfig", requestId: 1, payload: "{}" },
     "requests.analyze": {
       type: "analyze", requestId: 1, payload: {},
     },
@@ -89,6 +91,8 @@ test("worker envelope has one requestId and exact fields", () => {
       assert.equal(validateWorkerMessage(missing, direction), false, `${contract}.${field}`);
     }
   }
+  assert.equal(validateWorkerMessage({ type: "parseConfig", requestId: 2, payload: {} }, "requests"), false);
+  assert.equal(validateWorkerMessage({ type: "constructor" }, "requests"), false);
   assert.equal(validateWorkerMessage({
     type: "error",
     requestId: 1,
@@ -137,12 +141,29 @@ test("worker initializes WASM and returns its result unchanged", async () => {
       protocolVersion: WORKER_PROTOCOL_VERSION,
       type: "ready",
     }]);
-    await state.analyze(7, { source: { text: "result" }, products: { html: true } });
+    await state.analyze(7, { source: { text: "result" }, products: ["html"] });
     assert.deepEqual(state.messages[1], {
       type: "result",
       requestId: 7,
       result: { html: "result" },
     });
+    assert.equal(state.closes, 0);
+  } finally { state.restore(); }
+});
+
+test("invalid-config leaves the Worker ready to analyze the next manuscript", async () => {
+  const state = await harness("return { html: request.source.text };", {
+    parseBody: 'throw { code: "invalid-config", message: "duplicate key" };',
+  });
+  try {
+    await globalThis.self.onmessage({
+      data: { type: "parseConfig", requestId: 3, payload: '{"schemaVersion":3,"schemaVersion":3}' },
+    });
+    assert.deepEqual(state.messages[1], {
+      type: "error", requestId: 3, error: { code: "invalid-config", message: "duplicate key" },
+    });
+    await state.analyze(4);
+    assert.deepEqual(state.messages[2], { type: "result", requestId: 4, result: { html: "text" } });
     assert.equal(state.closes, 0);
   } finally { state.restore(); }
 });
@@ -175,14 +196,14 @@ test("ordinary structured WASM errors do not close the worker", async () => {
     return { html: request.source.text };
   `);
   try {
-    await state.analyze(1, { source: { text: "bad" }, products: { html: true } });
+    await state.analyze(1, { source: { text: "bad" }, products: ["html"] });
     assert.deepEqual(state.messages[1], {
       type: "error",
       requestId: 1,
       error: { code: "invalid-request", message: "bad input" },
     });
     assert.equal(state.closes, 0);
-    await state.analyze(2, { source: { text: "good" }, products: { html: true } });
+    await state.analyze(2, { source: { text: "good" }, products: ["html"] });
     assert.equal(state.messages[2].type, "result");
     assert.equal(state.messages[2].requestId, 2);
   } finally { state.restore(); }

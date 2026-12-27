@@ -18,6 +18,14 @@ class SnapshotLimitError extends Error {
   }
 }
 
+// Keep the original text intact so Rust can report duplicate keys and locations.
+export function configPayload(text) {
+  if (typeof text !== "string") {
+    throw { code: "invalid-request", message: "configuration text must be a string" };
+  }
+  return analysisPayload(text);
+}
+
 export function analysisPayload(request) {
   try {
     return snapshot(request, new WeakSet(), 0, {
@@ -78,7 +86,7 @@ function snapshot(value, ancestors, depth, budget) {
 }
 
 function snapshotArray(value, ancestors, depth, budget) {
-  const keys = ownStringKeys(value, budget);
+  const keys = ownStringKeys(value, budget, true);
   const lengthDescriptor = dataPropertyDescriptor(value, "length", false);
   const length = lengthDescriptor.value;
   if (
@@ -114,13 +122,15 @@ function snapshotObject(value, ancestors, depth, budget) {
   return result;
 }
 
-function ownStringKeys(value, budget) {
+function ownStringKeys(value, budget, array = false) {
   // ECMAScriptには遅延してown keyを得るAPIがないため、Reflect.ownKeysが作る
   // key配列だけは事前に全件生成されます。以後のdescriptor走査とsnapshot確保は
   // この件数上限で停止します。
   const keys = Reflect.ownKeys(value);
-  if (keys.length > MAX_OBJECT_KEYS) limit("request object key count");
-  budget.keys += keys.length;
+  // 配列では必ず列挙されるlengthを要素数に含めません。
+  const count = keys.length - (array ? 1 : 0);
+  if (count > MAX_OBJECT_KEYS) limit("request object key count");
+  budget.keys += count;
   if (budget.keys > MAX_TOTAL_KEYS) limit("request object key count");
   for (const key of keys) {
     if (typeof key !== "string") invalid();

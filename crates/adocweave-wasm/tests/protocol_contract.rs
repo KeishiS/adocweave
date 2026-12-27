@@ -1,5 +1,5 @@
 use adocweave_core::{CancellationToken, NeverCancel};
-use adocweave_wasm::{AdocWeaveError, AnalyzeRequest, analyze_json, analyze_request};
+use adocweave_wasm::{AdocWeaveError, AnalyzeRequest, analyze_json, analyze_request, parse_config};
 use serde_json::{Value, json};
 
 fn analyze(value: Value) -> Result<Value, AdocWeaveError> {
@@ -17,7 +17,7 @@ fn math_notation_and_source_ranges_match_effective_attributes_and_explicit_macro
     let source = ":stem: tex\n\n数式 stem:[{x}] asciimath:[sqrt x]\n\n:stem!:\n\n[stem#energy]\n++++\nx < y\n++++\n";
     let response = analyze(json!({
         "source": { "text": source },
-        "products": { "document": true, "html": true }
+        "products": ["document", "html"]
     }))
     .expect("math response");
     let formulas = response["document"]["formulas"]
@@ -46,7 +46,8 @@ fn math_notation_and_source_ranges_match_effective_attributes_and_explicit_macro
 
     let locked = analyze(json!({
         "source": { "text": source, "attributes": { "stem": "latex" } },
-        "products": { "document": true, "html": { "mathLanguages": ["asciimath"] } }
+        "products": ["document", "html"],
+        "policy": { "mathLanguages": ["asciimath"] }
     }))
     .expect("locked attribute and AsciiMath policy");
     assert_eq!(locked["document"]["formulas"][2]["language"], "latex");
@@ -61,43 +62,50 @@ fn math_notation_and_source_ranges_match_effective_attributes_and_explicit_macro
 #[test]
 fn request_requires_source_text_products_and_a_selected_product() {
     for value in [
-        json!({ "products": { "html": true } }),
+        json!({ "products": ["html"] }),
         json!({ "source": { "text": "Text" } }),
     ] {
         assert!(serde_json::from_value::<AnalyzeRequest>(value).is_err());
     }
 
-    let request: AnalyzeRequest = serde_json::from_value(json!({
-        "source": { "text": "Text" },
-        "products": {}
-    }))
-    .expect("syntactically valid request");
-    assert_eq!(
-        analyze_request(request, &NeverCancel)
-            .expect_err("empty products")
-            .code,
-        "invalid-request"
-    );
+    for products in [json!([]), json!(["html", "html"])] {
+        let request: AnalyzeRequest = serde_json::from_value(json!({
+            "source": { "text": "Text" },
+            "products": products
+        }))
+        .expect("syntactically valid request");
+        assert_eq!(
+            analyze_request(request, &NeverCancel)
+                .expect_err("invalid products")
+                .code,
+            "invalid-request"
+        );
+    }
 }
 
 #[test]
 fn unknown_fields_null_false_and_invalid_values_are_rejected() {
     for value in [
-        json!({ "source": { "text": "Text", "unknown": 1 }, "products": { "html": true } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": true }, "unknown": 1 }),
-        json!({ "source": { "text": "Text", "id": null }, "products": { "html": true } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": null } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": false } }),
-        json!({ "source": { "text": "Text" }, "products": { "canonicalAst": true, "document": true } }),
-        json!({ "source": { "text": "Text" }, "products": { "headerAttributes": false } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": { "renderDocumentTitle": null } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": { "renderUiMacros": null } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": { "preserveCjkMacroSpace": "true" } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": { "sectionHeadingLevel": "h3" } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": true }, "resources": null }),
-        json!({ "source": { "text": "Text", "syntaxMode": "unknown" }, "products": { "html": true } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": { "activeUrls": { "unknown": true } } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": true }, "resources": { "unknown": true } }),
+        json!({ "source": { "text": "Text", "unknown": 1 }, "products": ["html"] }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "unknown": 1 }),
+        json!({ "source": { "text": "Text", "id": null }, "products": ["html"] }),
+        json!({ "source": { "text": "Text" }, "products": { "html": true } }),
+        json!({ "source": { "text": "Text" }, "products": { "diagnostics": {} } }),
+        json!({ "source": { "text": "Text" }, "products": ["canonicalAst", "document"] }),
+        json!({ "source": { "text": "Text" }, "products": [false] }),
+        json!({ "source": { "text": "Text" }, "products": [{"html": null}] }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "renderDocumentTitle": null } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "settings": { "html": { "renderUiMacros": null } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "overrides": { "html": { "preserveCjkMacroSpace": "true" } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "sectionHeadingLevel": "h3" } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "resources": null }),
+        json!({ "source": { "text": "Text", "syntaxMode": "strict" }, "products": ["html"] }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "settings": { "syntaxMode": "unknown" } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "activeUrls": { "unknown": true } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "resources": { "allowedSchemes": ["https"] } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "settings": { "lint": { "maxDiagnostics": 5 } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "overrides": { "html": { "activeUrls": {} } } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "settings": { "project": {} } }),
     ] {
         assert!(
             serde_json::from_value::<AnalyzeRequest>(value).is_err(),
@@ -106,9 +114,9 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
     }
 
     for value in [
-        json!({ "source": { "text": "Text", "id": "" }, "products": { "html": true } }),
-        json!({ "source": { "text": "Text" }, "products": { "diagnostics": { "maxDiagnostics": 1001 } } }),
-        json!({ "source": { "text": "Text" }, "products": { "html": true }, "resources": { "allowedSchemes": ["https", "HTTPS"] } }),
+        json!({ "source": { "text": "Text", "id": "" }, "products": ["html"] }),
+        json!({ "source": { "text": "Text" }, "products": ["diagnostics"], "policy": { "maxDiagnostics": 1001 } }),
+        json!({ "source": { "text": "Text" }, "products": ["html"], "policy": { "allowedSchemes": ["https", "HTTPS"] } }),
     ] {
         let request = serde_json::from_value(value).expect("structurally valid request");
         assert_eq!(
@@ -124,7 +132,7 @@ fn unknown_fields_null_false_and_invalid_values_are_rejected() {
 fn render_input_defaults_are_omission_only_except_bibliography_reset() {
     let base = json!({
         "source": { "text": "Text" },
-        "products": { "html": true }
+        "products": ["html"]
     });
     let valid_resources = [
         json!({
@@ -189,17 +197,14 @@ fn attribute_maps_accept_only_string_and_null_values() {
             "text": ":locked: changed\n",
             "attributes": { "set": "value", "unset": null }
         },
-        "products": {
-            "diagnostics": {
-                "protectedAttributes": { "locked": null, "set": "value" }
-            }
-        }
+        "products": ["diagnostics"],
+        "policy": { "protectedAttributes": { "locked": null, "set": "value" } }
     }))
     .expect("string and null attribute values");
     let serialized = serde_json::to_value(&request).expect("serialize attribute maps");
     assert_eq!(serialized["source"]["attributes"]["set"], "value");
     assert!(serialized["source"]["attributes"]["unset"].is_null());
-    assert!(serialized["products"]["diagnostics"]["protectedAttributes"]["locked"].is_null());
+    assert!(serialized["policy"]["protectedAttributes"]["locked"].is_null());
     assert_eq!(
         serde_json::from_value::<AnalyzeRequest>(serialized.clone()).expect("round-trip request"),
         request
@@ -210,9 +215,10 @@ fn attribute_maps_accept_only_string_and_null_values() {
         response["diagnostics"]
             .as_array()
             .is_some_and(|diagnostics| {
-                diagnostics
-                    .iter()
-                    .any(|diagnostic| diagnostic["code"] == "protected-attribute")
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic["code"] == "protected-attribute"
+                        && diagnostic["severity"] == "warning"
+                })
             })
     );
 }
@@ -221,7 +227,7 @@ fn attribute_maps_accept_only_string_and_null_values() {
 fn response_contains_only_requested_products() {
     let response = analyze(json!({
         "source": { "text": "= Title\n\nText" },
-        "products": { "html": true, "symbols": true, "document": true }
+        "products": ["html", "symbols", "document"]
     }))
     .expect("response");
     let object = response.as_object().expect("object response");
@@ -242,35 +248,57 @@ fn response_contains_only_requested_products() {
 }
 
 #[test]
-fn html_and_diagnostics_options_share_the_same_request() {
-    let response = analyze(json!({
-        "source": { "text": "link:javascript:alert(1)[unsafe]" },
-        "products": {
-            "html": { "documentMode": "fragment" },
-            "diagnostics": { "maxDiagnostics": 10 }
-        }
-    }))
-    .expect("response");
-    assert_eq!(response.as_object().expect("object").len(), 2);
-    assert!(response["diagnostics"].is_array());
+fn host_url_checks_follow_product_selection_and_the_combined_diagnostic_limit() {
+    let run = |products: &[&str], limit| {
+        analyze(json!({
+            "source": { "text": "link:https://example.org[example]" },
+            "products": products,
+            "settings": { "html": { "documentMode": "fragment" } },
+            "policy": {
+                "authoredUrls": { "allowedSchemes": [] },
+                "activeUrls": { "allowedSchemes": [] },
+                "maxDiagnostics": limit
+            }
+        }))
+        .expect("valid request")
+    };
+    let analysis = run(&["diagnostics"], 1000);
+    assert!(analysis.get("html").is_none());
+    assert_eq!(analysis["diagnostics"].as_array().unwrap().len(), 1);
+
+    let both = ["diagnostics", "html"];
+    let rendered = run(&both, 1000);
+    assert_eq!(rendered["html"], "<p>example</p>\n");
+    let warnings = rendered["diagnostics"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings[0]["code"], "invalid-url-scheme");
+    assert_eq!(warnings[1]["code"], "invalid-url-scheme");
+    assert_ne!(warnings[0]["message"], warnings[1]["message"]);
+    assert_eq!(
+        run(&both, 0),
+        json!({"html": rendered["html"], "diagnostics":[]})
+    );
 }
 
 #[test]
 fn html_preserves_analysis_rules_for_local_references() {
     let source = json!({ "text": "<<bad>> と xref:#bad[here]\n" });
-    for settings in [
-        json!(true),
-        json!({ "rules": { "unresolved-cross-reference": { "enabled": false } } }),
-        json!({ "rules": { "unresolved-cross-reference": { "severity": "error" } } }),
-        json!({ "maxDiagnostics": 1 }),
-        json!({ "maxDiagnostics": 0 }),
+    for options in [
+        json!({}),
+        json!({ "settings": { "lint": { "rules": { "unresolved-cross-reference": { "enabled": false } } } } }),
+        json!({ "settings": { "lint": { "rules": { "unresolved-cross-reference": { "severity": "error" } } } } }),
+        json!({ "policy": { "maxDiagnostics": 1 } }),
+        json!({ "policy": { "maxDiagnostics": 0 } }),
     ] {
         let run = |products: Value| {
-            analyze(json!({ "source": source, "products": products })).expect("valid request")
+            let mut request = options.clone();
+            request["source"] = source.clone();
+            request["products"] = products;
+            analyze(request).expect("valid request")
         };
-        let lint = run(json!({ "diagnostics": settings }));
-        let both = run(json!({ "diagnostics": settings, "html": true }));
-        assert_eq!(both["diagnostics"], lint["diagnostics"], "{settings}");
+        let lint = run(json!(["diagnostics"]));
+        let both = run(json!(["diagnostics", "html"]));
+        assert_eq!(both["diagnostics"], lint["diagnostics"], "{options}");
         assert_eq!(both["html"], "<p>bad とhere</p>\n");
     }
 }
@@ -278,11 +306,9 @@ fn html_preserves_analysis_rules_for_local_references() {
 #[test]
 fn malformed_references_keep_the_analysis_diagnostic() {
     let source = json!({ "text": "xref:#[here]" });
-    let lint = analyze(json!({ "source": source, "products": { "diagnostics": true } }))
-        .expect("analysis");
-    let both =
-        analyze(json!({ "source": source, "products": { "diagnostics": true, "html": true } }))
-            .expect("analysis and HTML");
+    let lint = analyze(json!({ "source": source, "products": ["diagnostics"] })).expect("analysis");
+    let both = analyze(json!({ "source": source, "products": ["diagnostics", "html"] }))
+        .expect("analysis and HTML");
     assert_eq!(both["diagnostics"], lint["diagnostics"]);
     assert_eq!(both["diagnostics"][0]["code"], "invalid-cross-reference");
 }
@@ -292,13 +318,11 @@ fn html_keeps_host_resolution_notices_and_limits_the_combined_result() {
     let run = |limit| {
         analyze(json!({
             "source": { "text": "xref:guide.adoc#missing[other] <<local>>\n" },
-            "products": {
-                "html": true,
-                "diagnostics": {
-                    "rules": { "unresolved-cross-reference": { "severity": "error" } },
-                    "maxDiagnostics": limit,
-                },
-            },
+            "products": ["html", "diagnostics"],
+            "settings": { "lint": {
+                "rules": { "unresolved-cross-reference": { "severity": "error" } }
+            } },
+            "policy": { "maxDiagnostics": limit },
         }))
         .expect("valid request")
     };
@@ -317,10 +341,8 @@ fn html_keeps_host_resolution_notices_and_limits_the_combined_result() {
 fn render_only_references_survive_even_when_local_lint_is_disabled() {
     let response = analyze(json!({
         "source": { "text": "<<bad>> and footnote:[<<no>>]." },
-        "products": {
-            "html": true,
-            "diagnostics": { "rules": { "unresolved-cross-reference": { "enabled": false } } }
-        }
+        "products": ["html", "diagnostics"],
+        "settings": { "lint": { "rules": { "unresolved-cross-reference": { "enabled": false } } } }
     }))
     .expect("analysis and HTML");
     let diagnostics = response["diagnostics"].as_array().expect("diagnostics");
@@ -334,11 +356,9 @@ fn render_only_references_survive_even_when_local_lint_is_disabled() {
 fn resources_expand_includes_and_supply_render_inputs() {
     let response = analyze(json!({
         "source": { "text": "include::chapter.adoc[]", "id": "main.adoc" },
-        "products": { "html": true, "syntax": true },
-        "resources": {
-            "documents": { "chapter.adoc": "== Included\n" },
-            "includes": "expand"
-        }
+        "products": ["html", "syntax"],
+        "resources": { "documents": { "chapter.adoc": "== Included\n" } },
+        "policy": { "includes": "expand" }
     }))
     .expect("response");
     assert!(
@@ -361,7 +381,7 @@ fn native_json_entry_uses_the_common_error_shape() {
 fn cancellation_uses_the_common_error_code() {
     let request = serde_json::from_value(json!({
         "source": { "text": "Text" },
-        "products": { "html": true }
+        "products": ["html"]
     }))
     .expect("request");
     let cancellation = CancellationToken::new();
@@ -378,7 +398,7 @@ fn cancellation_uses_the_common_error_code() {
 fn byte_ranges_use_utf8_encoded_offsets() {
     let response = analyze(json!({
         "source": { "text": "= 文書\n" },
-        "products": { "symbols": true }
+        "products": ["symbols"]
     }))
     .expect("response");
     assert_eq!(response["symbols"][0]["range"]["end"], 9);
@@ -390,8 +410,11 @@ fn title_visibility_is_independent_from_document_mode_and_structure() {
     for mode in ["fragment", "complete"] {
         let response = analyze(json!({
             "source": { "text": source },
-            "products": { "html": { "documentMode": mode, "renderDocumentTitle": false }, "document": true }
-        })).expect("embedded page");
+            "products": ["html", "document"],
+            "settings": { "html": { "documentMode": mode } },
+            "policy": { "renderDocumentTitle": false }
+        }))
+        .expect("embedded page");
         let html = response["html"].as_str().unwrap();
         if mode == "fragment" {
             assert_eq!(html, "<p>本文です。</p>\n");
@@ -411,7 +434,7 @@ fn title_visibility_is_independent_from_document_mode_and_structure() {
 fn heading_display_titles_share_ids_with_the_toc_without_rendering_html() {
     let source = "= Log\n:book: Book\n\n[#intro]\n== {book} *review* `1` link:https://example.org[Link]\n\n[discrete]\n== _Aside_\n";
     let response = analyze(json!({
-        "source": { "text": source }, "products": { "document": true }
+        "source": { "text": source }, "products": ["document"]
     }))
     .expect("structure");
     assert!(response.get("html").is_none());
@@ -439,7 +462,7 @@ fn attribute_snapshots_use_the_expanded_header_and_preserve_queries() {
         "resources": {
             "documents": { "meta.adoc": ":base: ignored\n:hidden: ignored\n:path: {base}/2025\n:line: soft \\\n  break\n:invalid: {unknown}\n" }
         },
-        "products": { "headerAttributes": true, "finalAttributes": true, "attributeQueries": true }
+        "products": ["headerAttributes", "finalAttributes", "attributeQueries"]
     })).expect("attribute snapshots");
     assert_eq!(
         response["headerAttributes"],
@@ -477,11 +500,146 @@ fn attribute_snapshots_use_the_expanded_header_and_preserve_queries() {
 fn no_header_still_exposes_external_attributes_on_request() {
     let response = analyze(json!({
         "source": { "text": "Body\n\n:late: value\n", "attributes": { "base": "articles" } },
-        "products": { "headerAttributes": true }
+        "products": ["headerAttributes"]
     }))
     .expect("header only");
     assert_eq!(
         response,
         json!({ "headerAttributes": [["base", "articles"]] })
     );
+}
+
+#[test]
+fn parsed_settings_are_sparse_and_do_not_copy_project_data() {
+    let text = r#"{
+        "schemaVersion": 3,
+        "settings": { "html": { "roles": ["memo"], "renderUiMacros": false } },
+        "project": { "attributes": { "private": { "value": "secret" } }, "stylesheetFiles": ["private.css"] }
+    }"#;
+    let parsed = parse_config(text).expect("valid configuration");
+    assert_eq!(
+        serde_json::to_value(parsed).unwrap(),
+        json!({
+            "settings": { "html": { "roles": ["memo"], "renderUiMacros": false } },
+            "projectOnly": ["project.attributes", "project.stylesheetFiles"]
+        })
+    );
+    let empty = parse_config(r#"{"schemaVersion":3}"#).unwrap();
+    assert_eq!(
+        serde_json::to_value(empty).unwrap(),
+        json!({"settings": {}, "projectOnly":[]})
+    );
+}
+
+#[test]
+fn config_failures_are_separate_from_analysis_and_never_echo_values() {
+    for input in [
+        r#"{"schemaVersion":2}"#,
+        r#"{"schemaVersion":3, "schemaVersion":3}"#,
+        r#"{"schemaVersion":3, "project":{"attributes":{"token":{"value":"secret","unset":true}}}}"#,
+        r#"{"schemaVersion":3, "settings":{"html":{"roles":[".secret"]}}}"#,
+        r#"{"schemaVersion":3, "settings":{"lint":{"rules":{"macro-boundary":{},"macro-boundary":{}}}}}"#,
+    ] {
+        let error = parse_config(input).expect_err("invalid config");
+        assert_eq!(error.code, "invalid-config");
+        assert!(!error.message.contains("secret"));
+    }
+    assert_eq!(
+        parse_config(&" ".repeat(adocweave_settings::MAX_CONFIG_BYTES + 1))
+            .unwrap_err()
+            .code,
+        "input-limit-exceeded"
+    );
+}
+
+#[test]
+fn settings_are_checked_even_if_overridden_or_the_product_is_not_requested() {
+    let input = json!({
+        "source": { "text": "Text" },
+        "products": ["diagnostics"],
+        "settings": { "html": { "roles": ["memo", ".bad"] } },
+        "overrides": { "html": { "roles": [] } }
+    });
+    let error = analyze(input).unwrap_err();
+    assert_eq!(error.code, "invalid-request");
+    assert!(
+        error.message.contains("settings.html.roles[1]"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn sparse_overrides_only_affect_the_current_document_and_selected_products() {
+    let config = parse_config(
+        r#"{
+        "schemaVersion": 3,
+        "settings": {
+            "lint": {"rules":{"macro-boundary":{"severity":"error"}}},
+            "html": {"roles":["memo"], "renderUiMacros":true}
+        }
+    }"#,
+    )
+    .unwrap();
+    let mut request = json!({
+        "source": { "text": "[.memo]\n説明です。footnote:[例] kbd:[Alt]\n" },
+        "settings": config.settings,
+        "products": ["diagnostics"]
+    });
+    let original = analyze(request.clone()).unwrap();
+    assert_eq!(original, json!({"diagnostics":[]}));
+    request["products"] = json!(["html", "diagnostics"]);
+    let mut overridden = request.clone();
+    overridden["overrides"] = json!({
+        "lint":{"rules":{"macro-boundary":{"enabled":true}}},
+        "html":{"roles":[], "renderUiMacros":false}
+    });
+    let changed = analyze(overridden).unwrap();
+    assert_eq!(changed["diagnostics"][0]["code"], "macro-boundary");
+    assert_eq!(changed["diagnostics"][0]["severity"], "error");
+    let html = changed["html"].as_str().unwrap();
+    assert!(
+        !html.contains("role-memo") && !html.contains("<kbd"),
+        "{html}"
+    );
+    let unchanged = analyze(request).unwrap();
+    let html = unchanged["html"].as_str().unwrap();
+    assert!(
+        html.contains("role-memo") && html.contains("<kbd"),
+        "{html}"
+    );
+    assert_eq!(unchanged["diagnostics"], json!([]));
+}
+
+#[test]
+fn invalid_requests_identify_the_bad_field_without_echoing_its_value() {
+    let base = json!({"source":{"text":"text"}, "products":["document"]});
+    for (field, value, path) in [
+        (
+            "products",
+            json!({"html":{"stylesheets":[{"kind":"inline","css":"secret"}]}}),
+            "products",
+        ),
+        (
+            "settings",
+            json!({"html":{"renderUiMacros":"secret"}}),
+            "settings.html.renderUiMacros",
+        ),
+        (
+            "overrides",
+            json!({"html":{"roles":[".secret"]}}),
+            "overrides.html.roles[0]",
+        ),
+        (
+            "overrides",
+            json!({"syntaxMode":"secret"}),
+            "overrides.syntaxMode",
+        ),
+    ] {
+        let mut request = base.clone();
+        request[field] = value;
+        let message = analyze_json(&request.to_string()).expect_err("invalid request");
+        assert!(message.contains(path), "{message}");
+        assert!(!message.contains("secret"), "{message}");
+    }
+    assert!(analyze_json(&format!("{base}{{}}")).is_err());
 }

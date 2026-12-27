@@ -116,11 +116,8 @@ import { analyze } from "@adocweave/wasm/direct";
 const result = await analyze({
   source: { id: "main.adoc", text: "= 記録\n\ninclude::part.adoc[]\n" },
   resources: { documents: { "part.adoc": "== 本の *感想*\n" } },
-  products: {
-    html: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
-    document: true,
-    diagnostics: true,
-  },
+  products: ["html", "document", "diagnostics"],
+  policy: { renderDocumentTitle: false, sectionHeadingLevel: "h2" },
 });
 console.log(result.html);
 ----
@@ -128,23 +125,32 @@ console.log(result.html);
 この例では、取り込んだ節を ``h2`` で表示します。文書タイトルは本文から省いても
 ``result.document.title`` に残ります。要求していない ``result.syntax`` はありません。
 
+=== 設定の共用
+
+`parseConfig(text)` に xref:../user-guide/project-configuration.adoc[プロジェクト設定]のJSON原文を渡します。
+設定ファイルの選択と取得は呼び出し側が行います。読み取り結果の `settings` は複数の原稿に再利用できます。
+`projectOnly` は、ローカル環境でだけ使う項目の名前です。たとえば `project.attributes` が含まれていても、
+属性名や値は返りません。ブラウザーに送る設定ファイルには公開できる情報だけを含めてください。
+
 === 要求と応答の対応
 
 * ``source.text`` に原稿を渡します。任意の ``id`` は文書を区別する名前です。``attributes`` は
   外部から固定する値です。文字列で設定し、``null`` で未設定にします。文書IDと属性名に空文字列や
   制御文字は使えません。
-* ``products`` には必要な結果を一つ以上指定します。値は ``true``、または ``html`` と ``diagnostics`` に
-  限り設定オブジェクトです。結果が空配列や ``null`` でも、要求した項目だけが同じ名前で返ります。
-  項目の並び順は保証しません。
+* ``products`` に必要な結果の名前を配列で一つ以上指定します。名前の重複は許可しません。
+  結果が空配列や ``null`` でも、要求した項目だけが同じ名前で返ります。
+* ``settings`` と ``overrides`` は同じ形式です。組み込みの値に ``settings`` を適用し、
+  その要求に限り ``overrides`` で指定した項目を上書きします。設定だけでは結果を要求しません。
 * ``resources`` は外部入力があるときに指定します。取り込む文書は ``documents`` にIDと本文の組で渡します。
-  既定は ``safeMode`` が ``secure``、許可するURIの種類は空、``includes`` は ``expand`` です。
-  ``preserve`` なら取り込み命令を残します。``baseUri`` を渡す場合は絶対URIを使います。
+  ``baseUri`` には絶対URIを使います。
+* ``policy`` に、利用側が許可する操作や出力の条件を指定します。既定は ``safeMode`` が ``secure``、
+  許可するURIの種類は空、``includes`` は ``expand`` です。``preserve`` なら取り込み命令を残します。
 
 [cols="1,3",options="header"]
 |===
 |必要な結果 |指定する項目と使い方
 |本文のHTML
-|``html``。既定は断片です。``documentMode: "complete"`` で完全なHTML文書にします。
+|``html``。既定は断片です。``settings.html`` で ``documentMode`` を ``"complete"`` にすると完全なHTML文書になります。
   `renderUiMacros` でキーやメニューを専用の要素で表示し、`preserveCjkMacroSpace` で和文に続くマクロの
   直前に書いた半角空白を残せます。どちらも既定は `false` です。
   xref:html-contract.adoc[見出し、リンク、スタイルの扱い]を参照してください。
@@ -170,18 +176,18 @@ console.log(result.html);
 xref:server-execution.adoc#render-inputs[変換入力]の範囲はUTF-8にした原稿の先頭を0とし、終端を含めません。
 種類ごとに範囲を昇順で渡します。文字の途中、逆順、範囲外、重複や重なりは拒否します。
 
-``diagnostics.rules`` で原稿の検査規則ごとに有効・無効と重要度を指定します。
+``settings.lint.rules`` で原稿の検査規則ごとに有効・無効と重要度を指定します。
 同じ文書内で参照先が見つからない場合や、参照先の書式が不正な場合に、解析とHTML変換の両方が
 同じ問題を検出しても、解析時の設定に従って一度だけ報告します。
 別文書の解決待ちや脚注内の参照など、HTML変換時にだけ見つかる問題にはこの設定を適用しません。
 
-``maxDiagnostics`` は解析と変換を合わせた返却件数の上限です。0から1,000まで指定でき、既定は1,000です。
+``policy.maxDiagnostics`` は解析と変換を合わせた返却件数の上限です。0から1,000まで指定でき、既定は1,000です。
 診断は原稿の位置順で返します。0を指定してもHTMLは生成され、要求した診断は空配列になります。
 
-``protectedAttributes`` は、原稿で指定した属性が設定値と異なる場合に診断を返します。
+``policy.protectedAttributes`` は、原稿で指定した属性が設定値と異なる場合に診断を返します。
 原稿からの変更を防ぐには ``source.attributes`` で値を固定します。
-``authoredUrls`` による原稿の検査では既定でHTTP、HTTPS、相対URLを許可します。
-出力時には ``html.activeUrls`` が別に適用されます。
+``policy.authoredUrls`` による原稿の検査では既定でHTTP、HTTPS、相対URLを許可します。
+出力時には ``policy.activeUrls`` が別に適用されます。
 
 === 失敗したときの判断
 
@@ -191,9 +197,11 @@ xref:server-execution.adoc#render-inputs[変換入力]の範囲はUTF-8にした
 [cols="2,3",options="header"]
 |===
 |コード |確認すること
+|``invalid-config``
+|``parseConfig`` に渡した設定原文の形式や項目を確認します。
 |``invalid-request``
 |必須項目、未知の項目・規則、値の型、範囲、重複したURIの種類を確認します。
-  ``products`` に ``false`` や ``null`` は指定できません。入れ子の誤りでも要求全体を拒否します。
+  入れ子の誤りでも要求全体を拒否します。
 |``input-limit-exceeded``、``output-limit-exceeded``
 |原稿と外部入力の量、要求した結果の数を減らします。
 |``analysis-failed``
@@ -204,7 +212,7 @@ xref:server-execution.adoc#render-inputs[変換入力]の範囲はUTF-8にした
 |通信形式の不一致、初期化・通信の失敗、WebAssemblyの異常終了です。配備したファイルとバージョンを確認します。
 |===
 
-省略可能な項目は省くか ``undefined`` にします。属性名に対応する値は文字列か ``null`` に限ります。
+指定しない項目はキーごと省きます。属性名に対応する値は文字列か ``null`` に限ります。
 関数、シンボル、循環参照、``NaN``、``Infinity`` は渡せません。どの項目を指定できるかは
 link:../../packages/wasm/protocol.d.mts[生成されたTypeScriptの型]を参照してください。
 
@@ -223,4 +231,4 @@ RustのワークスペースとWebAssemblyパッケージは独立してバー�
 互換性が変わる場合があります。更新時はJavaScript、型宣言、WebAssemblyをそろえ、保存したHTMLや
 索引を作り直します。公開する項目や列挙値を変えるときはRustの型から宣言を再生成し、通信形式の
 バージョンと検査を更新します。Worker内部の通信形式は公開対象外です。
-xref:adr/0042-wasm-public-contract.adoc[設計上の理由]を参照してください。
+xref:adr/0055-shared-settings.adoc[設定と出力を分ける理由]を参照してください。

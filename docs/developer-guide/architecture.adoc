@@ -31,6 +31,10 @@ WebAssemblyとtextlintはメモリ上の原稿をコアに渡します。コア�
 |新しい書式や診断、整形、表示
 |``adocweave-core``。 xref:grammar.adoc[文法]と xref:html-contract.adoc[HTML出力]を確認します。
 
+|設定の形式、値の検証、明示した項目の上書き
+|``adocweave-settings``。CLI、Language Server、WebAssemblyで
+  xref:adr/0055-shared-settings.adoc[同じ設定を使う理由]を確認します。
+
 |設定の探索、ファイルの読込み、対象の選択
 |``adocweave-project``。CLIとLanguage Serverに共通する xref:server-execution.adoc#resource-execution[読込規則]を扱います。
 

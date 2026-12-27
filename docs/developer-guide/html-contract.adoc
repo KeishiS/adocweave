@@ -144,7 +144,7 @@ xref:adr/0054-slide-images.adoc[スライドでの画像の扱い]を参照し�
 ブロックタイトル、IDの順に選びます。
 
 手書きの文献では、Rustの ``RenderPolicy.bibliography_labels`` またはWebAssemblyの
-``products.html.bibliographyLabels`` を ``true`` にすると、``span.bibliography-anchor`` と
+``settings.html.bibliographyLabels`` を ``true`` にすると、``span.bibliography-anchor`` と
 自動参照・引用のリンクに角括弧付きの表示名が入ります。表示名がなければIDを使います。
 本文で指定したリンク文字列や、利用側アプリが組版した引用はそのまま使います。
 既定の ``false`` ではアンカーの中は空です。

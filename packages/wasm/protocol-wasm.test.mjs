@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
 import { PROTOCOL_SCHEMA_VERSION, WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
-import { checkDiagnostics, checkHtmlOptions } from "./check-diagnostics.mjs";
+import { checkConfig, checkDiagnostics, checkHtmlOptions, portableExample } from "./check-diagnostics.mjs";
 import { createDirectAnalyzer } from "./direct.mjs";
 import { articleRequest, renderArticle } from "./example/article.mjs";
 import { analysisPayload } from "./analysis.mjs";
@@ -43,12 +43,12 @@ function wasmError(operation) {
 }
 
 test("generated wasm-bindgen accepts the public request and returns selected products", () => {
-  assert.deepEqual(Object.keys(wasm).sort(), ["analyze", "protocolSchemaVersion"]);
+  assert.deepEqual(Object.keys(wasm).sort(), ["analyze", "parseConfig", "protocolSchemaVersion"]);
   assert.equal(wasm.protocolSchemaVersion(), PROTOCOL_SCHEMA_VERSION);
 
   const response = wasm.analyze({
     source: { text: "= Title\n\nText" },
-    products: { html: true, symbols: true, document: true },
+    products: ["html", "symbols", "document"],
   });
   assert.deepEqual(Object.keys(response).sort(), ["document", "html", "symbols"]);
   assert.match(response.html, /<h1[^>]*>Title<\/h1>/u);
@@ -64,19 +64,35 @@ test("HTML options preserve checklist states, CJK line breaks and diagnostic ran
   await checkHtmlOptions(wasm.analyze);
 });
 
+test("portable settings survive validation, overrides and failed requests", async () => {
+  await checkConfig(wasm);
+});
+
+test("configuration text is valid Unicode and limited by UTF-8 bytes", () => {
+  const json = '{"schemaVersion":3,"project":{"attributes":{"test":{"value":"語"}}}}';
+  const limit = 1_048_576;
+  const text = json + " ".repeat(limit - Buffer.byteLength(json));
+  assert.deepEqual(wasm.parseConfig(text), { settings: {}, projectOnly: ["project.attributes"] });
+  assert.equal(wasmError(() => wasm.parseConfig(text + " ")).code, "input-limit-exceeded");
+  assert.equal(wasmError(() => wasm.parseConfig(json.replace("語", "\ud800"))).code, "invalid-config");
+});
+
 test("generated wasm-bindgen rejects unknown fields and invalid product values", () => {
   for (const request of [
-    { source: { text: "Text", unknown: true }, products: { html: true } },
-    { source: { text: "Text" }, products: { html: true }, unknown: true },
-    { source: { text: "Text" }, products: { hmtl: true } },
-    { source: { text: "Text" }, products: { canonicalAst: false, syntax: true } },
-    { source: { text: "Text" }, products: { html: { sectionHeadingLevel: "h3" } } },
-    { source: { text: "Text" }, products: { html: { renderDocumentTitle: null } } },
-    { source: { text: "Text" }, products: { html: false } },
-    { source: { text: "Text" }, products: { html: null } },
-    { source: { text: "Text", id: null }, products: { html: true } },
-    { source: { text: "Text" }, products: { html: { activeUrls: { unknown: true } } } },
-    { source: { text: "Text" }, products: { html: true }, resources: { unknown: true } },
+    { source: { text: "Text", unknown: true }, products: ["html"] },
+    { source: { text: "Text" }, products: ["html"], unknown: true },
+    { source: { text: "Text" }, products: [] },
+    { source: { text: "Text" }, products: ["hmtl"] },
+    { source: { text: "Text" }, products: [{ html: undefined }] },
+    { source: { text: "Text" }, products: ["html", "html"] },
+    { source: { text: "Text" }, products: ["syntax", "canonicalAst"] },
+    { source: { text: "Text" }, products: { html: true } },
+    { source: { text: "Text", syntaxMode: "strict" }, products: ["html"] },
+    { source: { text: "Text", id: null }, products: ["html"] },
+    { source: { text: "Text" }, products: ["html"], policy: { sectionHeadingLevel: "h3" } },
+    { source: { text: "Text" }, products: ["html"], policy: { renderDocumentTitle: null } },
+    { source: { text: "Text" }, products: ["html"], resources: { safeMode: "secure" } },
+    { source: { text: "Text" }, products: ["html"], resources: { unknown: true } },
   ]) {
     assert.equal(wasmError(() => wasm.analyze(request)).code, "invalid-request");
   }
@@ -114,39 +130,38 @@ test("generated wasm-bindgen rejects unknown fields in every request object", ()
     sourceEnd: 1,
     outcome: { status: "resolved", segments: [{ text: "citation" }] },
   };
-  const request = (products, resources) => ({
-    source: { text: "Text" },
-    products,
-    ...(resources === undefined ? {} : { resources }),
-  });
+  const request = { source: { text: "Text" }, products: ["html"] };
+  const policy = options => ({ ...request, policy: options });
+  const resources = options => ({ ...request, resources: options });
   const cases = [
-    ["AnalyzeRequest", { ...request({ html: true }), ...unknown }],
-    ["SourceInput", { ...request({ html: true }), source: { text: "Text", ...unknown } }],
-    ["ProductRequest", request({ html: true, ...unknown })],
-    ["DiagnosticOptions", request({ diagnostics: { ...unknown } })],
-    ["AuthoredUrlOptions", request({ diagnostics: { authoredUrls: { ...unknown } } })],
-    ["RuleOptions", request({ diagnostics: { rules: { rule: { ...unknown } } } })],
-    ["HtmlOptions", request({ html: { ...unknown } })],
-    ["ActiveUrlOptions", request({ html: { activeUrls: { ...unknown } } })],
-    ["ExternalLinkOptions", request({ html: { externalLinks: { ...unknown } } })],
-    ["SourceLanguageOptions", request({ html: { sourceLanguages: { ...unknown } } })],
-    ["RoleOptions", request({ html: { roles: { ...unknown } } })],
-    ["ResourceCapabilities", request({ html: { resourceCapabilities: { ...unknown } } })],
-    ["Stylesheet.external", request({ html: { stylesheets: [{ kind: "external", url: "https://example.test/a.css", ...unknown }] } })],
-    ["Stylesheet.inline", request({ html: { stylesheets: [{ kind: "inline", css: "", ...unknown }] } })],
-    ["ResourceInput", request({ html: true }, { ...unknown })],
-    ["ResolvedReference", request({ html: true }, { references: [{ ...failedReference, ...unknown }] })],
-    ["ReferenceOutcome.resolved", request({ html: true }, { references: [{ ...resolvedReference, outcome: { ...resolvedReference.outcome, ...unknown } }] })],
-    ["ReferenceOutcome.failed", request({ html: true }, { references: [{ ...failedReference, outcome: { ...failedReference.outcome, ...unknown } }] })],
-    ["ResolvedResource", request({ html: true }, { assets: [{ ...failedAsset, ...unknown }] })],
-    ["ResourceOutcome.resolved", request({ html: true }, { assets: [{ ...resolvedAsset, outcome: { ...resolvedAsset.outcome, ...unknown } }] })],
-    ["ResourceOutcome.failed", request({ html: true }, { assets: [{ ...failedAsset, outcome: { ...failedAsset.outcome, ...unknown } }] })],
-    ["ResolvedCitation", request({ html: true }, { citations: [{ ...failedCitation, ...unknown }] })],
-    ["CitationOutcome.resolved", request({ html: true }, { citations: [{ ...resolvedCitation, outcome: { ...resolvedCitation.outcome, ...unknown } }] })],
-    ["CitationOutcome.failed", request({ html: true }, { citations: [{ ...failedCitation, outcome: { ...failedCitation.outcome, ...unknown } }] })],
-    ["CitationSegment", request({ html: true }, { citations: [{ ...resolvedCitation, outcome: { ...resolvedCitation.outcome, segments: [{ text: "citation", ...unknown }] } }] })],
-    ["GeneratedBibliography", request({ html: true }, { bibliography: { title: "References", entries: [], ...unknown } })],
-    ["GeneratedBibliographyEntry", request({ html: true }, { bibliography: { title: "References", entries: [{ citationKey: "key", text: "entry", ...unknown }] } })],
+    ["AnalyzeRequest", { ...request, ...unknown }],
+    ["SourceInput", { ...request, source: { text: "Text", ...unknown } }],
+    ["Settings", { ...request, settings: unknown }],
+    ["Overrides", { ...request, overrides: unknown }],
+    ["LintSettings", { ...request, settings: { lint: unknown } }],
+    ["RuleSettings", { ...request, settings: { lint: { rules: { "macro-boundary": unknown } } } }],
+    ["HtmlSettings", { ...request, settings: { html: unknown } }],
+    ["Policy", policy(unknown)],
+    ["AuthoredUrlOptions", policy({ authoredUrls: unknown })],
+    ["ActiveUrlOptions", policy({ activeUrls: unknown })],
+    ["ExternalLinkOptions", policy({ externalLinks: unknown })],
+    ["SourceLanguageOptions", policy({ sourceLanguages: unknown })],
+    ["ResourceCapabilities", policy({ resourceCapabilities: unknown })],
+    ["Stylesheet.external", policy({ stylesheets: [{ kind: "external", url: "https://example.test/a.css", ...unknown }] })],
+    ["Stylesheet.inline", policy({ stylesheets: [{ kind: "inline", css: "", ...unknown }] })],
+    ["ResourceInput", resources({ ...unknown })],
+    ["ResolvedReference", resources({ references: [{ ...failedReference, ...unknown }] })],
+    ["ReferenceOutcome.resolved", resources({ references: [{ ...resolvedReference, outcome: { ...resolvedReference.outcome, ...unknown } }] })],
+    ["ReferenceOutcome.failed", resources({ references: [{ ...failedReference, outcome: { ...failedReference.outcome, ...unknown } }] })],
+    ["ResolvedResource", resources({ assets: [{ ...failedAsset, ...unknown }] })],
+    ["ResourceOutcome.resolved", resources({ assets: [{ ...resolvedAsset, outcome: { ...resolvedAsset.outcome, ...unknown } }] })],
+    ["ResourceOutcome.failed", resources({ assets: [{ ...failedAsset, outcome: { ...failedAsset.outcome, ...unknown } }] })],
+    ["ResolvedCitation", resources({ citations: [{ ...failedCitation, ...unknown }] })],
+    ["CitationOutcome.resolved", resources({ citations: [{ ...resolvedCitation, outcome: { ...resolvedCitation.outcome, ...unknown } }] })],
+    ["CitationOutcome.failed", resources({ citations: [{ ...failedCitation, outcome: { ...failedCitation.outcome, ...unknown } }] })],
+    ["CitationSegment", resources({ citations: [{ ...resolvedCitation, outcome: { ...resolvedCitation.outcome, segments: [{ text: "citation", ...unknown }] } }] })],
+    ["GeneratedBibliography", resources({ bibliography: { title: "References", entries: [], ...unknown } })],
+    ["GeneratedBibliographyEntry", resources({ bibliography: { title: "References", entries: [{ citationKey: "key", text: "entry", ...unknown }] } })],
   ];
   for (const [name, value] of cases) {
     assert.equal(wasmError(() => wasm.analyze(value)).code, "invalid-request", name);
@@ -160,7 +175,7 @@ test("generated wasm-bindgen rejects oversized values hidden under unknown field
   };
   const request = {
     source: { text: "Text" },
-    products: { symbols: true },
+    products: ["symbols"],
     resources: {
       references: [{
         sourceStart: 0,
@@ -176,36 +191,50 @@ test("generated wasm-bindgen rejects oversized values hidden under unknown field
 test("generated wasm-bindgen rejects JavaScript-only invalid values", () => {
   for (const text of [Number.NaN, Number.POSITIVE_INFINITY, () => "Text", Symbol("Text")]) {
     assert.equal(wasmError(() => wasm.analyze({
-      source: { text }, products: { html: true },
+      source: { text }, products: ["html"],
     })).code, "invalid-request");
   }
-  const cyclic = { source: { text: "Text" }, products: { html: true } };
+  const cyclic = { source: { text: "Text" }, products: ["html"] };
   cyclic.resources = cyclic;
   assert.equal(wasmError(() => wasm.analyze(cyclic)).code, "invalid-request");
+});
+
+test("configuration objects accept omission but reject explicit undefined for individual settings", () => {
+  const request = { source: { text: "Text" }, products: ["html"] };
+  assert.deepEqual(wasm.analyze({ ...request, settings: undefined, overrides: undefined }), wasm.analyze(request));
+  for (const invalid of [
+    { settings: { html: { roles: undefined } } },
+    { overrides: { lint: { rules: { "macro-boundary": { enabled: undefined } } } } },
+  ]) {
+    assert.equal(wasmError(() => wasm.analyze({ ...request, ...invalid })).code, "invalid-request");
+  }
 });
 
 test("generated wasm-bindgen preserves undefined as omission and rejects null", () => {
   const response = wasm.analyze({
     source: { text: "Text", id: undefined, attributes: undefined },
-    products: { html: true, diagnostics: { protectedAttributes: undefined } },
+    products: ["html", "diagnostics"],
+    policy: { protectedAttributes: undefined },
     resources: { bibliography: null },
   });
   assert.equal(typeof response.html, "string");
   assert.equal(typeof wasm.analyze({
     source: { text: "Text", attributes: { set: "value", unset: null } },
-    products: { diagnostics: { protectedAttributes: { locked: null } } },
+    products: ["diagnostics"],
+    policy: { protectedAttributes: { locked: null } },
   }).diagnostics, "object");
   assert.equal(wasmError(() => wasm.analyze({
-    source: { text: "Text" }, products: { html: true }, resources: null,
+    source: { text: "Text" }, products: ["html"], resources: null,
   })).code, "invalid-request");
   for (const request of [
     {
       source: { text: "Text", attributes: { invalid: undefined } },
-      products: { html: true },
+      products: ["html"],
     },
     {
       source: { text: "Text" },
-      products: { diagnostics: { protectedAttributes: { invalid: undefined } } },
+      products: ["diagnostics"],
+      policy: { protectedAttributes: { invalid: undefined } },
     },
   ]) {
     assert.equal(wasmError(() => wasm.analyze(request)).code, "invalid-request");
@@ -215,13 +244,14 @@ test("generated wasm-bindgen preserves undefined as omission and rejects null", 
 test("generated wasm-bindgen applies null protected attributes", () => {
   const diagnostics = wasm.analyze({
     source: { text: ":locked: changed\n" },
-    products: { diagnostics: { protectedAttributes: { locked: null } } },
+    products: ["diagnostics"],
+    policy: { protectedAttributes: { locked: null } },
   }).diagnostics;
   assert.equal(diagnostics.some(({ code }) => code === "protected-attribute"), true);
 });
 
 test("generated wasm-bindgen aligns omitted render defaults with optional TypeScript fields", () => {
-  const base = { source: { text: "Text" }, products: { html: true } };
+  const base = { source: { text: "Text" }, products: ["html"] };
   const resolvedAsset = (outcome) => ({
     sourceStart: 0, sourceEnd: 1, outcome,
   });
@@ -280,7 +310,7 @@ test("generated wasm-bindgen aligns omitted render defaults with optional TypeSc
 });
 
 test("generated wasm-bindgen accepts only plain data objects and arrays", () => {
-  const valid = { source: { text: "Text" }, products: { symbols: true } };
+  const valid = { source: { text: "Text" }, products: ["symbols"] };
   for (const value of [
     new Date(0),
     new Map(),
@@ -305,7 +335,7 @@ test("generated wasm-bindgen accepts only plain data objects and arrays", () => 
 
   const nullPrototypeRequest = Object.assign(Object.create(null), {
     source: Object.assign(Object.create(null), { text: "Text" }),
-    products: Object.assign(Object.create(null), { symbols: true }),
+    products: ["symbols"],
   });
   assert.deepEqual(wasm.analyze(nullPrototypeRequest).symbols, []);
 
@@ -321,7 +351,7 @@ test("generated wasm-bindgen accepts only plain data objects and arrays", () => 
 
 test("public validation rejects accessors before the actual WASM boundary", () => {
   let getterCalls = 0;
-  const request = { source: { text: "Text" }, products: { symbols: true } };
+  const request = { source: { text: "Text" }, products: ["symbols"] };
   Object.defineProperty(request, "resources", {
     enumerable: true,
     get() {
@@ -339,7 +369,7 @@ test("public validation rejects accessors before the actual WASM boundary", () =
 });
 
 test("generated wasm-bindgen catches every reflection failure as invalid-request", () => {
-  const request = { source: { text: "Text" }, products: { symbols: true } };
+  const request = { source: { text: "Text" }, products: ["symbols"] };
   const revoked = Proxy.revocable(request, {});
   revoked.revoke();
   const cases = [
@@ -358,7 +388,7 @@ test("generated wasm-bindgen catches every reflection failure as invalid-request
 });
 
 test("generated wasm-bindgen snapshots descriptor values without a second Proxy read", () => {
-  const request = { source: { text: "Text" }, products: { symbols: true } };
+  const request = { source: { text: "Text" }, products: ["symbols"] };
   let reads = 0;
   const changing = new Proxy(request, {
     get(target, key, receiver) {
@@ -376,7 +406,7 @@ test("generated wasm-bindgen snapshots descriptor values without a second Proxy 
 test("public snapshot fixes a nested value before a later Proxy descriptor mutates it", () => {
   const source = { text: "Text" };
   let getterCalls = 0;
-  const request = new Proxy({ source, products: { symbols: true } }, {
+  const request = new Proxy({ source, products: ["symbols"] }, {
     getOwnPropertyDescriptor(target, key) {
       if (key === "products") {
         Object.defineProperty(source, "text", {
@@ -396,7 +426,7 @@ test("public snapshot fixes a nested value before a later Proxy descriptor mutat
 });
 
 test("generated wasm-bindgen creates snapshots without inherited setters", () => {
-  const request = { source: { text: "Text" }, products: { symbols: true } };
+  const request = { source: { text: "Text" }, products: ["symbols"] };
   const names = ["source", "value", "writable", "enumerable", "configurable", "get", "set"];
   let setterCalls = 0;
   for (const name of names) {
@@ -420,7 +450,7 @@ test("generated wasm-bindgen creates snapshots without inherited setters", () =>
 
 test("generated wasm-bindgen rejects prototype-like unknown fields without changing identity", () => {
   const request = JSON.parse(
-    '{"source":{"text":"Text"},"products":{"symbols":true},"__proto__":{"large":"value"}}',
+    '{"source":{"text":"Text"},"products":["symbols"],"__proto__":{"large":"value"}}',
   );
   assert.equal(Object.hasOwn(request, "__proto__"), true);
   assert.equal(wasmError(() => wasm.analyze(request)).code, "invalid-request");
@@ -430,19 +460,19 @@ test("generated wasm-bindgen applies boundary limits before sparse arrays and st
   const sparse = new Array(20_001);
   assert.equal(wasmError(() => wasm.analyze({
     source: { text: "Text" },
-    products: { symbols: true },
+    products: ["symbols"],
     resources: { references: sparse },
   })).code, "input-limit-exceeded");
 
   const oversized = "x".repeat(16 * 1024 * 1024 + 1);
   assert.equal(wasmError(() => wasm.analyze({
-    source: { text: oversized }, products: { symbols: true },
+    source: { text: oversized }, products: ["symbols"],
   })).code, "input-limit-exceeded");
 
   const tooManyProperties = {};
   for (let index = 0; index < 20_001; index += 1) tooManyProperties[`key${index}`] = true;
   assert.equal(wasmError(() => wasm.analyze({
-    source: { text: "Text" }, products: { symbols: true }, unknown: tooManyProperties,
+    source: { text: "Text" }, products: ["symbols"], unknown: tooManyProperties,
   })).code, "input-limit-exceeded");
 });
 
@@ -456,7 +486,7 @@ test("reflection errors do not stop a Worker using the same WASM instance", asyn
       if (kind === "ownKeysProxy") {
         request = new Proxy(payload, { ownKeys() { throw new Error("ownKeys failed"); } });
       } else if (kind === "hugeUnknownKey") {
-        request = { source: { text: "Text" }, products: { symbols: true } };
+        request = { source: { text: "Text" }, products: ["symbols"] };
         request["x".repeat(16 * 1024 * 1024)] = true;
       } else if (kind === "changingProxy") {
         let reads = 0;
@@ -503,7 +533,7 @@ test("reflection errors do not stop a Worker using the same WASM instance", asyn
   });
 
   const invalid = await run("ownKeysProxy", {
-    source: { text: "Text" }, products: { symbols: true },
+    source: { text: "Text" }, products: ["symbols"],
   });
   assert.equal(invalid.ok, false);
   assert.equal(invalid.error.code, "invalid-request");
@@ -513,12 +543,12 @@ test("reflection errors do not stop a Worker using the same WASM instance", asyn
   assert.ok(hugeKey.error.message.length < 256);
   assert.ok(hugeKey.rssDelta < 128 * 1024 * 1024);
   const changing = await run("changingProxy", {
-    source: { text: "Text" }, products: { symbols: true },
+    source: { text: "Text" }, products: ["symbols"],
   });
   assert.equal(changing.ok, true);
   assert.deepEqual(changing.value.symbols, []);
   const valid = await run("plain", {
-    source: { text: "Text" }, products: { symbols: true },
+    source: { text: "Text" }, products: ["symbols"],
   });
   assert.equal(valid.ok, true);
   assert.deepEqual(valid.value.symbols, []);
@@ -527,7 +557,7 @@ test("reflection errors do not stop a Worker using the same WASM instance", asyn
 test("generated wasm-bindgen reports UTF-8 byte ranges", () => {
   const response = wasm.analyze({
     source: { text: "= 文書\n" },
-    products: { symbols: true },
+    products: ["symbols"],
   });
   assert.equal(response.symbols[0].range.end, 9);
 });
@@ -538,7 +568,7 @@ test("generated wasm-bindgen enforces external input limits and range conflicts"
   );
   assert.equal(wasmError(() => wasm.analyze({
     source: { text: "Text" },
-    products: { symbols: true },
+    products: ["symbols"],
     resources: { documents },
   })).code, "input-limit-exceeded");
 
@@ -549,15 +579,15 @@ test("generated wasm-bindgen enforces external input limits and range conflicts"
   };
   assert.equal(wasmError(() => wasm.analyze({
     source: { text: "Text" },
-    products: { symbols: true },
+    products: ["symbols"],
     resources: { references: [failed, failed] },
   })).code, "invalid-request");
 });
 
 test("manual bibliography labels opt in without changing the document catalog", () => {
   const text = readFileSync(resolve(repositoryRoot, "fixtures/macros/bibliography-labels.adoc"), "utf8");
-  const render = html => wasm.analyze({ source: { text }, products: { html, document: true } });
-  const original = render(true);
+  const render = html => wasm.analyze({ source: { text }, products: ["html", "document"], settings: { html } });
+  const original = render({});
   const labeled = render({ bibliographyLabels: true });
   assert.deepEqual(render({ bibliographyLabels: false }), original);
   assert.deepEqual(labeled.document, original.document);
@@ -569,7 +599,7 @@ test("manual bibliography labels opt in without changing the document catalog", 
 test("attribute names survive the JavaScript boundary", () => {
   const { headerAttributes, finalAttributes } = wasm.analyze({
     source: { text: ":__proto__: keep\n:constructor: original\n\nText\n\n:constructor: changed\n" },
-    products: { headerAttributes: true, finalAttributes: true },
+    products: ["headerAttributes", "finalAttributes"],
   });
   assert.equal(new Map(headerAttributes).get("__proto__"), "keep");
   assert.equal(new Map(headerAttributes).get("constructor"), "original");
@@ -603,7 +633,7 @@ test("the static article works through both direct and Worker entry points", { t
   });
   const [ready] = await once(worker, "message");
   assert.equal(ready.type, "ready", ready.error?.message);
-  const legacy = { source: articleRequest.source, products: { canonicalAst: true, document: true } };
+  const legacy = { source: articleRequest.source, products: { html: true, diagnostics: true } };
   assert.throws(() => direct.analyze(legacy), { code: "invalid-request" });
   worker.postMessage({ type: "analyze", requestId: 0, payload: legacy });
   const [rejected] = await once(worker, "message");
@@ -614,6 +644,17 @@ test("the static article works through both direct and Worker entry points", { t
   const [reply] = await once(worker, "message");
   assert.equal(reply.type, "result", reply.error?.message);
   assert.deepEqual(reply.result, result);
+
+  const { config, source } = portableExample();
+  const parsed = direct.parseConfig(config);
+  worker.postMessage({ type: "parseConfig", requestId: 2, payload: config });
+  const [configured] = await once(worker, "message");
+  assert.deepEqual(configured, { type: "result", requestId: 2, result: parsed });
+  const request = { source, products: ["html", "diagnostics"] };
+  worker.postMessage({ type: "analyze", requestId: 3, payload: { ...request, settings: parsed.settings } });
+  const [rendered] = await once(worker, "message");
+  assert.equal(rendered.type, "result", rendered.error?.message);
+  assert.deepEqual(rendered.result, direct.analyze({ ...request, settings: configured.result.settings }));
 
   const page = renderArticle(result);
   assert.equal(page.match(/<h1\b/gu)?.length, 1);
@@ -631,7 +672,7 @@ test("the static article works through both direct and Worker entry points", { t
     assert.equal(ids.filter((candidate) => candidate === id).length, 1, id);
   }
 
-  const defaults = direct.analyze({ source: articleRequest.source, products: { html: true } });
+  const defaults = direct.analyze({ source: articleRequest.source, products: ["html"] });
   assert.match(defaults.html, /<h1 class="document-title"/u);
   assert.match(defaults.html, /<h1 id="first">/u);
   assert.match(defaults.html, /Some Author/u);

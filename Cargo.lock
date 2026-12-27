@@ -80,18 +80,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adocweave-settings"
-version = "0.63.0"
-dependencies = [
- "adocweave-core",
- "schemars",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "ts-rs",
-]
-
-[[package]]
 name = "adocweave-textlint"
 version = "0.64.0"
 dependencies = [
@@ -107,10 +95,12 @@ name = "adocweave-wasm"
 version = "0.64.0"
 dependencies = [
  "adocweave-core",
+ "adocweave-settings",
  "js-sys",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "serde_path_to_error",
  "tl",
  "ts-rs",
  "wasm-bindgen",

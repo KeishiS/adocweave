@@ -2,7 +2,7 @@
 
 export type ActiveUrlOptions = { allowedSchemes?: Array<string>, allowAuthoredRelative?: boolean, allowResolvedRelative?: boolean, allowResolvedRootRelative?: boolean, allowDataUris?: boolean, };
 
-export type AnalyzeRequest = { source: SourceInput, products: ProductRequest, resources?: ResourceInput, };
+export type AnalyzeRequest = { source: SourceInput, products: Array<Product>, settings?: Settings, overrides?: Settings, policy?: Policy, resources?: ResourceInput, };
 
 export type AnalyzeResult = { syntax?: string, html?: string, attributeOccurrences?: Array<DocumentAttributeOccurrence>, attributeQueries?: AttributeQueryResult, headerAttributes?: Array<[string, string]>, finalAttributes?: Array<[string, string]>, resourceQueries?: Array<ResourceQuery>, diagnostics?: Array<Diagnostic>, symbols?: Array<DocumentSymbol>, document?: DocumentView | null, };
 
@@ -37,8 +37,6 @@ export type CitationOutcome = { "status": "resolved", segments?: Array<CitationS
 export type CitationSegment = { text: string, anchor?: string, };
 
 export type Diagnostic = { id: string, code: string, severity: Severity, message: string, range: TextRange, related: Array<RelatedInformation>, fixes: Array<Fix>, };
-
-export type DiagnosticOptions = { protectedAttributes?: { [key in string]: string | null }, authoredUrls?: AuthoredUrlOptions, rules?: { [key in string]: RuleOptions }, maxDiagnostics?: number, };
 
 export type DocumentAttributeContinuation = { kind: AttributeValueContinuation, range: TextRange, };
 
@@ -87,11 +85,13 @@ export type GeneratedBibliography = { title: string, entries?: Array<GeneratedBi
 
 export type GeneratedBibliographyEntry = { citationKey: string, text: string, label?: string, number?: number, };
 
-export type HtmlOptions = { documentMode?: DocumentMode, renderDocumentTitle?: boolean, bibliographyLabels?: boolean, renderUiMacros?: boolean, preserveCjkMacroSpace?: boolean, sectionHeadingLevel?: SectionHeadingLevel, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, roles?: RoleOptions, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
+export type HtmlSettings = { documentMode?: DocumentMode, roles?: Array<string>, bibliographyLabels?: boolean, renderUiMacros?: boolean, preserveCjkMacroSpace?: boolean, };
 
 export type IncludeHandling = "expand" | "preserve";
 
 export type IndexEntry = { terms: Array<string>, display: string, occurrences: Array<TextRange>, };
+
+export type LintSettings = { rules?: { [key in string]: RuleSettings }, maxLineLength?: number, maxConsecutiveBlankLines?: number, };
 
 export type MacroForm = "inline" | "block";
 
@@ -103,7 +103,14 @@ export type OrderedList = { sourceRange: TextRange, start: number | null, revers
 
 export type OrderedListStyle = "arabic" | "decimal" | "loweralpha" | "upperalpha" | "lowerroman" | "upperroman" | "lowergreek";
 
-export type ProductRequest = { syntax?: true, html?: true | HtmlOptions, attributeOccurrences?: true, attributeQueries?: true, headerAttributes?: true, finalAttributes?: true, resourceQueries?: true, diagnostics?: true | DiagnosticOptions, symbols?: true, document?: true, };
+/**
+ * Data safe to reuse across documents or workers. Native settings are never copied.
+ */
+export type ParsedConfig = { settings: Settings, projectOnly: Array<string>, };
+
+export type Policy = { safeMode?: SafeMode, allowedSchemes?: Array<string>, includes?: IncludeHandling, protectedAttributes?: { [key in string]: string | null }, authoredUrls?: AuthoredUrlOptions, maxDiagnostics?: number, renderDocumentTitle?: boolean, sectionHeadingLevel?: SectionHeadingLevel, activeUrls?: ActiveUrlOptions, externalLinks?: ExternalLinkOptions, sourceLanguages?: SourceLanguageOptions, unknownRole?: UnknownRole, mathLanguages?: Array<MathLanguage>, unresolvedReferences?: UnresolvedReferencePresentation, resourceCapabilities?: ResourceCapabilities, stylesheets?: Array<Stylesheet>, };
+
+export type Product = "syntax" | "html" | "attributeOccurrences" | "attributeQueries" | "headerAttributes" | "finalAttributes" | "resourceQueries" | "diagnostics" | "symbols" | "document";
 
 export type ReferenceEdge = { sourceId: string | null, sourceRange: TextRange, target: ReferenceKey, resolution: DocumentResolutionOutcome | null, };
 
@@ -131,7 +138,7 @@ export type ResourceCapabilities = { images?: boolean, media?: boolean, };
 
 export type ResourceFailureKind = "missing" | "outside-root" | "scheme-denied" | "permission-denied" | "media-type-unavailable" | "resolver-failure";
 
-export type ResourceInput = { documents?: { [key in string]: string }, baseUri?: string, safeMode?: SafeMode, allowedSchemes?: Array<string>, includes?: IncludeHandling, references?: Array<ResolvedReference>, assets?: Array<ResolvedResource>, citations?: Array<ResolvedCitation>, bibliography?: GeneratedBibliography | null, };
+export type ResourceInput = { documents?: { [key in string]: string }, baseUri?: string, references?: Array<ResolvedReference>, assets?: Array<ResolvedResource>, citations?: Array<ResolvedCitation>, bibliography?: GeneratedBibliography | null, };
 
 export type ResourceOutcome = { "status": "resolved", href: string, mediaType: string, byteLength?: number, } | { "status": "failed", kind: ResourceFailureKind, };
 
@@ -139,9 +146,7 @@ export type ResourcePurpose = "image" | "icon" | "audio" | "video" | "video-post
 
 export type ResourceQuery = { purpose: ResourcePurpose, form: MacroForm, ownerRange: TextRange, range: TextRange, targetRange: TextRange, target: string, };
 
-export type RoleOptions = { allowed?: Array<string>, unknown?: UnknownRole, };
-
-export type RuleOptions = { enabled?: boolean, severity?: Severity, };
+export type RuleSettings = { enabled?: boolean, severity?: Severity, };
 
 export type SafeMode = "unsafe" | "server" | "safe" | "secure";
 
@@ -155,11 +160,13 @@ export type SectionHeadingLevel = "h1" | "h2";
 
 export type SectionKind = "document-title" | "part" | "section" | "appendix" | "discrete";
 
-export type Severity = "error" | "warning" | "information" | "hint";
+export type Settings = { syntaxMode?: SyntaxMode, lint?: LintSettings, html?: HtmlSettings, };
+
+export type Severity = "warning" | "error" | "information" | "hint";
 
 export type SourceBlock = { sourceRange: TextRange, contentRange: TextRange, title: DocumentText | null, languageRange: TextRange | null, language: string | null, lineNumbers: boolean, startLine: number | null, source: string, caption: string | null, };
 
-export type SourceInput = { text: string, id?: string, attributes?: { [key in string]: string | null }, syntaxMode?: SyntaxMode, };
+export type SourceInput = { text: string, id?: string, attributes?: { [key in string]: string | null }, };
 
 export type SourceLanguageOptions = { allowed?: Array<string>, unknown?: UnknownSourceLanguage, };
 

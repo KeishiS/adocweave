@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.58.0] - 2026-12-27
+
+### Breaking changes and migration
+
+- Install matching declarations, Worker and WASM files. The public schema is 22 and the Worker protocol is 4.
+- Request results by name, for example `products: ["html", "diagnostics"]`. Empty arrays, duplicates, unknown names and the old object form are invalid.
+- Use `await parseConfig(text)` in Node.js or `await client.parseConfig(text)` in the browser to validate a version 3 JSON project file. Pass the returned `settings` to `analyze`. The `projectOnly` list identifies settings that require the native project. No files or URLs are opened.
+- Move `source.syntaxMode` to `settings.syntaxMode`, rule settings to `settings.lint.rules` and shared HTML options to `settings.html`. Move `roles.allowed` to `settings.html.roles`. Use `overrides` for per-request changes. Set `enabled: true` explicitly to enable a disabled rule. Invalid role names are rejected.
+- Move `maxDiagnostics`, `authoredUrls`, `protectedAttributes`, the old `resources` access controls and host-specific HTML options to `policy`. Use `policy.unknownRole` for the previous `roles.unknown`. The response still contains only the requested results.
+
 ## [0.57.0] - 2026-12-27
 
 ### Main changes

@@ -27,6 +27,7 @@ async function checkPage(page, url, text) {
 
   const article = page.frameLocator("iframe");
   await article.locator("h1").filter({ hasText: "読書記録" }).waitFor();
+  await article.locator("kbd").filter({ hasText: "Ctrl+C" }).waitFor();
   assert.deepEqual(await article.locator("h2").allTextContents(), ["本の 感想", "本の 感想"]);
   for (const id of ["first", "second"]) {
     await article.locator('.toc a[href="#' + id + '"]').click();
@@ -57,7 +58,8 @@ export async function checkWebApp(consumer, installed) {
   run("check");
   run("build", "--", "--base", base);
   const dist = join(consumer, "dist");
-  const check = () => withStaticSite(dist, base, (page, url) => checkPage(page, url, articleRequest.source.text));
+  const text = articleRequest.source.text + "\n操作は kbd:[Ctrl+C]。";
+  const check = () => withStaticSite(dist, base, (page, url) => checkPage(page, url, text));
   await check();
 
   // A fresh browser must catch an incomplete production deployment.

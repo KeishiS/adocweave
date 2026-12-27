@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use adocweave_core::output::diagnostics::{
     Applicability as CoreApplicability, Diagnostic as CoreDiagnostic, INVALID_CROSS_REFERENCE,
-    Severity as CoreSeverity, UNRESOLVED_CROSS_REFERENCE, sort_diagnostics,
+    UNRESOLVED_CROSS_REFERENCE, sort_diagnostics,
 };
 use adocweave_core::output::projection::{
     self, BlockPresentationKind as CoreBlockPresentationKind, FormulaKind as CoreFormulaKind,
@@ -20,8 +20,8 @@ use adocweave_core::semantic::{
     SectionKind as CoreSectionKind, SymbolKind as CoreSymbolKind, TocEntry as CoreTocEntry,
 };
 
+use crate::MathLanguage;
 use crate::response_wire::*;
-use crate::{MathLanguage, Severity};
 
 pub(crate) fn wasm_syntax(analysis: &adocweave_core::Analysis) -> String {
     let mut output = analysis.syntax().snapshot();
@@ -86,12 +86,7 @@ pub(crate) fn wasm_diagnostics(
         .map(|diagnostic| Diagnostic {
             id: diagnostic.id.as_str().to_owned(),
             code: diagnostic.code.as_str().to_owned(),
-            severity: match diagnostic.severity {
-                CoreSeverity::Error => Severity::Error,
-                CoreSeverity::Warning => Severity::Warning,
-                CoreSeverity::Information => Severity::Information,
-                CoreSeverity::Hint => Severity::Hint,
-            },
+            severity: diagnostic.severity.into(),
             message: diagnostic.message,
             range: wasm_text_range(diagnostic.range),
             related: diagnostic

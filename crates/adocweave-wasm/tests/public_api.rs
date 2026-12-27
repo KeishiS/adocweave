@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use adocweave_wasm::{
     ActiveUrlOptions, AnalyzeRequest, AuthoredUrlOptions, CitationOutcome, CitationSegment,
-    DiagnosticOptions, ExternalLinkOptions, GeneratedBibliography, GeneratedBibliographyEntry,
-    HtmlOptions, ProductRequest, ReferenceNotice, ReferenceOutcome, ResolvedCitation,
+    ExternalLinkOptions, GeneratedBibliography, GeneratedBibliographyEntry, HtmlSettings,
+    LintSettings, Policy, Product, ReferenceNotice, ReferenceOutcome, ResolvedCitation,
     ResolvedReference, ResolvedResource, ResourceCapabilities, ResourceInput, ResourceOutcome,
-    RoleOptions, RuleOptions, SectionHeadingLevel, SourceInput, SourceLanguageOptions, Stylesheet,
+    RuleSettings, SectionHeadingLevel, Settings, SourceInput, SourceLanguageOptions, Stylesheet,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -30,20 +30,42 @@ fn public_request_types_are_constructible_with_struct_literals() {
         allowed: Some(vec!["rust".to_owned()]),
         unknown: None,
     };
-    let roles = RoleOptions {
-        allowed: Some(vec!["note".to_owned()]),
-        unknown: None,
-    };
     let resource_capabilities = ResourceCapabilities {
         images: Some(true),
         media: Some(false),
     };
-    let html = HtmlOptions {
-        document_mode: None,
+    let settings = Settings {
+        syntax_mode: None,
+        html: Some(HtmlSettings {
+            document_mode: None,
+            roles: Some(vec!["note".to_owned()]),
+            bibliography_labels: Some(true),
+            render_ui_macros: Some(true),
+            preserve_cjk_macro_space: Some(false),
+        }),
+        lint: Some(LintSettings {
+            rules: Some(BTreeMap::from([(
+                "macro-boundary".to_owned(),
+                RuleSettings {
+                    enabled: Some(true),
+                    severity: None,
+                },
+            )])),
+            max_line_length: None,
+            max_consecutive_blank_lines: None,
+        }),
+    };
+    let policy = Policy {
+        safe_mode: None,
+        allowed_schemes: Some(vec!["https".to_owned()]),
+        includes: None,
+        protected_attributes: Some(BTreeMap::new()),
+        authored_urls: Some(AuthoredUrlOptions {
+            allowed_schemes: Some(vec!["https".to_owned()]),
+            allow_relative: Some(false),
+        }),
+        max_diagnostics: Some(10),
         render_document_title: Some(false),
-        bibliography_labels: Some(true),
-        render_ui_macros: Some(true),
-        preserve_cjk_macro_space: Some(false),
         section_heading_level: Some(SectionHeadingLevel::H2),
         active_urls: Some(ActiveUrlOptions {
             allowed_schemes: Some(vec!["https".to_owned()]),
@@ -57,7 +79,7 @@ fn public_request_types_are_constructible_with_struct_literals() {
             noreferrer: Some(true),
         }),
         source_languages: Some(source_languages),
-        roles: Some(roles),
+        unknown_role: None,
         math_languages: None,
         unresolved_references: None,
         resource_capabilities: Some(resource_capabilities),
@@ -65,33 +87,13 @@ fn public_request_types_are_constructible_with_struct_literals() {
             css: "p { color: black; }".to_owned(),
         }]),
     };
-    let diagnostics = DiagnosticOptions {
-        protected_attributes: Some(BTreeMap::new()),
-        authored_urls: Some(AuthoredUrlOptions {
-            allowed_schemes: Some(vec!["https".to_owned()]),
-            allow_relative: Some(false),
-        }),
-        rules: Some(BTreeMap::from([(
-            "example-rule".to_owned(),
-            RuleOptions {
-                enabled: Some(true),
-                severity: None,
-            },
-        )])),
-        max_diagnostics: Some(10),
-    };
-    let products = ProductRequest {
-        syntax: Some(()),
-        html: Some(html),
-        attribute_occurrences: None,
-        attribute_queries: None,
-        header_attributes: Some(()),
-        final_attributes: Some(()),
-        resource_queries: None,
-        diagnostics: Some(diagnostics),
-        symbols: None,
-        document: None,
-    };
+    let products = vec![
+        Product::Syntax,
+        Product::Html,
+        Product::HeaderAttributes,
+        Product::FinalAttributes,
+        Product::Diagnostics,
+    ];
 
     let references = vec![ResolvedReference {
         source_start: 0,
@@ -136,9 +138,6 @@ fn public_request_types_are_constructible_with_struct_literals() {
             "Chapter".to_owned(),
         )])),
         base_uri: None,
-        safe_mode: None,
-        allowed_schemes: Some(vec!["https".to_owned()]),
-        includes: None,
         references: Some(references),
         assets: Some(assets),
         citations: Some(citations),
@@ -149,16 +148,26 @@ fn public_request_types_are_constructible_with_struct_literals() {
             text: "Text".to_owned(),
             id: Some("main.adoc".to_owned()),
             attributes: Some(BTreeMap::new()),
-            syntax_mode: None,
         },
         products,
+        settings: Some(settings),
+        overrides: None,
+        policy: Some(policy),
         resources: Some(resources),
     };
 
     assert_eq!(request.source.text, "Text");
     let serialized = serde_json::to_value(&request).expect("serialize public request hierarchy");
-    assert_eq!(serialized["products"]["syntax"], true);
-    assert!(serialized["products"].get("document").is_none());
+    assert_eq!(
+        serialized["products"],
+        serde_json::json!([
+            "syntax",
+            "html",
+            "headerAttributes",
+            "finalAttributes",
+            "diagnostics"
+        ])
+    );
     assert!(!contains_null(&serialized));
     let decoded: AnalyzeRequest =
         serde_json::from_value(serialized).expect("deserialize public request hierarchy");
@@ -175,31 +184,30 @@ fn contains_null(value: &serde_json::Value) -> bool {
 }
 
 #[test]
-fn request_serialization_uses_true_omission_defaults_and_bibliography_null() {
-    let products = ProductRequest {
-        syntax: Some(()),
-        html: Some(HtmlOptions::default()),
-        diagnostics: Some(DiagnosticOptions::default()),
-        ..ProductRequest::default()
-    };
+fn request_serialization_uses_omission_defaults_and_bibliography_null() {
+    let products = vec![Product::Syntax, Product::Html, Product::Diagnostics];
     let resources = ResourceInput::default();
     let request = AnalyzeRequest {
         source: SourceInput {
             text: "Text".to_owned(),
             id: None,
             attributes: None,
-            syntax_mode: None,
         },
         products,
+        settings: None,
+        overrides: None,
+        policy: None,
         resources: Some(resources),
     };
     let value = serde_json::to_value(&request).expect("serialize request");
-    assert_eq!(value["products"]["syntax"], true);
-    assert_eq!(value["products"]["html"], serde_json::json!({}));
-    assert_eq!(value["products"]["diagnostics"], serde_json::json!({}));
-    assert_eq!(value["resources"]["bibliography"], serde_json::Value::Null);
-    assert_eq!(value["source"], serde_json::json!({ "text": "Text" }));
-    assert!(value["products"].get("document").is_none());
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "source": { "text": "Text" },
+            "products": ["syntax", "html", "diagnostics"],
+            "resources": { "bibliography": null }
+        })
+    );
     assert_eq!(
         serde_json::from_value::<AnalyzeRequest>(value).expect("round-trip request"),
         request
@@ -306,7 +314,6 @@ fn attribute_maps_serialize_string_and_null_values_and_round_trip() {
         text: "Text".to_owned(),
         id: None,
         attributes: Some(attributes.clone()),
-        syntax_mode: None,
     };
     let source_json = serde_json::to_value(&source).expect("serialize source attributes");
     assert_eq!(
@@ -318,19 +325,17 @@ fn attribute_maps_serialize_string_and_null_values_and_round_trip() {
         source
     );
 
-    let diagnostics = DiagnosticOptions {
+    let policy = Policy {
         protected_attributes: Some(attributes),
-        ..DiagnosticOptions::default()
+        ..Policy::default()
     };
-    let diagnostics_json =
-        serde_json::to_value(&diagnostics).expect("serialize protected attributes");
+    let policy_json = serde_json::to_value(&policy).expect("serialize protected attributes");
     assert_eq!(
-        diagnostics_json["protectedAttributes"],
+        policy_json["protectedAttributes"],
         serde_json::json!({ "set": "value", "unset": null })
     );
     assert_eq!(
-        serde_json::from_value::<DiagnosticOptions>(diagnostics_json)
-            .expect("deserialize protected attributes"),
-        diagnostics
+        serde_json::from_value::<Policy>(policy_json).expect("deserialize protected attributes"),
+        policy
     );
 }
