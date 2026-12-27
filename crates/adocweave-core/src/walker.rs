@@ -1,4 +1,4 @@
-//! Shared immutable traversal of the output-independent semantic tree.
+//! Shared traversal of the output-independent semantic tree.
 
 use std::ops::ControlFlow;
 
@@ -7,6 +7,7 @@ use crate::block_model::{
     AstBlock, AstDocument, BlockMetadata, BlockTitle, ElementAttribute, ExplicitAnchor, ListBlock,
     ListItem, MetadataValue,
 };
+use crate::cancellation::CancellationCheckpoint;
 use crate::inline_model::Inline;
 
 #[derive(Clone, Copy, Debug)]
@@ -97,160 +98,28 @@ pub(crate) fn try_walk_block_slice<'document, Break>(
     try_walk_blocks(blocks, &mut visitor)
 }
 
-pub(crate) trait BlockVisitorMut {
-    fn visit_block(&mut self, block: &mut AstBlock);
-
-    fn visit_list(&mut self, _list: &mut ListBlock) {}
+/// Mutable passes see each block before its children. Inline passes own
+/// recursion within a sequence, since they may replace the inline nodes.
+pub(crate) enum MutableNode<'a> {
+    Block(&'a mut AstBlock),
+    List(&'a mut ListBlock),
+    Inlines(&'a mut [Inline]),
 }
 
-impl<F> BlockVisitorMut for F
-where
-    F: FnMut(&mut AstBlock),
-{
-    fn visit_block(&mut self, block: &mut AstBlock) {
-        self(block);
-    }
-}
-
-pub(crate) fn walk_blocks_mut_cancellable(
+pub(crate) fn walk_mut(
     blocks: &mut [AstBlock],
-    visitor: &mut impl BlockVisitorMut,
-    checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
-) -> Result<(), ()> {
-    struct BlockAdapter<'visitor, Visitor>(&'visitor mut Visitor);
-
-    impl<Visitor: BlockVisitorMut> SemanticVisitorMut for BlockAdapter<'_, Visitor> {
-        fn visit_block(&mut self, block: &mut AstBlock) {
-            self.0.visit_block(block);
-        }
-
-        fn visit_list(&mut self, list: &mut ListBlock) {
-            self.0.visit_list(list);
-        }
-    }
-
-    walk_semantic_mut_cancellable(blocks, &mut BlockAdapter(visitor), checkpoint)
-}
-
-pub(crate) fn walk_inline_sequences_mut_cancellable(
-    blocks: &mut [AstBlock],
-    visitor: &mut impl FnMut(
-        &mut [Inline],
-        &mut crate::cancellation::CancellationCheckpoint<'_>,
-    ) -> Result<(), ()>,
-    checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
-) -> Result<(), ()> {
-    fn walk_list(
-        list: &mut ListBlock,
-        visitor: &mut impl FnMut(
-            &mut [Inline],
-            &mut crate::cancellation::CancellationCheckpoint<'_>,
-        ) -> Result<(), ()>,
-        checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
-    ) -> Result<(), ()> {
-        for item in &mut list.items {
-            if checkpoint.is_cancelled() {
-                return Err(());
-            }
-            for term in &mut item.terms {
-                visitor(&mut term.inlines, checkpoint)?;
-            }
-            visitor(&mut item.inlines, checkpoint)?;
-            for child in &mut item.children {
-                walk_list(child, visitor, checkpoint)?;
-            }
-            walk_blocks(&mut item.continuations, visitor, checkpoint)?;
-        }
-        Ok(())
-    }
-
-    fn walk_blocks(
-        blocks: &mut [AstBlock],
-        visitor: &mut impl FnMut(
-            &mut [Inline],
-            &mut crate::cancellation::CancellationCheckpoint<'_>,
-        ) -> Result<(), ()>,
-        checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
-    ) -> Result<(), ()> {
-        for block in blocks {
-            if checkpoint.is_cancelled() {
-                return Err(());
-            }
-            if let Some(title) = &mut block.metadata_mut().title {
-                visitor(&mut title.inlines, checkpoint)?;
-            }
-            match block {
-                AstBlock::Heading(heading) => visitor(&mut heading.inlines, checkpoint)?,
-                AstBlock::Paragraph(paragraph) => visitor(&mut paragraph.inlines, checkpoint)?,
-                AstBlock::List(list) => walk_list(list, visitor, checkpoint)?,
-                AstBlock::Delimited(block) => match &mut block.content {
-                    crate::block_model::DelimitedContent::Compound(children) => {
-                        walk_blocks(children, visitor, checkpoint)?;
-                    }
-                    crate::block_model::DelimitedContent::Table(table) => {
-                        for row in &mut table.rows {
-                            if checkpoint.is_cancelled() {
-                                return Err(());
-                            }
-                            for cell in &mut row.cells {
-                                if checkpoint.is_cancelled() {
-                                    return Err(());
-                                }
-                                match &mut cell.content {
-                                    crate::table::TableCellContent::Inlines(inlines) => {
-                                        visitor(inlines, checkpoint)?;
-                                    }
-                                    crate::table::TableCellContent::AsciiDoc(children) => {
-                                        walk_blocks(children, visitor, checkpoint)?;
-                                    }
-                                    crate::table::TableCellContent::Verbatim(_) => {}
-                                }
-                            }
-                        }
-                    }
-                    crate::block_model::DelimitedContent::Verbatim(_)
-                    | crate::block_model::DelimitedContent::Passthrough(_) => {}
-                },
-                AstBlock::LiteralParagraph(_)
-                | AstBlock::Break(_)
-                | AstBlock::Verbatim(_)
-                | AstBlock::Math(_)
-                | AstBlock::Unsupported(_) => {}
-            }
-        }
-        Ok(())
-    }
-
-    walk_blocks(blocks, visitor, checkpoint)
-}
-
-/// Mutable counterpart of the immutable child topology.
-///
-/// Adapters select the mutable node categories they need, while this function
-/// owns the structural recursion for lists, continuations, compound blocks,
-/// tables, AsciiDoc cells, and inline-bearing fields.
-trait SemanticVisitorMut {
-    fn visit_block(&mut self, _block: &mut AstBlock) {}
-
-    fn visit_list(&mut self, _list: &mut ListBlock) {}
-
-    fn visit_inline_sequence(&mut self, _inlines: &mut Vec<Inline>) {}
-}
-
-fn walk_semantic_mut_cancellable(
-    blocks: &mut [AstBlock],
-    visitor: &mut impl SemanticVisitorMut,
-    checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
+    visitor: &mut impl FnMut(MutableNode<'_>, &mut CancellationCheckpoint<'_>) -> Result<(), ()>,
+    checkpoint: &mut CancellationCheckpoint<'_>,
 ) -> Result<(), ()> {
     fn walk_list_mut(
         list: &mut ListBlock,
-        visitor: &mut impl SemanticVisitorMut,
-        checkpoint: &mut crate::cancellation::CancellationCheckpoint<'_>,
+        visitor: &mut impl FnMut(MutableNode<'_>, &mut CancellationCheckpoint<'_>) -> Result<(), ()>,
+        checkpoint: &mut CancellationCheckpoint<'_>,
     ) -> Result<(), ()> {
         if checkpoint.is_cancelled() {
             return Err(());
         }
-        visitor.visit_list(list);
+        visitor(MutableNode::List(list), checkpoint)?;
         for item in &mut list.items {
             if checkpoint.is_cancelled() {
                 return Err(());
@@ -259,13 +128,13 @@ fn walk_semantic_mut_cancellable(
                 if checkpoint.is_cancelled() {
                     return Err(());
                 }
-                visitor.visit_inline_sequence(&mut term.inlines);
+                visitor(MutableNode::Inlines(&mut term.inlines), checkpoint)?;
             }
-            visitor.visit_inline_sequence(&mut item.inlines);
+            visitor(MutableNode::Inlines(&mut item.inlines), checkpoint)?;
             for child in &mut item.children {
                 walk_list_mut(child, visitor, checkpoint)?;
             }
-            walk_semantic_mut_cancellable(&mut item.continuations, visitor, checkpoint)?;
+            walk_mut(&mut item.continuations, visitor, checkpoint)?;
         }
         Ok(())
     }
@@ -274,17 +143,21 @@ fn walk_semantic_mut_cancellable(
         if checkpoint.is_cancelled() {
             return Err(());
         }
-        visitor.visit_block(block);
+        visitor(MutableNode::Block(block), checkpoint)?;
         if let Some(title) = &mut block.metadata_mut().title {
-            visitor.visit_inline_sequence(&mut title.inlines);
+            visitor(MutableNode::Inlines(&mut title.inlines), checkpoint)?;
         }
         match block {
-            AstBlock::Heading(heading) => visitor.visit_inline_sequence(&mut heading.inlines),
-            AstBlock::Paragraph(paragraph) => visitor.visit_inline_sequence(&mut paragraph.inlines),
+            AstBlock::Heading(heading) => {
+                visitor(MutableNode::Inlines(&mut heading.inlines), checkpoint)?
+            }
+            AstBlock::Paragraph(paragraph) => {
+                visitor(MutableNode::Inlines(&mut paragraph.inlines), checkpoint)?
+            }
             AstBlock::List(list) => walk_list_mut(list, visitor, checkpoint)?,
             AstBlock::Delimited(block) => match &mut block.content {
                 crate::block_model::DelimitedContent::Compound(children) => {
-                    walk_semantic_mut_cancellable(children, visitor, checkpoint)?;
+                    walk_mut(children, visitor, checkpoint)?;
                 }
                 crate::block_model::DelimitedContent::Table(table) => {
                     for row in &mut table.rows {
@@ -297,10 +170,10 @@ fn walk_semantic_mut_cancellable(
                             }
                             match &mut cell.content {
                                 crate::table::TableCellContent::Inlines(inlines) => {
-                                    visitor.visit_inline_sequence(inlines);
+                                    visitor(MutableNode::Inlines(inlines), checkpoint)?;
                                 }
                                 crate::table::TableCellContent::AsciiDoc(children) => {
-                                    walk_semantic_mut_cancellable(children, visitor, checkpoint)?;
+                                    walk_mut(children, visitor, checkpoint)?;
                                 }
                                 crate::table::TableCellContent::Verbatim(_) => {}
                             }
@@ -476,8 +349,8 @@ mod tests {
     use std::ops::ControlFlow;
 
     use super::{
-        SemanticNode, SemanticVisitorMut, try_walk_ast, try_walk_block_slice, walk, walk_ast,
-        walk_block_slice, walk_semantic_mut_cancellable,
+        MutableNode, SemanticNode, try_walk_ast, try_walk_block_slice, walk, walk_ast,
+        walk_block_slice, walk_inlines, walk_mut,
     };
     use crate::{block_model::AstBlock, inline_model::Inline};
 
@@ -909,50 +782,54 @@ mod tests {
             _ => {}
         });
 
-        #[derive(Default)]
-        struct Events(Vec<(&'static str, crate::source::TextRange)>);
-        impl SemanticVisitorMut for Events {
-            fn visit_block(&mut self, block: &mut AstBlock) {
-                self.0.push(("block", block.range()));
-            }
-
-            fn visit_list(&mut self, list: &mut crate::block_model::ListBlock) {
-                self.0.push(("list", list.range));
-            }
-
-            fn visit_inline_sequence(&mut self, inlines: &mut Vec<Inline>) {
-                fn collect(
-                    inlines: &[Inline],
-                    output: &mut Vec<(&'static str, crate::source::TextRange)>,
-                ) {
-                    for inline in inlines {
-                        output.push(("inline", inline.range()));
-                        match inline {
-                            Inline::Styled { children, .. } => collect(children, output),
-                            Inline::Link(link) => collect(&link.label, output),
-                            Inline::Reference(reference) => collect(&reference.label, output),
-                            Inline::Macro(_)
-                            | Inline::Text(_)
-                            | Inline::Literal { .. }
-                            | Inline::AttributeReference { .. }
-                            | Inline::HardBreak { .. }
-                            | Inline::Passthrough { .. }
-                            | Inline::Formula(_) => {}
-                        }
-                    }
-                }
-                collect(inlines, &mut self.0);
-            }
-        }
-        let mut mutable = Events::default();
-        walk_semantic_mut_cancellable(
+        let mut mutable = Vec::new();
+        walk_mut(
             &mut parsed.ast.blocks,
-            &mut mutable,
+            &mut |node, _| {
+                match node {
+                    MutableNode::Block(block) => mutable.push(("block", block.range())),
+                    MutableNode::List(list) => mutable.push(("list", list.range)),
+                    MutableNode::Inlines(inlines) => walk_inlines(inlines, |node| {
+                        if let SemanticNode::Inline(inline) = node {
+                            mutable.push(("inline", inline.range()));
+                        }
+                    }),
+                }
+                Ok(())
+            },
             &mut crate::cancellation::CancellationCheckpoint::new(&crate::core::NeverCancel),
         )
-        .expect("NeverCancel cannot cancel mutable walking");
+        .unwrap();
+        assert_eq!(immutable, mutable);
+    }
 
-        assert_eq!(immutable, mutable.0);
+    #[test]
+    fn mutable_walk_stops_immediately_when_a_nested_pass_cancels() {
+        let mut parsed = crate::parser::parse(
+            "* parent
+** child
+
+After.
+",
+        )
+        .unwrap();
+        let mut lists = 0;
+        let result = walk_mut(
+            &mut parsed.ast.blocks,
+            &mut |node, _| {
+                assert!(lists < 2, "visited a node after cancellation");
+                if matches!(node, MutableNode::List(_)) {
+                    lists += 1;
+                    if lists == 2 {
+                        return Err(());
+                    }
+                }
+                Ok(())
+            },
+            &mut crate::cancellation::CancellationCheckpoint::new(&crate::core::NeverCancel),
+        );
+        assert_eq!(result, Err(()));
+        assert_eq!(lists, 2);
     }
 
     #[test]

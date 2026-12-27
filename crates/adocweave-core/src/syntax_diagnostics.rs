@@ -8,6 +8,7 @@ use crate::block_model::{
 use crate::inline_model::{InlineProblem, InlineProblemKind};
 use crate::source::TextRange;
 use crate::syntax::{SyntaxFix, SyntaxIssue, SyntaxIssueClass};
+use crate::walker::{MutableNode, walk_mut};
 
 pub(crate) fn collect_and_clear_cancellable(
     blocks: &mut [AstBlock],
@@ -33,36 +34,15 @@ pub(crate) fn collect_and_clear_cancellable(
             message,
         ));
     }
-    struct IssueCollector<'output, 'cancellation> {
-        output: &'output mut Vec<SyntaxIssue>,
-        checkpoint: crate::cancellation::CancellationCheckpoint<'cancellation>,
-        cancelled: bool,
-    }
-    impl crate::walker::BlockVisitorMut for IssueCollector<'_, '_> {
-        fn visit_block(&mut self, block: &mut AstBlock) {
-            if self.cancelled {
-                return;
-            }
-            self.cancelled = block_issues(block, self.output, &mut self.checkpoint).is_err();
-        }
-
-        fn visit_list(&mut self, list: &mut ListBlock) {
-            if self.cancelled {
-                return;
-            }
-            self.cancelled = list_issues(list, self.output, &mut self.checkpoint).is_err();
-        }
-    }
-    let cancellation = checkpoint.cancellation();
-    let mut collector = IssueCollector {
-        output: &mut output,
-        checkpoint: crate::cancellation::CancellationCheckpoint::new(cancellation),
-        cancelled: false,
-    };
-    crate::walker::walk_blocks_mut_cancellable(blocks, &mut collector, checkpoint)?;
-    if collector.cancelled {
-        return Err(());
-    }
+    walk_mut(
+        blocks,
+        &mut |node, checkpoint| match node {
+            MutableNode::Block(block) => block_issues(block, &mut output, checkpoint),
+            MutableNode::List(list) => list_issues(list, &mut output, checkpoint),
+            MutableNode::Inlines(_) => Ok(()),
+        },
+        checkpoint,
+    )?;
     Ok(output)
 }
 
