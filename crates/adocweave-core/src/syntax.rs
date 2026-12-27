@@ -467,7 +467,7 @@ fn append_tokens(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::cancellation::tests::CancelAfter;
 
     use super::{SyntaxIssueClass, SyntaxKind, SyntaxNode, SyntaxTree};
     use crate::source::SourceDocument;
@@ -475,14 +475,6 @@ mod tests {
 
     #[test]
     fn syntax_materialization_cancels_at_a_bounded_node_checkpoint() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl crate::core::CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let source = "line\n".repeat(crate::cancellation::CHECKPOINT_INTERVAL * 2);
         let document = SourceDocument::new(&source).expect("source");
         let blocks = document
@@ -490,7 +482,7 @@ mod tests {
             .iter()
             .map(|line| SyntaxNode::leaf(SyntaxKind::Paragraph, line.full_range()))
             .collect();
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
 
         let result = SyntaxTree::from_blocks_cancellable(
             document,
@@ -503,7 +495,7 @@ mod tests {
             result,
             Err(super::SyntaxTreeBuildFailure::Cancelled)
         ));
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 
     #[test]

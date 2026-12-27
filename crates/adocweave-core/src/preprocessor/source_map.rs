@@ -338,7 +338,7 @@ fn text_range(start: usize, end: usize) -> TextRange {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::cancellation::tests::CancelAfter;
 
     use super::*;
 
@@ -352,14 +352,6 @@ mod tests {
 
     #[test]
     fn projection_cancels_while_crossing_many_source_map_segments() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl crate::core::CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let segment_count = crate::cancellation::CHECKPOINT_INTERVAL * 2;
         let source_map = (0..segment_count)
             .map(|offset| SourceMapSegment {
@@ -378,7 +370,7 @@ mod tests {
             Vec::new(),
         )
         .expect("source map");
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
         let mut checkpoint = crate::cancellation::CancellationCheckpoint::new(&cancellation);
 
         assert_eq!(
@@ -388,19 +380,11 @@ mod tests {
             ),
             Err(())
         );
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 
     #[test]
     fn source_map_final_validation_is_cancellable() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl crate::core::CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let segment_count = crate::cancellation::CHECKPOINT_INTERVAL * 2;
         let mut builder = SourceMapBuilder::new(segment_count as u32, segment_count as u32);
         for offset in 0..segment_count {
@@ -413,14 +397,14 @@ mod tests {
                 )
                 .expect("segment");
         }
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
         let mut checkpoint = crate::cancellation::CancellationCheckpoint::new(&cancellation);
 
         assert_eq!(
             builder.finish_cancellable(Vec::new(), Vec::new(), &mut checkpoint),
             Err(SourceMapFinishError::Cancelled)
         );
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 
     #[test]

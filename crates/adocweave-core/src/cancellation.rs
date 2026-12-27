@@ -53,28 +53,44 @@ pub(crate) fn sort_by_cancellable<T>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 
-    struct CountChecks(AtomicUsize);
+    /// Allow the first n checks so a test can cancel an operation already in progress.
+    pub(crate) struct CancelAfter {
+        allowed: usize,
+        checks: AtomicUsize,
+    }
 
-    impl CancellationCheck for CountChecks {
+    impl CancelAfter {
+        pub(crate) fn new(allowed: usize) -> Self {
+            Self {
+                allowed,
+                checks: AtomicUsize::new(0),
+            }
+        }
+
+        pub(crate) fn assert_stopped_on_cancellation(&self) {
+            assert_eq!(self.checks.load(Ordering::Relaxed), self.allowed + 1);
+        }
+    }
+
+    impl CancellationCheck for CancelAfter {
         fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed);
-            false
+            self.checks.fetch_add(1, Ordering::Relaxed) >= self.allowed
         }
     }
 
     #[test]
     fn checkpoint_interval_is_deterministic() {
-        let cancellation = CountChecks(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
         let mut checkpoint = CancellationCheckpoint::new(&cancellation);
-        for _ in 0..=CHECKPOINT_INTERVAL {
+        for _ in 0..CHECKPOINT_INTERVAL {
             assert!(!checkpoint.is_cancelled());
         }
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        assert!(checkpoint.is_cancelled());
     }
 
     #[test]
@@ -111,19 +127,11 @@ mod tests {
 
     #[test]
     fn cancellable_sort_observes_cancellation_before_sorting() {
-        struct AlwaysCancel;
-
-        impl CancellationCheck for AlwaysCancel {
-            fn is_cancelled(&self) -> bool {
-                true
-            }
-        }
-
         let mut values = vec![3_usize, 1, 2];
         let result = sort_by_cancellable(
             &mut values,
             &mut Ord::cmp,
-            &mut CancellationCheckpoint::new(&AlwaysCancel),
+            &mut CancellationCheckpoint::new(&CancelAfter::new(0)),
         );
 
         assert_eq!(result, Err(()));

@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::cancellation::tests::CancelAfter;
 use std::{cell::Cell, ops::ControlFlow};
 
 use super::{
@@ -7,7 +7,7 @@ use super::{
     LintError, LintRuleId, MACRO_BOUNDARY, PROTECTED_ATTRIBUTE, RuleSettings, TRAILING_WHITESPACE,
     UNUSED_ATTRIBUTE, lint, lint_analysis, lint_rule, lint_with_analysis_limits, text_range,
 };
-use crate::core::{AnalysisOptions, CancellationCheck, Engine};
+use crate::core::{AnalysisOptions, Engine};
 use crate::diagnostic::{Applicability, RelatedInformation, Severity, TextEdit};
 
 /// A defect inside a lint rule must not end the calling process.
@@ -83,37 +83,21 @@ fn a_defective_rule_loses_its_fix_rather_than_the_whole_run() {
 
 #[test]
 fn linting_cancels_at_a_bounded_line_checkpoint() {
-    struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-    impl CancellationCheck for CancelAfterFirstCheckpoint {
-        fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed) >= 1
-        }
-    }
-
     let source = "paragraph\n".repeat(crate::cancellation::CHECKPOINT_INTERVAL * 3);
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze(&source)
         .expect("analysis");
-    let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+    let cancellation = CancelAfter::new(1);
 
     let error = lint_analysis(&analysis, &LintConfig::default(), &cancellation)
         .expect_err("linting should be cancelled");
 
     assert_eq!(error, LintError::Cancelled);
-    assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]
 fn attribute_lint_checks_cancellation_inside_binding_reference_indexing() {
-    struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-    impl CancellationCheck for CancelAfterFirstCheckpoint {
-        fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed) >= 1
-        }
-    }
-
     let mut source = String::new();
     for index in 0..160 {
         source.push_str(&format!(":attribute-{index}: value\n"));
@@ -126,7 +110,7 @@ fn attribute_lint_checks_cancellation_inside_binding_reference_indexing() {
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze(&source)
         .expect("analysis");
-    let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+    let cancellation = CancelAfter::new(1);
     let config = LintConfig::default();
     let mut sink = LintDiagnosticSink::new_cancellable(&config, &cancellation);
 
@@ -136,26 +120,18 @@ fn attribute_lint_checks_cancellation_inside_binding_reference_indexing() {
     );
 
     assert!(sink.cancelled);
-    assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]
 fn reference_target_index_construction_is_cancellable() {
-    struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-    impl CancellationCheck for CancelAfterFirstCheckpoint {
-        fn is_cancelled(&self) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed) >= 1
-        }
-    }
-
     let source = (0..crate::cancellation::CHECKPOINT_INTERVAL * 2)
         .map(|index| format!("[[target-{index}]]\nparagraph\n\n"))
         .collect::<String>();
     let analysis = Engine::new(AnalysisOptions::default())
         .analyze(&source)
         .expect("analysis");
-    let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+    let cancellation = CancelAfter::new(1);
     let config = LintConfig::default();
     let mut sink = LintDiagnosticSink::new_cancellable(&config, &cancellation);
 
@@ -165,7 +141,7 @@ fn reference_target_index_construction_is_cancellable() {
     );
 
     assert!(sink.cancelled);
-    assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+    cancellation.assert_stopped_on_cancellation();
 }
 
 #[test]
@@ -1596,22 +1572,20 @@ fn lists_report_structure_and_offer_a_safe_separator_fix() {
 }
 
 #[test]
-fn unknown_reference_schemes_have_no_note_specific_semantics_by_default() {
-    let diagnostics = lint("xref:note:not-a-uuid[label]", &LintConfig::default()).expect("lint");
-
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code.as_str() != "invalid-note-uuid")
-    );
-}
-
-#[test]
-fn note_reference_incomplete_fixture_recovers_without_panicking() {
-    let source = include_str!("../../../../fixtures/references/incomplete-note.adoc");
-    let parsed = crate::parser::parse(source).expect("parse");
-
-    assert_eq!(parsed.ast.blocks().len(), 1);
+fn unknown_reference_schemes_accept_opaque_locators() {
+    let analysis = Engine::new(AnalysisOptions::default())
+        .analyze("xref:note:not-a-uuid[label]")
+        .expect("scheme-based reference");
+    let queries = analysis.reference_queries();
+    let [query] = queries.as_slice() else {
+        panic!("expected one reference query");
+    };
+    assert!(matches!(
+        &query.target,
+        crate::reference::ReferenceKey::Scheme { scheme, locator, .. }
+            if scheme == "note" && locator == "not-a-uuid"
+    ));
+    assert!(analysis.diagnostics().is_empty());
 }
 
 #[test]

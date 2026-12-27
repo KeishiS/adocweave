@@ -422,7 +422,7 @@ impl ResolvedDocument {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::cancellation::tests::CancelAfter;
 
     use super::DocumentFacts;
 
@@ -455,19 +455,11 @@ mod tests {
 
     #[test]
     fn document_facts_build_cancels_during_the_semantic_walk() {
-        struct CancelAfterFirstCheckpoint(AtomicUsize);
-
-        impl crate::core::CancellationCheck for CancelAfterFirstCheckpoint {
-            fn is_cancelled(&self) -> bool {
-                self.0.fetch_add(1, Ordering::Relaxed) >= 1
-            }
-        }
-
         let source = (0..crate::cancellation::CHECKPOINT_INTERVAL * 2)
             .map(|index| format!("https://example.com/{index}[link]\n\n"))
             .collect::<String>();
         let parsed = crate::parser::parse(&source).expect("parse");
-        let cancellation = CancelAfterFirstCheckpoint(AtomicUsize::new(0));
+        let cancellation = CancelAfter::new(1);
 
         let result = DocumentFacts::build(
             &parsed.ast,
@@ -477,6 +469,6 @@ mod tests {
         );
 
         assert_eq!(result, Err(()));
-        assert_eq!(cancellation.0.load(Ordering::Relaxed), 2);
+        cancellation.assert_stopped_on_cancellation();
     }
 }
