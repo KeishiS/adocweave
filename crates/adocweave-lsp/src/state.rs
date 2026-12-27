@@ -3,8 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[cfg(test)]
-use adocweave_core::AnalysisResult;
 use adocweave_core::preprocess::{AnalysisProjection, PreprocessedDocument};
 use adocweave_core::text::TextRange;
 use adocweave_core::{Analysis, CancellationCheck, CancellationToken, DocumentRevision, SourceId};
@@ -96,13 +94,6 @@ pub struct AdoptedAnalysis {
     pub sources: Arc<ProjectSourceIndex>,
     pub problem: Option<ProjectProblem>,
     pub published_diagnostic_uris: BTreeSet<String>,
-}
-
-#[cfg(test)]
-impl DocumentState {
-    pub fn analysis(&self) -> Option<&Analysis> {
-        self.view.as_ref().map(|view| view.primary.as_ref())
-    }
 }
 
 impl DocumentState {
@@ -303,47 +294,6 @@ impl DocumentStore {
         current.cancellation = snapshot.cancellation.clone();
     }
 
-    #[cfg(test)]
-    pub fn adopt(
-        &mut self,
-        snapshot: &ProjectAnalysisSnapshot,
-        result: AnalysisResult,
-    ) -> Adoption {
-        self.adopt_with_format(
-            snapshot,
-            result,
-            adocweave_core::output::formatter::FormatConfig::default(),
-        )
-    }
-
-    #[cfg(test)]
-    pub fn adopt_with_format(
-        &mut self,
-        snapshot: &ProjectAnalysisSnapshot,
-        result: AnalysisResult,
-        format: adocweave_core::output::formatter::FormatConfig,
-    ) -> Adoption {
-        let Some(document) = self.documents.get(&snapshot.uri) else {
-            return Adoption::Closed;
-        };
-        if !result.is_current(
-            &document.document_input.revision,
-            snapshot.cancellation.as_ref(),
-        ) {
-            return Adoption::Stale;
-        }
-        let document = Arc::make_mut(&mut self.documents)
-            .get_mut(&snapshot.uri)
-            .expect("document existence checked");
-        document.view = Some(Arc::new(DocumentView {
-            primary: Arc::new(result.analysis),
-            expanded: None,
-            format,
-            sources: Arc::new(ProjectSourceIndex::default()),
-        }));
-        Adoption::Adopted
-    }
-
     /// Confirms the document for `job` still exists and its revision has not
     /// been superseded or cancelled, returning the terminal [`Adoption`] on
     /// failure.
@@ -433,18 +383,22 @@ impl DocumentStore {
 
 #[cfg(test)]
 mod tests {
-    use adocweave_core::{CancellationCheck, NeverCancel};
+    use adocweave_core::{CancellationCheck, Engine};
 
-    use super::{Adoption, DocumentStore, ProjectAnalysisSnapshot};
+    use super::{AdoptedAnalysis, Adoption, DocumentStore, ProjectAnalysisSnapshot};
 
-    fn analyze(snapshot: &ProjectAnalysisSnapshot) -> adocweave_core::AnalysisResult {
-        adocweave_core::AnalysisRequest {
-            revision: snapshot.document_input.revision.clone(),
-            source: snapshot.document_input.source.clone(),
-            options: Default::default(),
+    fn analyzed(snapshot: &ProjectAnalysisSnapshot) -> AdoptedAnalysis {
+        let analysis = Engine::new(Default::default())
+            .analyze(&snapshot.document_input.source)
+            .expect("analysis");
+        AdoptedAnalysis {
+            primary: Some(analysis),
+            expanded: None,
+            format: Default::default(),
+            sources: Default::default(),
+            problem: None,
+            published_diagnostic_uris: Default::default(),
         }
-        .analyze(&NeverCancel)
-        .expect("analysis")
     }
 
     #[test]
@@ -457,8 +411,14 @@ mod tests {
 
         assert!(old.cancellation.is_cancelled());
         assert!(!new.cancellation.is_cancelled());
-        assert_eq!(store.adopt(&old, analyze(&old)), Adoption::Stale);
-        assert_eq!(store.adopt(&new, analyze(&new)), Adoption::Adopted);
+        assert_eq!(
+            store.complete_analysis(&old, analyzed(&old)),
+            Adoption::Stale
+        );
+        assert_eq!(
+            store.complete_analysis(&new, analyzed(&new)),
+            Adoption::Adopted
+        );
         let snapshot = store.snapshot("file:///a.adoc").expect("snapshot");
         assert_eq!(snapshot.revision.version, 2);
         assert_eq!(
@@ -476,7 +436,10 @@ mod tests {
 
         assert!(store.close("file:///a.adoc"));
         assert!(job.cancellation.is_cancelled());
-        assert_eq!(store.adopt(&job, analyze(&job)), Adoption::Closed);
+        assert_eq!(
+            store.complete_analysis(&job, analyzed(&job)),
+            Adoption::Closed
+        );
         assert!(store.snapshot("file:///a.adoc").is_none());
     }
 
@@ -490,19 +453,29 @@ mod tests {
 
         assert!(first.cancellation.is_cancelled());
         assert!(second.cancellation.is_cancelled());
+        assert_eq!(
+            store.complete_analysis(&first, analyzed(&first)),
+            Adoption::Stale
+        );
     }
 
     #[test]
     fn cloned_store_is_an_owned_copy_on_write_snapshot() {
         let mut store = DocumentStore::default();
         let first = store.begin_open("file:///a.adoc".to_owned(), 1, "= Old".to_owned());
-        assert_eq!(store.adopt(&first, analyze(&first)), Adoption::Adopted);
+        assert_eq!(
+            store.complete_analysis(&first, analyzed(&first)),
+            Adoption::Adopted
+        );
         let snapshot = store.clone();
 
         let second = store
             .begin_change("file:///a.adoc", 2, "= New".to_owned())
             .expect("new generation");
-        assert_eq!(store.adopt(&second, analyze(&second)), Adoption::Adopted);
+        assert_eq!(
+            store.complete_analysis(&second, analyzed(&second)),
+            Adoption::Adopted
+        );
 
         assert_eq!(
             snapshot

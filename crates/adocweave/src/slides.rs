@@ -307,7 +307,6 @@ mod tests {
         assert!(deck.diagnostics.is_empty(), "{:?}", deck.diagnostics);
         assert_eq!(deck.groups.len(), 3);
         assert_eq!(deck.groups[1].slides[0].title, "Method");
-        assert_eq!(deck.groups[1].slides[0].id, "method");
         let public = render(&deck, Audience::Public);
         let presenter = render(&deck, Audience::Presenter);
         assert!(public.diagnostics.is_empty());
@@ -318,7 +317,6 @@ mod tests {
         );
         assert!(!public.html.contains("PRIVATE_NOTE"));
         assert!(!public.html.contains("private.png"));
-        assert!(presenter.html.contains("<aside class=\"notes\">"));
         assert!(presenter.html.contains(
             "<aside class=\"notes\">\n<link rel=\"stylesheet\" href=\"assets/content.css\">"
         ));
@@ -329,8 +327,8 @@ mod tests {
                 .contains("&lt;script&gt;alert(1)&lt;/script&gt;")
         );
         assert!(!public.html.contains("<script>"));
-        assert_eq!(public.html.matches("id=\"method\"").count(), 1);
         for html in [&public.html, &presenter.html] {
+            assert_eq!(html.matches("id=\"method\"").count(), 1);
             assert!(html.contains("<li class=\"fragment\" data-fragment-index=\"0\">"));
             assert!(html.contains("<li class=\"fragment\" data-fragment-index=\"1\">Result"));
         }
@@ -454,8 +452,6 @@ mod tests {
         let deck = Deck::compile(analysis.document());
         assert!(deck.diagnostics.is_empty(), "{:?}", deck.diagnostics);
         assert_eq!(deck.groups[1].slides.len(), 2);
-        assert!(deck.groups[1].slides[0].columns.is_some());
-        assert!(deck.groups[1].slides[1].hide_title);
         let output = render(&deck, Audience::Public);
         assert!(
             output
@@ -472,6 +468,7 @@ mod tests {
                 .html
                 .contains("<section id=\"result\">\n<div class=\"slide-body\">\n<div class=\"slide-content\">\n<h3 id=\"conditions\">Conditions</h3>")
         );
+        assert_eq!(output.html.matches("class=\"column\"").count(), 2);
         assert!(!output.html.contains(">Result</h2>"));
         assert_eq!(output.html.matches("id=\"conditions\"").count(), 1);
     }

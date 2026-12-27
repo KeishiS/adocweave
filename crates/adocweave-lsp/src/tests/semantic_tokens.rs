@@ -1,20 +1,38 @@
 use super::*;
 
+fn token_data(service: &Session, document: &lsp::Url) -> Value {
+    let tokens = service
+        .semantic_tokens(document)
+        .expect("semantic tokens")
+        .expect("full semantic tokens");
+    serde_json::to_value(tokens).expect("serialize")["data"].take()
+}
+
 #[test]
-fn semantic_tokens_are_sorted_and_delta_encoded_from_the_analysis() {
+fn semantic_tokens_are_sorted_deduplicated_and_delta_encoded() {
     let project = TestProject::new();
     let mut service = Session::default();
     open_reference_workspace(&mut service, &project);
-    let tokens = service
-        .semantic_tokens(&project.uri("a.adoc"))
-        .expect("semantic tokens")
-        .expect("tokens");
-    let value = serde_json::to_value(tokens).expect("serialize");
-    let data = value["data"].as_array().expect("data");
+    assert_eq!(
+        token_data(&service, &project.uri("a.adoc")),
+        json!([
+            0, 2, 6, 1, 0, // [[target]]
+            3, 6, 6, 0, 0, // <<target>>
+            0, 18, 12, 0, 0, // xref:b.adoc#other
+            1, 0, 19, 0, 0, // https://example.com
+        ])
+    );
+}
 
-    assert!(!data.is_empty());
-    assert_eq!(data.len() % 5, 0);
-    assert_eq!(data[0], 0);
+#[test]
+fn missing_snapshot_has_an_empty_semantic_token_response() {
+    let project = TestProject::new();
+    let mut service = Session::default();
+    initialize(&mut service, &["utf-16"]);
+    assert_eq!(
+        token_data(&service, &project.uri("not-open.adoc")),
+        json!([])
+    );
 }
 
 #[test]
@@ -25,14 +43,8 @@ fn semantic_tokens_split_multiline_inline_ranges_at_crlf_boundaries() {
         initialize(&mut service, &[encoding]);
         let document_uri = project.open(&mut service, "multiline.adoc", 1, "``a😀\r\nb``");
 
-        let tokens = service
-            .semantic_tokens(&document_uri)
-            .expect("semantic tokens")
-            .expect("tokens");
-        let value = serde_json::to_value(tokens).expect("serialize");
-
         assert_eq!(
-            value["data"],
+            token_data(&service, &document_uri),
             json!([0, 2, first_length, 0, 0, 1, 0, 1, 0, 0])
         );
     }
@@ -50,13 +62,7 @@ fn semantic_tokens_leave_syntactic_headings_to_editor_grammars() {
         "= Document\n\n== Section\n",
     );
 
-    let tokens = service
-        .semantic_tokens(&document_uri)
-        .expect("semantic tokens")
-        .expect("tokens");
-    let value = serde_json::to_value(tokens).expect("serialize");
-
-    assert_eq!(value["data"], json!([]));
+    assert_eq!(token_data(&service, &document_uri), json!([]));
 }
 
 #[test]
@@ -70,14 +76,8 @@ https://example.com:99999[Invalid port]\n";
         initialize(&mut service, &[encoding]);
         let document = project.open(&mut service, "external-link-tokens.adoc", 1, source);
 
-        let tokens = service
-            .semantic_tokens(&document)
-            .expect("semantic tokens")
-            .expect("tokens");
-        let value = serde_json::to_value(tokens).expect("serialize");
-
         assert_eq!(
-            value["data"],
+            token_data(&service, &document),
             json!([0, expected_start, 24, 0, 0, 1, 0, 19, 0, 0, 1, 0, 25, 0, 0]),
             "{encoding}"
         );

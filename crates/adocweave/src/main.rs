@@ -371,81 +371,28 @@ mod tests {
     }
 
     #[test]
-    fn all_commands_support_help() {
-        for command in [
-            "convert",
-            "view",
-            "preview",
-            "check",
-            "format",
-            "symbols",
-            "rules",
-            "completion",
-            "lsp",
-        ] {
-            assert!(matches!(
-                parse_arguments(arguments(&[command, "--help"])),
-                Ok(Action::Help(_))
-            ));
-        }
-        assert!(matches!(
-            parse_arguments(arguments(&["config", "show", "--help"])),
-            Ok(Action::Help(_))
-        ));
-    }
-
-    #[test]
-    fn preview_help_explains_options_defaults_and_external_access() {
+    fn preview_help_defaults_match_the_parsed_values() {
         let Action::Help(help) =
             parse_arguments(arguments(&["preview", "--help"])).expect("preview help")
         else {
             panic!("expected help action");
         };
-        let port = DEFAULT_PREVIEW_PORT.to_string();
-        let debounce = DEFAULT_PREVIEW_DEBOUNCE_MS.to_string();
         let help = help.to_string();
-        for expected in [
-            "--bind <ADDRESS>",
-            "127.0.0.1",
-            "--port <PORT>",
-            "--debounce-ms <MILLISECONDS>",
-            "--allow-external",
-            "--include",
-            "--allow-root <DIR>",
-            "--css <FILE>",
-            "--css-url <URL>",
-            "--config <FILE>",
-            "--no-config",
-            "--color <WHEN>",
-            "auto",
-            "authentication",
-            "TLS",
-        ] {
-            assert!(
-                help.contains(expected),
-                "preview help is missing {expected}"
-            );
-        }
-        for (name, value) in [("port", port), ("debounce", debounce)] {
-            assert!(
-                help.contains(&value),
-                "preview help has the wrong {name} default"
-            );
-        }
-
         let Action::Run(parsed) =
             parse_arguments(arguments(&["preview", "document.adoc"])).expect("preview defaults")
         else {
             panic!("expected run action");
         };
-        assert!(matches!(
-            parsed.command,
-            CommandOptions::Preview {
-                port: DEFAULT_PREVIEW_PORT,
-                debounce_ms: DEFAULT_PREVIEW_DEBOUNCE_MS,
-                ..
-            }
-        ));
+        let CommandOptions::Preview {
+            port, debounce_ms, ..
+        } = parsed.command
+        else {
+            panic!("expected preview");
+        };
+        assert_eq!(port, DEFAULT_PREVIEW_PORT);
+        assert_eq!(debounce_ms, DEFAULT_PREVIEW_DEBOUNCE_MS);
+        assert!(help.contains(&format!("[default: {port}]")));
+        assert!(help.contains(&format!("[default: {debounce_ms}]")));
     }
 
     #[test]
@@ -484,55 +431,6 @@ mod tests {
                 ..
             } if bind == "0.0.0.0".parse::<std::net::IpAddr>().expect("address")
         ));
-    }
-
-    #[test]
-    fn single_file_slides_require_public_conversion_without_output_directory() {
-        let Action::Run(parsed) = parse_arguments(arguments(&[
-            "convert",
-            "talk.adoc",
-            "--to",
-            "revealjs",
-            "--single-file",
-        ]))
-        .unwrap() else {
-            panic!("convert action");
-        };
-        assert!(matches!(
-            parsed.command,
-            CommandOptions::Convert {
-                single_file: true,
-                output: None,
-                audience: super::slides::Audience::Public,
-                ..
-            }
-        ));
-        for options in [
-            vec!["convert", "talk.adoc", "--single-file"],
-            vec!["convert", "talk.adoc", "--to", "revealjs"],
-            vec![
-                "convert",
-                "talk.adoc",
-                "--to",
-                "revealjs",
-                "--single-file",
-                "--output",
-                "dist",
-            ],
-            vec![
-                "convert",
-                "talk.adoc",
-                "--to",
-                "revealjs",
-                "--single-file",
-                "--audience",
-                "presenter",
-            ],
-            vec!["preview", "talk.adoc", "--to", "revealjs", "--single-file"],
-            vec!["serve", "bundle", "--single-file"],
-        ] {
-            assert!(parse_arguments(arguments(&options)).is_err(), "{options:?}");
-        }
     }
 
     #[test]

@@ -352,9 +352,24 @@ mod tests {
         };
         let html = package(u32::MAX).unwrap();
         assert!(html.contains(body));
-        assert!(html.contains("id=\"adocweave-license-1_\""));
+        let mut ids = std::collections::BTreeSet::from(["adocweave-license-1"]);
+        for notice in html.split("<pre id=\"").skip(1) {
+            let (id, _) = notice.split_once('"').expect("notice ID");
+            assert!(
+                !id.is_empty() && ids.insert(id),
+                "invalid or duplicate notice ID: {id}"
+            );
+        }
         assert!(html.contains("&#10;License &lt;script&gt; &amp; text&#13;&#10;"));
-        assert!(html.contains("href=\"#adocweave-license-4\" data-slides-license"));
+        let (before_link, _) = html
+            .split_once("\" data-slides-license")
+            .expect("citation license link");
+        let (_, id) = before_link
+            .rsplit_once("href=\"#")
+            .expect("local license target");
+        assert!(html.contains(&format!(
+            "<h2>licenses/citations-license.txt</h2><pre id=\"{id}\">"
+        )));
         assert!(html.contains("&lt;script&gt;Copyright &amp; citation&lt;/script&gt;"));
         assert!(!html.contains("</style><script>bad()"));
         assert!(!html.contains("src=\"assets/"));
