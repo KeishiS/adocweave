@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use adocweave_core::output::diagnostics as diagnostic;
-use adocweave_core::preprocess::SourceOrigin;
+use adocweave_core::preprocess::{ProjectedDiagnostic, SourceOrigin};
 use adocweave_core::text::{PositionEncoding, SourceDocument};
 
 use crate::check_output::{
@@ -10,9 +10,12 @@ use crate::check_output::{
 };
 use crate::{diagnostic_json, local_target};
 
+pub(crate) mod xref;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Options {
     pub(crate) slides: bool,
+    pub(crate) check_xref_anchors: bool,
     pub(crate) format: DiagnosticFormat,
     pub(crate) fail_on: FailOn,
     pub(crate) summary: bool,
@@ -30,11 +33,10 @@ pub(crate) enum Error {
 pub(crate) fn process_project(
     analysis: &adocweave_project::ProjectExpandedAnalysis,
     check: &Options,
-    slide_checks: &mut adocweave_project::slides::Diagnostics,
+    additional: &[ProjectedDiagnostic],
     sources: &BTreeMap<adocweave_core::SourceId, ProjectSourceView<'_>>,
 ) -> Result<CheckOutcome, Error> {
-    let slides = slide_checks.check(&analysis.preprocessed, check.slides);
-    let diagnostics = || analysis.source_mapping.diagnostics.iter().chain(&slides);
+    let diagnostics = || analysis.source_mapping.diagnostics.iter().chain(additional);
     let source_view = |source_id: Option<&adocweave_core::SourceId>| {
         let source_id = source_id.or_else(|| analysis.preprocessed.analysis.source_id());
         source_id

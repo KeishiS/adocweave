@@ -494,6 +494,10 @@ struct CheckArgs {
     )]
     project_root: Option<PathBuf>,
 
+    /// Check xref anchors in other AsciiDoc files selected by this command.
+    #[arg(long, requires = "project_root")]
+    check_xref_anchors: bool,
+
     #[command(flatten)]
     include: IncludeArgs,
     #[command(flatten)]
@@ -845,6 +849,7 @@ fn check_action(command: CheckArgs) -> Result<Action, CliError> {
     run_action(Arguments {
         command: CommandOptions::Check(CheckOptions {
             slides: command.target.is_some(),
+            check_xref_anchors: command.check_xref_anchors,
             format,
             fail_on: command.fail_on,
             summary: command.summary,
