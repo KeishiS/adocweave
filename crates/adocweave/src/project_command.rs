@@ -14,7 +14,7 @@ use adocweave_project::{
 
 use crate::arguments::{Arguments, ColorChoice, CommandOptions, ConvertTarget};
 use crate::check_output::{DiagnosticFormat, FailOn, ProjectSourceView};
-use crate::cli_error::{CliError, format_error};
+use crate::cli_error::CliError;
 use crate::commands;
 use crate::exit_code::CliExitCode;
 use crate::file_workflow::{PendingWrite, WriteOutcome, apply_file_writes, colorize_lines};
@@ -422,15 +422,16 @@ fn run_format(
             "format --write requires file inputs".to_owned(),
         ));
     }
-    if targets.len() > 1 && !options.supports_multiple_inputs() {
+    let files = targets.len();
+    if files > 1 && !options.batch_mode() {
         return Err(CliError::Usage(
             "multiple format inputs require --check, --write, or --diff".to_owned(),
         ));
     }
-    if targets.len() == 1
-        && (targets[0].path.is_none() || (!options.check && !options.write && !options.diff))
-    {
-        let target = &targets[0];
+
+    let mut batch = commands::format::BatchWorkflow::new(options);
+    let mut writes = Vec::new();
+    for target in targets {
         let source = target
             .source
             .as_deref()
@@ -441,92 +442,54 @@ fn run_format(
         let config =
             commands::format::project_format_config(options, source, &target.config.config);
         let formatted =
-            commands::format::process_analysis(analysis, &config).map_err(format_error)?;
-        if options.check && formatted != source {
-            return Err(CliError::FormattingRequired);
+            commands::format::process_analysis(analysis, &config).map_err(CliError::Position)?;
+
+        if files == 1 && (target.path.is_none() || !options.batch_mode()) {
+            if options.check && formatted != source {
+                return Err(CliError::FormattingRequired);
+            }
+            if !options.check {
+                print_output(finish_output(formatted)?)?;
+            }
+            return Ok(CliExitCode::Success);
         }
-        if !options.check {
-            print_output(finish_output(formatted)?)?;
+        let path = target.path.as_deref().ok_or_else(|| target_error(target))?;
+        if let Some(replacement) = batch.record(path, source, formatted) {
+            writes.push(pending_write(
+                path,
+                replacement.into_bytes(),
+                target.write.take(),
+            )?);
         }
-        return Ok(CliExitCode::Success);
     }
-    let mut workflow = commands::format::BatchWorkflow::new(options, targets.len());
-    for target in targets.iter_mut() {
-        let path = target.path.as_ref().ok_or_else(|| target_error(target))?;
-        let source = target
-            .source
-            .as_deref()
-            .ok_or_else(|| target_error(target))?;
-        let ProjectAnalysis::Format(analysis) = target_analysis(target)? else {
-            unreachable!("format requests the original analysis");
-        };
-        let config =
-            commands::format::project_format_config(options, source, &target.config.config);
-        let formatted =
-            commands::format::process_analysis(analysis, &config).map_err(format_error)?;
-        workflow
-            .record(
-                path.clone(),
-                source.as_bytes().to_vec(),
-                formatted.into_bytes(),
-            )
-            .map_err(format_error)?;
-    }
-    let outcome = workflow.finish();
-    let legacy_summary = outcome.summary();
-    let unchanged = outcome.files.saturating_sub(outcome.changed);
-    let write_outcome = if outcome.pending_writes.is_empty() {
-        WriteOutcome::default()
-    } else {
-        apply_file_writes(
-            outcome
-                .pending_writes
-                .into_iter()
-                .map(|write| {
-                    let capability = targets
-                        .iter_mut()
-                        .find(|target| target.path.as_ref() == Some(&write.path))
-                        .and_then(|target| target.write.take())
-                        .ok_or_else(|| {
-                            CliError::Path(format!(
-                                "write authority is unavailable for {}",
-                                write.path.display()
-                            ))
-                        })?;
-                    pending_write(write.path, write.replacement, capability)
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        )
-    };
+
+    let write_outcome = apply_file_writes(writes);
     report_write_failures(&write_outcome);
+    let changed = batch.changed;
+    let unchanged = files - changed;
     let updated = write_outcome.updated;
     let failed = write_outcome.failures.len();
-    if !outcome.output.is_empty() {
+    if !batch.output.is_empty() {
         print_output(finish_output(colorize_lines(
-            &outcome.output,
+            &batch.output,
             arguments.color,
         ))?)?;
     }
     if options.summary {
         if options.write {
             eprintln!(
-                "adocweave format: files={}, changed={}, updated={updated}, unchanged={unchanged}, failed={failed}",
-                outcome.files, outcome.changed
+                "adocweave format: files={files}, changed={changed}, updated={updated}, unchanged={unchanged}, failed={failed}"
             );
         } else {
-            eprintln!("{legacy_summary}");
+            eprintln!("adocweave format: files={files}, changed={changed}");
         }
     }
     if failed > 0 {
         return Err(partial_write_error(
-            outcome.files,
-            outcome.changed,
-            updated,
-            unchanged,
-            failed,
+            files, changed, updated, unchanged, failed,
         ));
     }
-    Ok(if outcome.formatting_required {
+    Ok(if batch.formatting_required() {
         CliExitCode::Diagnostics
     } else {
         CliExitCode::Success
@@ -563,14 +526,9 @@ fn run_check(
                 report.push_diff(&commands::format::unified_diff(path, original, replacement));
             } else {
                 writes.push(pending_write(
-                    path.clone(),
+                    path,
                     replacement.as_bytes().to_vec(),
-                    target.write.take().ok_or_else(|| {
-                        CliError::Path(format!(
-                            "write authority is unavailable for {}",
-                            path.display()
-                        ))
-                    })?,
+                    target.write.take(),
                 )?);
             }
         }
@@ -795,17 +753,23 @@ fn read_standard_input(limits: ProjectLimits) -> Result<Vec<u8>, CliError> {
 }
 
 fn pending_write(
-    path: PathBuf,
+    path: &Path,
     replacement: Vec<u8>,
-    capability: adocweave_project::ProjectWriteCapability,
+    capability: Option<adocweave_project::ProjectWriteCapability>,
 ) -> Result<PendingWrite, CliError> {
+    let capability = capability.ok_or_else(|| {
+        CliError::Path(format!(
+            "write authority is unavailable for {}",
+            path.display()
+        ))
+    })?;
     if capability.path() != path {
         return Err(CliError::Path(
             "write authority does not match its project target".to_owned(),
         ));
     }
     Ok(PendingWrite {
-        path,
+        path: path.to_owned(),
         replacement,
         capability,
     })

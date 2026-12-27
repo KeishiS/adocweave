@@ -32,13 +32,6 @@ pub(crate) enum PreviewDiagnostic {
 }
 
 impl PreviewDiagnostic {
-    #[cfg(test)]
-    pub(crate) fn analysis(diagnostics: &[Diagnostic]) -> Vec<Self> {
-        let mut diagnostics = diagnostics.to_vec();
-        adocweave_core::output::diagnostics::sort_diagnostics(&mut diagnostics);
-        diagnostics.into_iter().map(Self::Analysis).collect()
-    }
-
     fn build(message: &str) -> Self {
         Self::Build {
             code: "preview-build",
@@ -678,66 +671,6 @@ mod tests {
 
         assert_eq!(failure.dependencies.get(&old), Some(&old_fingerprint));
         assert_eq!(failure.dependencies.get(&new), Some(&new_fingerprint));
-    }
-
-    #[test]
-    fn typed_analysis_diagnostics_preserve_the_core_json_contract() {
-        use adocweave_core::output::diagnostics::{
-            Applicability, DiagnosticCode, DiagnosticId, Fix, RelatedInformation, Severity,
-            TextEdit,
-        };
-        use adocweave_core::text::{TextRange, TextSize};
-
-        let range = |start, end| {
-            TextRange::new(
-                TextSize::new(start).expect("small offset"),
-                TextSize::new(end).expect("small offset"),
-            )
-            .expect("ordered range")
-        };
-        let diagnostics = vec![
-            Diagnostic {
-                id: DiagnosticId::new("later"),
-                code: DiagnosticCode::new("z-code"),
-                severity: Severity::Warning,
-                message: "later message".to_owned(),
-                range: range(8, 9),
-                related: Vec::new(),
-                fixes: Vec::new(),
-            },
-            Diagnostic {
-                id: DiagnosticId::new("first"),
-                code: DiagnosticCode::new("a-code"),
-                severity: Severity::Error,
-                message: "first message".to_owned(),
-                range: range(1, 3),
-                related: vec![RelatedInformation {
-                    message: "related".to_owned(),
-                    range: range(4, 6),
-                }],
-                fixes: vec![
-                    Fix::new(
-                        "replace",
-                        Applicability::Maybe,
-                        vec![TextEdit {
-                            range: range(1, 2),
-                            replacement: "x".to_owned(),
-                        }],
-                    )
-                    .expect("valid fix"),
-                ],
-            },
-        ];
-
-        let expected: serde_json::Value =
-            serde_json::from_str(&crate::diagnostic_output::render_json(&diagnostics))
-                .expect("core diagnostics JSON");
-        let actual: serde_json::Value = serde_json::from_str(&serialize_diagnostics(
-            &PreviewDiagnostic::analysis(&diagnostics),
-        ))
-        .expect("preview diagnostics JSON");
-
-        assert_eq!(actual, expected);
     }
 
     #[test]

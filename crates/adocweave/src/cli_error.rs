@@ -287,15 +287,6 @@ fn is_preprocess_limit(kind: PreprocessErrorKind) -> bool {
     )
 }
 
-pub(crate) fn format_error(error: commands::format::Error) -> CliError {
-    match error {
-        commands::format::Error::InvalidUtf8 { valid_up_to } => {
-            CliError::InvalidUtf8 { valid_up_to }
-        }
-        commands::format::Error::Position(source) => CliError::Position(source),
-    }
-}
-
 pub(crate) fn preview_error(error: commands::preview::Error) -> CliError {
     match error {
         commands::preview::Error::Input(message) => CliError::Path(message),
