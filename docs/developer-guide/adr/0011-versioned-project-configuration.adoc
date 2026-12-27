@@ -1,5 +1,5 @@
 = ADR 0011: バージョン付きプロジェクト設定と権限制限
-:status: 一部有効。Schema生成はADR 0037、crateの所有はADR 0045により改訂
+:status: 一部有効。Schema生成はADR 0037、crateの所有はADR 0045により改訂。設定形式はADR 0055で改訂
 
 == 状態
 
