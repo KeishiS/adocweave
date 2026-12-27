@@ -57,6 +57,7 @@ pub(super) const ALLOWED_ATTRIBUTES: &[&str] = &[
     "class",
     "colspan",
     "controls",
+    "data-checked",
     "data-language",
     "data-line-numbers",
     "data-line-start",

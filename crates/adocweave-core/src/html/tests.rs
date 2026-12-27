@@ -1394,6 +1394,7 @@ fn html_contract_has_explicit_allowlists() {
             "class",
             "colspan",
             "controls",
+            "data-checked",
             "data-language",
             "data-line-numbers",
             "data-line-start",
@@ -1889,6 +1890,26 @@ fn lists_match_the_supported_asciidoctor_fixture() {
     assert_eq!(
         output.html,
         include_str!("../../../../fixtures/lists/asciidoctor-compatible.html")
+    );
+}
+
+#[test]
+fn checklist_markers_expose_their_own_state_in_nested_lists() {
+    let source = "* [x] 既読\n** [ ] 未読\n* 通常\n";
+    let parsed = parse(source).expect("parse");
+    let output = render(&parsed.ast, &RenderPolicy::default());
+    assert_eq!(
+        output.html,
+        concat!(
+            "<ul>\n",
+            "<li><span class=\"checklist-marker\" data-checked=\"true\">☑</span> 既読\n",
+            "<ul>\n",
+            "<li><span class=\"checklist-marker\" data-checked=\"false\">☐</span> 未読</li>\n",
+            "</ul>\n",
+            "</li>\n",
+            "<li>通常</li>\n",
+            "</ul>\n",
+        )
     );
 }
 

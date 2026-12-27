@@ -744,11 +744,11 @@
         "documentMode": "fragment"
       },
       "compatibility": "approved-adocweave-output",
-      "rationale": "公開fixtureのtable、quoteおよびlistをnativeとWASMで同じ出力契約へ固定する",
+      "rationale": "表、引用、リストと入れ子のチェック項目の表示をRustとWebAssemblyで照合する",
       "contractImpact": "conformance,wasm-api",
-      "source": ".Public table\n[cols=\"1,1\",options=\"header\"]\n|===\n|Name |Value\n\n|alpha |one\n|===\n\n[quote,Author,Work]\n____\nQuoted text.\n____\n\n* first\n** nested\n\n.Public example\n====\nExample body.\n====\n\n.Public details\n[%collapsible]\n====\nHidden body.\n====\n",
+      "source": ".Public table\n[cols=\"1,1\",options=\"header\"]\n|===\n|Name |Value\n\n|alpha |one\n|===\n\n[quote,Author,Work]\n____\nQuoted text.\n____\n\n* first\n** nested\n\n* [x] 既読\n** [ ] 未読\n* 通常\n\n.Public example\n====\nExample body.\n====\n\n.Public details\n[%collapsible]\n====\nHidden body.\n====\n",
       "publicContract": {
-        "features": ["table", "quote", "unordered-list"],
+        "features": ["table", "quote", "unordered-list", "checklist"],
         "stableContract": {
           "projectionAssertions": [
             {
@@ -776,7 +776,8 @@
             "<caption>Table 1. Public table</caption>",
             "<div class=\"quote\">",
             "<cite>Work</cite>",
-            "<ul>\n<li>first"
+            "<ul>\n<li>first",
+            "<ul><li><span class=\"checklist-marker\" data-checked=\"true\">☑</span> 既読<ul><li><span class=\"checklist-marker\" data-checked=\"false\">☐</span> 未読</li></ul></li><li>通常</li></ul>"
           ],
           "diagnosticCodes": [],
           "renderDiagnosticCodes": []

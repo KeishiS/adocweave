@@ -74,6 +74,26 @@ fn bibliography(scope: HtmlSlideScope, keys: &[&str]) -> RenderInputs {
 }
 
 #[test]
+fn slide_and_note_checklists_keep_only_the_marker() {
+    let analysis = Engine::new(AnalysisOptions::default())
+        .analyze("* [x] Done\n\n* [ ] Pending\n")
+        .unwrap();
+    let doc = analysis.document();
+    let selections = HtmlSlideSelections {
+        body: vec![vec![region(doc, &[0])]],
+        notes: vec![vec![region(doc, &[1])]],
+    };
+    for (scope, marker) in [(HtmlSlideScope::Body, "☑"), (HtmlSlideScope::Notes, "☐")] {
+        let output = render(doc, &RenderInputs::default(), &selections, scope);
+        let content = output.regions.concat();
+        assert!(content.contains(&format!(
+            r#"<span class="checklist-marker">{marker}</span>"#
+        )));
+        assert!(!content.contains("data-checked"));
+    }
+}
+
+#[test]
 fn selected_captions_and_automatic_xrefs_are_numbered_per_scope_without_mutation() {
     let analysis = Engine::new(AnalysisOptions::default()).analyze(concat!(
         "[#body-first]\n.First\nimage::first.png[]\n\n",

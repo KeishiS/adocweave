@@ -104,6 +104,9 @@ xref:adr/0054-slide-images.adoc[スライドでの画像の扱い]を参照し�
 |段落・リスト・数式・パススルー
 |タイトルがあれば ``div.titled-block`` の最初の子が ``div.title``。番号付きリストは ``ol`` で、
   開始番号、逆順、番号形式は解析結果にだけ残ります。
+|チェックリスト
+|各項目の ``span.checklist-marker`` に、チェック済みなら ``☑`` と ``data-checked="true"``、
+  未チェックなら ``☐`` と ``data-checked="false"`` を出力します。入れ子でも項目ごとに判定します。
 |例・サイドバー・オープンブロック
 |``div.example``、``div.sidebar``、``div.open`` の先頭にタイトルを置きます。折りたたむ例は
   ``details`` と ``summary`` を使い、無題なら ``Details``、``%open`` 付きなら初めから展開します。注意書きは別扱いです。
@@ -120,6 +123,9 @@ xref:adr/0054-slide-images.adoc[スライドでの画像の扱い]を参照し�
 |手書きの参考文献
 |本文の参照や引用から ``span.bibliography-anchor`` のある項目へ移り、``a.bibliography-backref`` で戻ります。
 |===
+
+チェックリストは操作できない静的な表示です。たとえば、CSSで ``.checklist-marker[data-checked="true"]`` を
+指定するとチェック済みの記号だけを装飾できます。通常の箇条書きとスライドにはこの属性を付けません。
 
 === 説明の番号と相互参照
 
