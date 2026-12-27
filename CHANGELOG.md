@@ -12,40 +12,39 @@ separate changelogs for the
 
 ### Main changes
 
-- Conversion and checks analyze the expanded document without first analyzing unused source text. Formatting validates includes but only analyzes the original. Cancellation also reaches the analysis after expansion.
-- JSON diagnostics now include `sourceId` for related locations and edits. A fix with `applicable: false` cannot be applied directly to the original source. Multi-file JSON and SARIF are assembled once per command.
-- Preview respects reference diagnostics configured by analysis. Slide preview uses the same audience selection as conversion before opening images, styles or helper inputs. Use `check --project-root .` to inspect links throughout the source.
-- Preview can recover when a missing authorized directory or asset appears. A valid local path and a malformed reference to the same path are checked independently.
-
-### Rust API and migration
-
-- Replace `ProjectRequest.apply_safe_fixes` and `ProjectResourceSelection` with `ProjectRequest.purpose`. Match `ProjectAnalysis` for the requested result. `Inspect` retains the original analysis when expansion fails. Use `ProjectExpandedAnalysis::diagnostics()` for mapped diagnostics and local targets. Slide checks are part of project processing.
-- Prepare `HtmlSlideSelections` against the document, then pass the resulting `HtmlSlidePlan` to `render_slide_regions`. Pass an observation vector to `ProjectAuthority::read_binary_resources` to retain the dependencies acquired before a failure.
-
-## [0.64.0] - 2026-12-27
-
-### Breaking changes and migration
-
-- The CLI and language server now load the nearest `.adocweave.json`. Replace `.adocweave.toml` with strict JSON containing `"schemaVersion": 3`. Old filenames are no longer discovered. The CLI still supports `--config FILE` and `--no-config`.
-- Put `syntaxMode`, `lint` and `html` under `settings`. Use camelCase names and `html.documentMode` with `"fragment"` or `"complete"`. These settings also work in WebAssembly. Omitting either rule field preserves its current value.
-- Move attributes, resource restrictions, local targets, formatting, terminal colors, stylesheets and math extensions under `project`. Use `project.maxLintDiagnostics` for the native lint limit. See the [configuration examples](https://github.com/KeishiS/adocweave/blob/v0.64.0/docs/user-guide/project-configuration.adoc).
-- `config show` now groups effective values under `settings` and `project`. Attribute values remain redacted. Rust callers should handle `ProjectConfigErrorCode::InvalidJson` in place of `InvalidToml` and can validate JSON text with `adocweave_settings::parse` without filesystem access.
-
-## [0.63.0] - 2026-12-27
-
-### Main changes
-
-- Run `adocweave check --project-root . --check-xref-anchors README.adoc docs` to check IDs in other AsciiDoc files selected by the same command. Missing IDs are warnings. Targets outside the selection are reported as unchecked. No additional documents are loaded.
-- Regular HTML exposes the state of each static checklist marker as `data-checked="true"` or `data-checked="false"`. The symbols and class names are unchanged.
-- Under `[html]`, set `render-ui-macros = true` to distinguish keyboard shortcuts, buttons and menu paths from ordinary code. Set `preserve-cjk-macro-space = true` to keep an explicit space before an inline macro after CJK text. Both default to `false`. Soft wraps, forced breaks, terminal output and slides keep their existing behavior.
-
-### Rust API
-
-- Struct literals for `RenderPolicy` now require `preserve_cjk_macro_space`. Set it to `false` or use `..RenderPolicy::default()` to keep the previous behavior.
+- Check links to sections in other AsciiDoc files with `adocweave check --project-root . --check-xref-anchors --fail-on warning README.adoc docs`. The check uses the documents selected by the command. Missing IDs trigger warnings. Unselected or incomplete targets are reported as unchecked. No extra documents are loaded.
+- Regular HTML can distinguish keyboard shortcuts, buttons and menu paths from ordinary code. It can also retain an explicit space before an inline macro after CJK text. Both options default to `false`. Soft wraps, forced breaks, slides and terminal output keep their previous behavior.
+- Static checklist markers expose `data-checked="true"` or `data-checked="false"` in regular HTML. Symbols and class names are unchanged.
+- Conversion and ordinary checks analyze only the expanded document. Formatting validates includes and analyzes the original. Cancellation also reaches analysis after expansion.
+- Preview respects the configured reference diagnostics and recovers when a missing authorized directory or asset appears. Slide preview and conversion select the audience before collecting images, equations and citations. Use `check --project-root .` to inspect links throughout the source.
 
 ### Migration
 
-- Project settings still use schema version 2. Upgrade the CLI and the executable used by your editor before adding the new settings. Older versions reject the new keys even when set to `false`.
+**Replace `.adocweave.toml` with `.adocweave.json`.** The CLI and language server no longer discover the old filename. Update the executable used by your editor as well. Use strict JSON with `"schemaVersion": 3`. The closest file still wins, and the CLI still accepts `--config FILE` and `--no-config`.
+
+```json
+{
+  "schemaVersion": 3,
+  "settings": {
+    "lint": { "rules": { "macro-boundary": { "enabled": true, "severity": "error" } } },
+    "html": { "roles": ["memo"], "renderUiMacros": true, "preserveCjkMacroSpace": true }
+  },
+  "project": { "format": { "finalNewline": true } }
+}
+```
+
+- Use camelCase names. Put `syntaxMode`, `lint` and `html` under `settings`. Replace `html.complete` with `settings.html.documentMode` set to `"complete"` or `"fragment"`. Rule enablement and severity are inherited independently.
+- Move attributes, resources, local targets, formatting, terminal colors, stylesheets and math extensions under `project`. Use `project.maxLintDiagnostics` for the native lint limit. See the [configuration examples](https://github.com/KeishiS/adocweave/blob/v0.65.0/docs/user-guide/project-configuration.adoc).
+- Run `adocweave config show` to check the selected file and effective `settings` and `project` values. Attribute values remain redacted.
+- In JSON diagnostics, use the `sourceId` of each related location and edit. A fix with `applicable: false` cannot be applied directly to the original source. Multi-file JSON and SARIF reports are assembled once per command.
+
+### Rust API
+
+- Replace `ProjectRequest.apply_safe_fixes` and `ProjectRequest.resource_selection` with `ProjectRequest.purpose`. Match the `ProjectAnalysis` variants for the requested results. `ProjectPurpose::Inspect` returns `ProjectAnalysis::Inspected` with the primary analysis even when expansion fails. Handle `ProjectTargetError::Expansion` for operations requiring expansion.
+- Use `ProjectExpandedAnalysis::diagnostics()` for mapped diagnostics and local targets. `ProjectDiagnostic` replaces `ProjectLocalTargetDiagnostic`. Slide checks now run inside project processing.
+- Validate JSON text without filesystem access with `adocweave_settings::parse`. Match `ProjectConfigErrorCode::InvalidJson` in place of `InvalidToml`.
+- Set `RenderPolicy.preserve_cjk_macro_space` to `false` or use `..RenderPolicy::default()` to preserve the previous spacing.
+- Call `HtmlSlideSelections::prepare` with the document and pass the resulting `HtmlSlidePlan` to `render_slide_regions`. Pass an observation vector to `ProjectAuthority::read_binary_resources` to retain dependencies acquired before a failure.
 
 ## [0.62.1] - 2026-12-27
 
@@ -228,9 +227,7 @@ if let Ok(expanded) = analysis.expanded {
 }
 ```
 
-[0.65.0]: https://github.com/KeishiS/adocweave/compare/v0.64.0...v0.65.0
-[0.64.0]: https://github.com/KeishiS/adocweave/compare/v0.63.0...v0.64.0
-[0.63.0]: https://github.com/KeishiS/adocweave/compare/v0.62.1...v0.63.0
+[0.65.0]: https://github.com/KeishiS/adocweave/compare/v0.62.1...v0.65.0
 [0.62.1]: https://github.com/KeishiS/adocweave/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/KeishiS/adocweave/compare/v0.58.0...v0.62.0
 [0.58.0]: https://github.com/KeishiS/adocweave/compare/v0.57.0...v0.58.0
