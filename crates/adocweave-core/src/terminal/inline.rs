@@ -65,7 +65,7 @@ fn plan_sequence(
         match inline {
             Inline::Text(text) => push_text(
                 units,
-                crate::cjk::before_inline(&text.value, inlines.get(i + 1)),
+                crate::cjk::before_inline(&text.value, inlines.get(i + 1), false),
                 style,
             ),
             Inline::Literal { kind, value, .. } => match kind {

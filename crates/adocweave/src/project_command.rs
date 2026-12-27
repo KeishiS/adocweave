@@ -567,6 +567,11 @@ fn run_check(
     let mut output = String::new();
     let mut machine_results = Vec::new();
     let mut slide_checks = adocweave_project::slides::Diagnostics::default();
+    let mut xrefs = if options.check_xref_anchors {
+        commands::check::xref::diagnostics(targets)
+    } else {
+        BTreeMap::new()
+    };
     let mut counts = DiagnosticCounts::default();
     let mut writes = Vec::new();
     let mut changed = 0_usize;
@@ -598,9 +603,12 @@ fn run_check(
         }
         let sources = diagnostic_sources(target, current)?;
         let analysis = expanded_analysis(target)?;
-        let checked =
-            commands::check::process_project(analysis, options, &mut slide_checks, &sources)
-                .map_err(check_error)?;
+        let mut additional = slide_checks.check(&analysis.preprocessed, options.slides);
+        if let Some(diagnostics) = xrefs.remove(&target.source_id) {
+            additional.extend(diagnostics);
+        }
+        let checked = commands::check::process_project(analysis, options, &additional, &sources)
+            .map_err(check_error)?;
         counts.merge(checked.counts);
         if options.format == DiagnosticFormat::Json {
             machine_results.extend(

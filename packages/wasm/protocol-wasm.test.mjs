@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
 import { PROTOCOL_SCHEMA_VERSION, WORKER_PROTOCOL_VERSION } from "./worker-protocol.mjs";
-import { checkDiagnostics } from "./check-diagnostics.mjs";
+import { checkDiagnostics, checkHtmlOptions } from "./check-diagnostics.mjs";
 import { createDirectAnalyzer } from "./direct.mjs";
 import { articleRequest, renderArticle } from "./example/article.mjs";
 import { analysisPayload } from "./analysis.mjs";
@@ -58,6 +58,10 @@ test("generated wasm-bindgen accepts the public request and returns selected pro
 
 test("HTML and analysis diagnostics share rule settings and a single limit", async () => {
   await checkDiagnostics(wasm.analyze);
+});
+
+test("HTML options preserve checklist states, CJK line breaks and diagnostic ranges", async () => {
+  await checkHtmlOptions(wasm.analyze);
 });
 
 test("generated wasm-bindgen rejects unknown fields and invalid product values", () => {

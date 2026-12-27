@@ -815,15 +815,18 @@ pub(super) fn render_list(
             BlockWriter::start(output, "li", &item_attributes);
         }
         if let Some(state) = item.checklist {
-            BlockWriter::start(output, "span", &[classes(&["checklist-marker"])]);
-            BlockWriter::text(
-                output,
-                if state == crate::block_model::ChecklistState::Checked {
-                    "☑"
-                } else {
-                    "☐"
-                },
-            );
+            use crate::block_model::ChecklistState;
+            let (marker, checked) = match state {
+                ChecklistState::Checked => ("☑", "true"),
+                ChecklistState::Unchecked => ("☐", "false"),
+            };
+            let class = classes(&["checklist-marker"]);
+            if context.slides.is_some() {
+                BlockWriter::start(output, "span", &[class]);
+            } else {
+                BlockWriter::start(output, "span", &[class, passive("data-checked", checked)]);
+            }
+            BlockWriter::text(output, marker);
             BlockWriter::end(output, "span");
             BlockWriter::text(output, " ");
         }

@@ -40,6 +40,8 @@ async function render(source: string) {
           documentMode: "fragment",
           renderDocumentTitle: false,
           bibliographyLabels: true,
+          renderUiMacros: true,
+          preserveCjkMacroSpace: true,
           sectionHeadingLevel: "h2",
         },
         diagnostics: true,

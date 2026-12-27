@@ -77,6 +77,8 @@ pub(crate) fn run_project(snapshot: &adocweave_project::ProjectConfigSnapshot) -
             "html": {
                 "complete": config.html_policy().document_mode == HtmlDocumentMode::Complete,
                 "bibliographyLabels": config.html_policy().bibliography_labels,
+                "renderUiMacros": config.html_policy().render_ui_macros,
+                "preserveCjkMacroSpace": config.html_policy().preserve_cjk_macro_space,
                 "roles": config.html_policy().roles.allowed,
                 "stylesheetFiles": config.stylesheet_files().iter().map(|value| path(value)).collect::<Vec<_>>(),
                 "stylesheetUrls": config.stylesheet_urls(),

@@ -87,6 +87,14 @@
           "default": false,
           "type": "boolean"
         },
+        "preserve-cjk-macro-space": {
+          "default": false,
+          "type": "boolean"
+        },
+        "render-ui-macros": {
+          "default": false,
+          "type": "boolean"
+        },
         "roles": {
           "default": [],
           "description": "HTMLへ`role-<name>` classとして出力するblock roleの名前。列挙していないroleは出力しません。",

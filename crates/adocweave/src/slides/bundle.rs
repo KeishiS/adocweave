@@ -742,6 +742,9 @@ pub(crate) fn build(
         });
     }
     let mut policy = target.config.config.html_policy().clone();
+    // Inline presentation settings in [html] apply only to regular HTML.
+    policy.render_ui_macros = false;
+    policy.preserve_cjk_macro_space = false;
     // The only resource resolutions here are our verified, digest-named files.
     policy.active_urls.allow_resolved_relative = true;
     let limits = OutputLimits::default();

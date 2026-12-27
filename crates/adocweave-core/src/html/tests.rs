@@ -175,6 +175,32 @@ fn japanese_macro_boundaries_affect_rendering_only() {
 }
 
 #[test]
+fn keeping_explicit_macro_spaces_leaves_soft_and_forced_breaks_unchanged() {
+    let policy = RenderPolicy {
+        preserve_cjk_macro_space: true,
+        ..RenderPolicy::default()
+    };
+    let input = include_str!("../../../../fixtures/macros/japanese-spacing.adoc");
+    let expected = include_str!("../../../../fixtures/macros/japanese-spacing.html")
+        .replace("日本語A", "日本語 A")
+        .replace("日本語<code", "日本語 <code");
+    for source in [input.to_owned(), input.replace('\n', "\r\n")] {
+        let analysis = analyze(&source);
+        assert_eq!(render(analysis.ast(), &policy).html, expected);
+        assert_eq!(analysis.syntax().reconstruct(), source);
+    }
+
+    let analysis =
+        analyze("注は footnote:[例]、式は stem:[x]、リンクは https://example.org/[例]です。");
+    for (options, space) in [(&RenderPolicy::default(), ""), (&policy, " ")] {
+        let html = render(analysis.ast(), options).html;
+        assert!(html.contains(&format!("注は{space}<sup")));
+        assert!(html.contains(&format!("式は{space}<code")));
+        assert!(html.contains(&format!("リンクは{space}<a")));
+    }
+}
+
+#[test]
 fn macro_spacing_preserves_deliberate_spaces_and_literal_plus_delimiters() {
     let source =
         "日本語 +A+ と ++B++ と +++C+++ です。\n\n日本語  pass:[X] 後\n\nLatin\npass:[Y]\n";
@@ -1394,6 +1420,7 @@ fn html_contract_has_explicit_allowlists() {
             "class",
             "colspan",
             "controls",
+            "data-checked",
             "data-language",
             "data-line-numbers",
             "data-line-start",
@@ -1889,6 +1916,26 @@ fn lists_match_the_supported_asciidoctor_fixture() {
     assert_eq!(
         output.html,
         include_str!("../../../../fixtures/lists/asciidoctor-compatible.html")
+    );
+}
+
+#[test]
+fn checklist_markers_expose_their_own_state_in_nested_lists() {
+    let source = "* [x] 既読\n** [ ] 未読\n* 通常\n";
+    let parsed = parse(source).expect("parse");
+    let output = render(&parsed.ast, &RenderPolicy::default());
+    assert_eq!(
+        output.html,
+        concat!(
+            "<ul>\n",
+            "<li><span class=\"checklist-marker\" data-checked=\"true\">☑</span> 既読\n",
+            "<ul>\n",
+            "<li><span class=\"checklist-marker\" data-checked=\"false\">☐</span> 未読</li>\n",
+            "</ul>\n",
+            "</li>\n",
+            "<li>通常</li>\n",
+            "</ul>\n",
+        )
     );
 }
 

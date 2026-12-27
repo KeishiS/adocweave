@@ -1,0 +1,7 @@
+kbd:[Ctrl+C]、 btn:[保存]、 menu:ファイル[保存]、 `file.txt`
+
+これは https://example.org/[GitHub] の例です。
+
+* [x] 既読
+** [ ] 未読
+* 通常

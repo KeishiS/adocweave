@@ -171,6 +171,22 @@ adocweave check --project-root . docs/manual.adoc
 macOSやWindowsで信頼できない原稿を調べる場合は、書き換えができない環境で検査します。
 読み込みと検査の許可範囲は xref:project-configuration.adoc#resource-paths[ファイルの読み込み範囲]を参照してください。
 
+=== 別の原稿を参照するIDの検査
+
+`xref:docs/other.adoc#intro[参照]` のような文書間の参照では、参照元と参照先をまとめて指定します。
+`--project-root` と `--check-xref-anchors` を併用すると、取り込み後の原稿で明示したIDと、
+見出しから自動生成したIDの両方を照合します。
+
+[source,console]
+----
+adocweave check --project-root . --check-xref-anchors --fail-on warning README.adoc docs
+----
+
+指定した範囲内の `.adoc` と `.asciidoc` が対象です。`.asciidoc` はファイル名で指定します。
+IDが見つからなければ、参照元の位置に `missing-reference-anchor` の警告が出ます。
+参照先を検査対象に含めなかった場合や、必要なファイルを取り込めなかった場合は、
+`unchecked-reference-anchor` で未検査の理由を知らせます。照合のために別のファイルを読み込むことはありません。
+
 [#check-exit-status]
 == 自動検査と終了コード
 

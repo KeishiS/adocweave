@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.57.0] - 2026-12-27
+
+### Main changes
+
+- Set `products.html.renderUiMacros` to `true` for `kbd`, `span.button` and `span.menu` with the full menu path. Inline code still uses `code`.
+- Set `products.html.preserveCjkMacroSpace` to `true` to retain an explicit space between CJK text and an inline macro. Soft wraps, forced breaks and diagnostic ranges are unchanged. Both options default to `false`.
+- Read `data-checked` on `span.checklist-marker` for the strings `"true"` and `"false"`. The markers remain static and keep their visible symbols.
+
+### Migration
+
+- The public protocol now uses schema 21. Replace `worker/` and `wasm/` together and use the matching TypeScript declarations. Existing requests work unchanged. Older versions reject the new keys.
+
 ## [0.56.1] - 2026-12-27
 
 ### Fixed

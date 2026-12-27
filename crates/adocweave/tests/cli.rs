@@ -1569,6 +1569,75 @@ fn convert_maps_render_diagnostics_to_included_source_lines_and_byte_columns() {
 }
 
 #[test]
+fn html_macro_settings_are_independent_and_apply_only_to_regular_html() {
+    let root = tempfile::tempdir().expect("project");
+    std::fs::write(
+        root.path().join("manual.adoc"),
+        include_str!("../../../fixtures/macros/html-options.adoc"),
+    )
+    .expect("source");
+    let run = |args: &[&str]| {
+        let output = adocweave()
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .expect("command");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("UTF-8 output")
+    };
+    let plain = run(&["convert", "--no-config", "manual.adoc"]);
+    let terminal = run(&["view", "--no-config", "manual.adoc"]);
+    let text = "Ctrl+C、保存、保存、 <code>file.txt</code>";
+    assert!(plain.contains(text));
+    assert!(plain.contains("これは<a "));
+    assert!(plain.contains(r#"class="checklist-marker" data-checked="true">☑</span> 既読"#));
+    assert!(plain.contains(r#"class="checklist-marker" data-checked="false">☐</span> 未読"#));
+    assert!(plain.contains("<li>通常</li>"));
+
+    for (ui, space) in [(false, false), (true, false), (false, true), (true, true)] {
+        std::fs::write(
+            root.path().join(".adocweave.toml"),
+            format!("schema-version = 2\n[html]\nrender-ui-macros = {ui}\npreserve-cjk-macro-space = {space}\n"),
+        )
+        .expect("configuration");
+        let config: serde_json::Value =
+            serde_json::from_str(&run(&["config", "show"])).expect("config");
+        assert_eq!(config["html"]["renderUiMacros"], ui);
+        assert_eq!(config["html"]["preserveCjkMacroSpace"], space);
+        let html = run(&["convert", "manual.adoc"]);
+        assert_eq!(html.contains("<kbd>Ctrl+C</kbd>"), ui);
+        assert_eq!(html.contains(r#"<span class="button">保存</span>"#), ui);
+        assert_eq!(
+            html.contains(r#"<span class="menu">ファイル › 保存</span>"#),
+            ui
+        );
+        assert!(html.contains("<code>file.txt</code>"));
+        assert_eq!(html.contains("これは <a "), space);
+        if !ui && !space {
+            assert_eq!(html, plain);
+        }
+    }
+    let complete = run(&["convert", "--complete", "manual.adoc"]);
+    assert!(complete.contains("<kbd>Ctrl+C</kbd>"));
+    assert!(complete.contains("これは <a "));
+    let slides = run(&[
+        "convert",
+        "--to",
+        "revealjs",
+        "--single-file",
+        "manual.adoc",
+    ]);
+    assert!(slides.contains(text));
+    assert!(slides.contains("これは<a "));
+    assert!(!slides.contains(r#"class="checklist-marker" data-checked"#));
+    assert_eq!(run(&["view", "manual.adoc"]), terminal);
+}
+
+#[test]
 fn bibliography_labels_are_opt_in_for_regular_html_only() {
     let root = tempfile::tempdir().expect("project");
     std::fs::write(
