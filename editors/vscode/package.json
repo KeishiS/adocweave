@@ -87,7 +87,7 @@
     "test:acquisition": "node scripts/run-acquisition-test.mts"
   },
   "dependencies": {
-    "fflate": "0.8.3",
+    "fflate": "0.8.4",
     "vscode-languageclient": "9.0.1"
   },
   "devDependencies": {
